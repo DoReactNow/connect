@@ -13,7 +13,7 @@ One step at a time; each step is confirmed before the next.
 
 **Done when:** Amit and 2 teammates sign in to the JD Fusion org on web and a test notification arrives on desktop.
 
-Status (2026-11-24): Amit ✅ signed in as Owner · desktop test notification ✅ arrived · teammates 1 of 2 ✅ — one more teammate to sign in.
+**✅ Phase 0 complete (2026-11-24):** Amit signed in as Owner, 2 teammates signed in to JD Fusion, desktop test notification arrived.
 
 ## Not in Phase 0 (noted so it isn't forgotten)
 - Postgres row-level security (the “second guard” in STACK.md): every table already has `organization_id` and every query filters by it; RLS policies are added in Phase 1 together with the first tenant data that matters (leads).
