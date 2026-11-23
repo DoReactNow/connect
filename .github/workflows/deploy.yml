@@ -119,15 +119,15 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          SMTP_USER: ${{ vars.SMTP_USER }}
-          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+          SMTP_USER: ${{ secrets.SMTP_USER || vars.SMTP_USER }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL || secrets.SEED_OWNER_EMAIL }}
         run: |
           missing=""
           for n in DB_PASSWORD BETTER_AUTH_SECRET REALTIME_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY GHCR_TOKEN SMTP_PASS SMTP_USER SEED_OWNER_EMAIL; do
             [ -z "${!n}" ] && missing="$missing $n"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing GitHub settings:$missing  (SMTP_USER and SEED_OWNER_EMAIL are *Variables*, the rest are *Secrets* — see DEPLOY.md)"
+            echo "::error::Missing GitHub settings:$missing  (add them under Settings → Secrets and variables → Actions — see DEPLOY.md)"
             exit 1
           fi
           echo "All required settings present."
@@ -157,8 +157,8 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
           MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
-          SMTP_USER: ${{ vars.SMTP_USER }}
-          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+          SMTP_USER: ${{ secrets.SMTP_USER || vars.SMTP_USER }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL || secrets.SEED_OWNER_EMAIL }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}

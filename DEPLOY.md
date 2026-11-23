@@ -78,7 +78,7 @@ That sets `DB_PASSWORD`, `BETTER_AUTH_SECRET`, `REALTIME_SECRET`, `VAPID_PUBLIC_
 
 | Variable | Value |
 |---|---|
-| `SMTP_USER` | the Gmail address that sends sign-in codes — **must be the same Gmail account the `SMTP_PASS` app password belongs to** |
+| `SMTP_USER` | the Gmail address that sends sign-in codes — **must be the same Gmail account the `SMTP_PASS` app password belongs to** (a Secret with this name works too) |
 | `SEED_OWNER_EMAIL` | the email that becomes **Owner** of JD Fusion (e.g. `amit@jdfusion.in`) |
 | `DEPLOY_ENABLED` | `true` — add this last, when you're ready for the first launch |
 
