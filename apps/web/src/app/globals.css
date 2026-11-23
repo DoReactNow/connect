@@ -6,7 +6,13 @@
   --font-sans: var(--font-jakarta), "Plus Jakarta Sans", Inter, system-ui, sans-serif;
 }
 
+/* Density (tokens.json → density). Use h-[var(--row)] / size-[var(--avatar)] in lists. */
+:root { --row: 34px; --avatar: 32px; }
+[data-density="compact"] { --row: 30px; --avatar: 24px; }
+
 body {
   background: var(--c-bg);
   color: var(--c-text);
 }
+:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+.tnum { font-variant-numeric: tabular-nums; }

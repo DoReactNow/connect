@@ -1,0 +1,68 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { authClient } from "@/lib/auth-client";
+
+function initials(name: string) {
+  return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+}
+
+export function OrgSwitcher({ current }: { current: { id: string; name: string } }) {
+  const router = useRouter();
+  const { data: orgs } = authClient.useListOrganizations();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  async function choose(id: string) {
+    setOpen(false);
+    if (id === current.id) return;
+    await authClient.organization.setActive({ organizationId: id });
+    router.refresh();
+  }
+
+  const many = (orgs?.length ?? 0) > 1;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => many && setOpen((o) => !o)}
+        aria-haspopup={many ? "listbox" : undefined}
+        aria-expanded={many ? open : undefined}
+        className={`inline-flex h-9 items-center gap-2 rounded-md px-2 ${many ? "hover:bg-hover" : "cursor-default"}`}
+      >
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-tint text-[12px] font-bold text-brand-text">{initials(current.name)}</span>
+        <span className="max-w-[160px] truncate text-[14px] font-semibold">{current.name}</span>
+        {many && <span aria-hidden className="text-muted">▾</span>}
+      </button>
+      {open && orgs && (
+        <ul role="listbox" className="absolute left-0 z-20 mt-2 w-[260px] rounded-lg border border-border bg-raised p-1 shadow-overlay">
+          <li className="px-3 py-2 text-[12px] font-semibold text-muted">Switch organisation</li>
+          {orgs.map((o) => (
+            <li key={o.id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={o.id === current.id}
+                onClick={() => choose(o.id)}
+                className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] hover:bg-hover ${o.id === current.id ? "bg-tint" : ""}`}
+              >
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded bg-tint text-[11px] font-bold text-brand-text">{initials(o.name)}</span>
+                <span className="flex-1 truncate">{o.name}</span>
+                {o.id === current.id && <span className="text-brand-text">✓</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

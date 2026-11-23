@@ -1,0 +1,134 @@
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { emailOTP, organization } from "better-auth/plugins";
+import { and, asc, eq } from "drizzle-orm";
+import { audit, getDb, schema } from "@connect/db";
+import { logError } from "@connect/shared";
+import { sendMail, signInCodeEmail } from "./mail";
+import { ac, roles } from "./permissions";
+
+const db = getDb();
+
+type SocialProviders = NonNullable<Parameters<typeof betterAuth>[0]["socialProviders"]>;
+
+/** Google / Microsoft sign-in switch on only when their keys are in .env. */
+export function enabledProviders() {
+  return {
+    google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    microsoft: Boolean(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET),
+  };
+}
+
+function socialProviders(): SocialProviders {
+  const p: SocialProviders = {};
+  const on = enabledProviders();
+  if (on.google) p.google = { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! };
+  if (on.microsoft)
+    p.microsoft = {
+      clientId: process.env.MICROSOFT_CLIENT_ID!,
+      clientSecret: process.env.MICROSOFT_CLIENT_SECRET!,
+      tenantId: process.env.MICROSOFT_TENANT_ID ?? "common", // "common" = any work or personal Microsoft account
+    };
+  return p;
+}
+
+/** First organisation the user belongs to (oldest membership). */
+async function firstOrgOf(userId: string): Promise<string | null> {
+  const m = await db.query.members.findFirst({ where: eq(schema.members.userId, userId), orderBy: asc(schema.members.createdAt) });
+  return m?.organizationId ?? null;
+}
+
+/** Staff whose email domain is registered to an org (jdfusion.in → JD Fusion) join it automatically. */
+async function autoJoinByDomain(user: { id: string; email: string }) {
+  const domain = user.email.split("@")[1]?.toLowerCase();
+  if (!domain) return;
+  const d = await db.query.organizationDomains.findFirst({ where: eq(schema.organizationDomains.domain, domain) });
+  if (!d) return;
+  const existing = await db.query.members.findFirst({
+    where: and(eq(schema.members.organizationId, d.organizationId), eq(schema.members.userId, user.id)),
+  });
+  if (existing) return;
+  await db.insert(schema.members).values({ id: crypto.randomUUID(), organizationId: d.organizationId, userId: user.id, role: d.defaultRole });
+  await audit(db, { organizationId: d.organizationId, actorUserId: user.id, action: "member.joined", data: { via: "email-domain", domain } });
+}
+
+export const auth = betterAuth({
+  appName: "Connect",
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET,
+  trustedOrigins: process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : [],
+  telemetry: { enabled: false },
+  database: drizzleAdapter(db, {
+    provider: "pg",
+    schema: {
+      user: schema.users,
+      session: schema.sessions,
+      account: schema.accounts,
+      verification: schema.verifications,
+      organization: schema.organizations,
+      member: schema.members,
+      invitation: schema.invitations,
+    },
+  }),
+  session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }, // 30 days, refreshed daily
+  account: { accountLinking: { enabled: true, trustedProviders: ["google", "microsoft", "email-otp"] } },
+  socialProviders: socialProviders(),
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 100,
+    customRules: { "/email-otp/send-verification-otp": { window: 60, max: 3 } },
+  },
+  plugins: [
+    emailOTP({
+      otpLength: 6,
+      expiresIn: 600, // 10 minutes
+      allowedAttempts: 5,
+      storeOTP: "hashed",
+      async sendVerificationOTP({ email, otp }) {
+        await sendMail({ to: email, ...signInCodeEmail(otp) });
+      },
+    }),
+    organization({
+      ac,
+      roles,
+      allowUserToCreateOrganization: false, // orgs are created by seed/admin until self-serve sign-up (Phase 6)
+    }),
+    nextCookies(), // must be last
+  ],
+  databaseHooks: {
+    user: {
+      create: {
+        after: async (user) => {
+          try {
+            await autoJoinByDomain(user);
+          } catch (err) {
+            logError("web", "auto-join failed", err, { userId: user.id });
+          }
+        },
+      },
+    },
+    session: {
+      create: {
+        before: async (session) => {
+          const s = session as typeof session & { activeOrganizationId?: string | null };
+          if (s.activeOrganizationId) return;
+          return { data: { ...session, activeOrganizationId: await firstOrgOf(session.userId) } };
+        },
+        after: async (session) => {
+          const s = session as typeof session & { activeOrganizationId?: string | null };
+          await audit(db, {
+            organizationId: s.activeOrganizationId ?? null,
+            actorUserId: session.userId,
+            action: "auth.sign_in",
+            ipAddress: session.ipAddress ?? null,
+            data: { userAgent: session.userAgent ?? null },
+          }).catch((err) => logError("web", "audit failed", err));
+        },
+      },
+    },
+  },
+});
+
+export type Session = typeof auth.$Infer.Session;

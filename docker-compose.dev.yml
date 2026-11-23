@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: connect
       POSTGRES_PASSWORD: connect
       POSTGRES_DB: connect
-    ports: ["5432:5432"]
+    ports: ["5433:5432"]   # 5433 on your Mac (5432 is often taken by a local Postgres)
     volumes: [connect_db:/var/lib/postgresql/data]
   redis:
     image: redis:7-alpine

@@ -2,13 +2,19 @@
   "name": "connect",
   "private": true,
   "packageManager": "pnpm@11.12.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "services:up": "docker compose -f docker-compose.dev.yml up -d",
-    "services:down": "docker compose -f docker-compose.dev.yml down"
+    "services:down": "docker compose -f docker-compose.dev.yml down",
+    "db:generate": "pnpm --filter @connect/db generate",
+    "db:migrate": "pnpm --filter @connect/db migrate",
+    "db:seed": "pnpm --filter @connect/db seed --demo",
+    "db:studio": "pnpm --filter @connect/db studio"
   },
   "devDependencies": {
     "turbo": "2.11.13",

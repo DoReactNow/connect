@@ -13,6 +13,7 @@
     "@connect/shared": "workspace:*",
     "@socket.io/redis-adapter": "8.3.0",
     "ioredis": "5.11.1",
+    "jose": "6.2.18",
     "socket.io": "4.8.4"
   },
   "devDependencies": {

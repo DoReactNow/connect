@@ -1,0 +1,34 @@
+import Link from "next/link";
+import { isAdminRole } from "@connect/db";
+import { Logo } from "@/components/logo";
+import { NotificationBell } from "@/components/notification-bell";
+import { OrgSwitcher } from "@/components/org-switcher";
+import { RealtimeProvider } from "@/components/realtime-provider";
+import { UserMenu } from "@/components/user-menu";
+import { requireOrg } from "@/lib/session";
+
+export const dynamic = "force-dynamic";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const { user, org, role } = await requireOrg();
+  const nav = "rounded-md px-3 py-1.5 text-[14px] font-semibold text-text2 hover:bg-hover hover:text-text";
+  return (
+    <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
+      <header className="sticky top-0 z-10 border-b border-border bg-surface">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
+          <Link href="/" aria-label="Home"><Logo size={28} withName={false} /></Link>
+          <OrgSwitcher current={{ id: org.id, name: org.name }} />
+          <nav className="ml-2 hidden gap-1 sm:flex">
+            <Link href="/" className={nav}>Home</Link>
+            {isAdminRole(role) && <Link href="/settings" className={nav}>Settings</Link>}
+          </nav>
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
+            <UserMenu name={user.name || user.email} email={user.email} role={role} isAdmin={isAdminRole(role)} />
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl p-4 sm:p-6">{children}</main>
+    </RealtimeProvider>
+  );
+}

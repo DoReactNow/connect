@@ -1,0 +1,116 @@
+/**
+ * Connect's own tables. Rule: every row that belongs to a company carries organization_id.
+ */
+import { sql } from "drizzle-orm";
+import { boolean, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { organizations, users } from "./auth";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const orgId = () =>
+  text("organization_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" });
+
+/** Email domains that auto-join an organisation (e.g. jdfusion.in → JD Fusion). */
+export const organizationDomains = pgTable("organization_domains", {
+  domain: text("domain").primaryKey(), // lower-case, e.g. "jdfusion.in"
+  organizationId: orgId(),
+  defaultRole: text("default_role").notNull().default("member"),
+  createdAt: createdAt(),
+});
+
+/** Per-organisation feature switches (e.g. "leads" on for JD Fusion only). Keys: FEATURES in ../features.ts */
+export const orgFeatures = pgTable(
+  "org_features",
+  {
+    organizationId: orgId(),
+    feature: text("feature").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.feature] })],
+);
+
+/** Who did what, when. Append-only. organization_id is null only for sign-in events before an org is chosen. */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+    actorUserId: text("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(), // e.g. "auth.sign_in", "member.joined", "feature.toggled"
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    data: jsonb("data").$type<Record<string, unknown>>(),
+    ipAddress: text("ip_address"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_log_org_created_idx").on(t.organizationId, t.createdAt.desc())],
+);
+
+/** In-app notifications (the bell). Also delivered by Web Push and realtime. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // "system.test", later "message.mention", "task.assigned", "lead.new"…
+    priority: text("priority").notNull().default("normal"), // "low" | "normal" | "high" (calls later = "urgent")
+    title: text("title").notNull(),
+    body: text("body"),
+    url: text("url"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_created_idx").on(t.userId, t.createdAt.desc())],
+);
+
+/** Browser / desktop Web Push subscriptions, one per device. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_uniq").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/**
+ * Leads v0 — just enough for seed data. Phase 1 adds sources, rotation, the 15-minute limit and sync.
+ */
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    source: text("source").notNull(), // e.g. "junkyardgold.com"
+    externalId: text("external_id"), // id on the source site's dashboard
+    name: text("name").notNull(),
+    email: text("email"),
+    phone: text("phone"),
+    message: text("message"),
+    status: text("status").notNull().default("new"), // new | contacted | qualified | won | lost
+    assignedTo: text("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("leads_org_received_idx").on(t.organizationId, t.receivedAt.desc()),
+    uniqueIndex("leads_org_source_external_uniq")
+      .on(t.organizationId, t.source, t.externalId)
+      .where(sql`${t.externalId} is not null`),
+  ],
+);
