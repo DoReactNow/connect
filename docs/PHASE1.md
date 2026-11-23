@@ -35,7 +35,7 @@ Consequences for the design:
 - [x] **1.5 Reply limit (default 15 min)**: timer on timed leads; when missed, do what Settings → Leads says (default: alert the owner; options: also reassign to the next on-shift person, repeat every N min, extra people to alert). Reply detected from the site (staff text / logged call) or in Connect (logged call).
 - [x] **1.6 Leads inbox + lead detail** (design `LeadsInbox`, mobile `MLead`): filters (all open, unassigned, past limit, mine, won), timer, status, notes, follow-up reminders, manual reassign, customer local time.
 - [x] **1.7 Sync back to the sites** (Connect wins on conflict): status, assignee, notes summary; retries for 24 h; per-source health.
-- [~] **1.8 Connectors for Tagore Fusion and Used Engine Transmission** — built on branch `connect-leads` in each repo (tests + build pass); **waiting for go-ahead to deploy**.
+- [x] **1.8 Connectors for Tagore Fusion and Used Engine Transmission** — linked + live on tagorefusion.com and usedenginetransmission.com (2026-11-24). Confirm with a test quote each, then switch on sync back.
 - [ ] ~~1.9 Email backup intake~~ — **postponed** (decision 4). Without it, a lead is only missed if a site can't reach Connect for 24 h (the site retries).
 - [x] **1.10 Lead dashboard** (design `LeadsDashboard`): tonight / week / month, by website, by salesperson, median first reply, past-limit list, source health.
 - [ ] **1.11 Pilot** — starts once the sites are deployed and linked (DEPLOY.md → Leads go-live): Junkyard Gold live first, then all three; watch for two weeks against the Done-when.
