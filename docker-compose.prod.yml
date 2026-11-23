@@ -1,11 +1,14 @@
-# Production stack on the VPS: /opt/connect  (same Traefik as Junkyard Gold: root_default / websecure / mytlschallenge)
+# Production stack on the VPS: /opt/connect-app  (same Traefik as Junkyard Gold: root_default / websecure / mytlschallenge)
 #
 #   https://app.jdconnect.in            → web       (Next.js: pages, sign-in, API)
 #   https://app.jdconnect.in/socket.io  → realtime  (live connection, same address so no CORS / cookie issues)
-#   https://jdconnect.in, www.          → redirect to app. (marketing site comes later)
+#
+# Connect claims ONLY app.jdconnect.in. jdconnect.in, www, api and hrm belong to the existing Zulip /
+# other services and must not be routed here until the planned cutover (docs/DECISIONS.md, D01).
+# Every name below is prefixed "connect-app" so it can't collide with Zulip's containers, volumes or routers.
 #
 # Postgres and Redis sit on a private network: not reachable from Traefik or the internet.
-name: connect
+name: connect-app
 
 x-logging: &logging
   driver: json-file
@@ -53,7 +56,7 @@ services:
 
   web:
     <<: *app
-    container_name: connect_web
+    container_name: connect-app-web
     # default CMD: migrate → seed (base only) → start
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -65,26 +68,16 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-root_default}
-      - traefik.http.routers.connect-web.rule=Host(`${APP_HOST:-app.jdconnect.in}`)
-      - traefik.http.routers.connect-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.connect-web.tls=true
-      - traefik.http.routers.connect-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
-      - traefik.http.routers.connect-web.service=connect-web
-      - traefik.http.services.connect-web.loadbalancer.server.port=3000
-      # jdconnect.in and www → app.jdconnect.in
-      - traefik.http.routers.connect-apex.rule=Host(`${APEX_HOST:-jdconnect.in}`) || Host(`www.${APEX_HOST:-jdconnect.in}`)
-      - traefik.http.routers.connect-apex.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.connect-apex.tls=true
-      - traefik.http.routers.connect-apex.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
-      - traefik.http.routers.connect-apex.middlewares=connect-to-app
-      - traefik.http.routers.connect-apex.service=connect-web
-      - traefik.http.middlewares.connect-to-app.redirectregex.regex=^https?://[^/]+/(.*)
-      - traefik.http.middlewares.connect-to-app.redirectregex.replacement=https://${APP_HOST:-app.jdconnect.in}/$${1}
-      - traefik.http.middlewares.connect-to-app.redirectregex.permanent=false
+      - traefik.http.routers.connectapp-web.rule=Host(`${APP_HOST:-app.jdconnect.in}`)
+      - traefik.http.routers.connectapp-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.connectapp-web.tls=true
+      - traefik.http.routers.connectapp-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
+      - traefik.http.routers.connectapp-web.service=connectapp-web
+      - traefik.http.services.connectapp-web.loadbalancer.server.port=3000
 
   realtime:
     <<: *app
-    container_name: connect_realtime
+    container_name: connect-app-realtime
     command: ["node", "realtime/dist/index.js"]
     depends_on:
       redis: { condition: service_healthy }
@@ -97,20 +90,20 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-root_default}
-      - traefik.http.routers.connect-rt.rule=Host(`${APP_HOST:-app.jdconnect.in}`) && PathPrefix(`/socket.io`)
-      - traefik.http.routers.connect-rt.priority=100
-      - traefik.http.routers.connect-rt.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.connect-rt.tls=true
-      - traefik.http.routers.connect-rt.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
-      - traefik.http.services.connect-rt.loadbalancer.server.port=4001
+      - traefik.http.routers.connectapp-rt.rule=Host(`${APP_HOST:-app.jdconnect.in}`) && PathPrefix(`/socket.io`)
+      - traefik.http.routers.connectapp-rt.priority=100
+      - traefik.http.routers.connectapp-rt.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.connectapp-rt.tls=true
+      - traefik.http.routers.connectapp-rt.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
+      - traefik.http.services.connectapp-rt.loadbalancer.server.port=4001
 
   worker:
     <<: *app
-    container_name: connect_worker
+    container_name: connect-app-worker
     command: ["node", "worker/dist/index.js"]
     networks: [internal]
 
-  # Daily database backup (at start, then every 24h). Keeps 14 days in /opt/connect/backups.
+  # Daily database backup (at start, then every 24h). Keeps 14 days in /opt/connect-app/backups.
   # Copy these off the VPS too — see DEPLOY.md "Off-site backups".
   backup:
     image: postgres:16-alpine

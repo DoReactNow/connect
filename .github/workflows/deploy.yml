@@ -1,6 +1,6 @@
 name: Build & Deploy Connect
 
-# Every push to main: check → build the Docker image → deploy to the VPS (/opt/connect).
+# Every push to main: check → build the Docker image → deploy to the VPS (/opt/connect-app).
 # The deploy job runs only once the repository variable DEPLOY_ENABLED is "true"
 # (Settings → Secrets and variables → Actions → Variables), so the first launch is deliberate.
 on:
@@ -17,7 +17,7 @@ permissions:
   packages: write
 
 env:
-  DEPLOY_PATH: /opt/connect
+  DEPLOY_PATH: /opt/connect-app
   IMAGE_NAME: ghcr.io/doreactnow/connect
 
 jobs:
@@ -144,19 +144,19 @@ jobs:
           envs: IMAGE_TAG,GHCR_USER,GHCR_TOKEN,DB_PASSWORD,BETTER_AUTH_SECRET,REALTIME_SECRET,VAPID_PUBLIC_KEY,VAPID_PRIVATE_KEY,SMTP_PASS,GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET,MICROSOFT_CLIENT_ID,MICROSOFT_CLIENT_SECRET,SMTP_USER,SEED_OWNER_EMAIL
           script: |
             set -e
-            cd /opt/connect
+            cd /opt/connect-app
             mkdir -p backups
 
             # 0. Server health before deploying (counts and statuses only)
             (
               set +e
               echo "== uptime / memory / disk"; uptime; free -m; df -h / | tail -1
-              echo "== containers"; docker ps -a --filter "label=com.docker.compose.project=connect" --format '{{.Names}}  {{.Status}}'
-              echo "== web error lines, last 7 days: $(docker logs --since 168h connect_web 2>&1 | grep -c '"level":"error"')"
+              echo "== containers"; docker ps -a --filter "label=com.docker.compose.project=connect-app" --format '{{.Names}}  {{.Status}}'
+              echo "== web error lines, last 7 days: $(docker logs --since 168h connect-app-web 2>&1 | grep -c '"level":"error"')"
             ) || true
 
             # 1. Back up the database before anything changes (keeps the last 14)
-            DB_CONTAINER=$(docker ps --filter "label=com.docker.compose.project=connect" --filter "label=com.docker.compose.service=db" -q | head -n1)
+            DB_CONTAINER=$(docker ps --filter "label=com.docker.compose.project=connect-app" --filter "label=com.docker.compose.service=db" -q | head -n1)
             if [ -n "$DB_CONTAINER" ]; then
               docker exec "$DB_CONTAINER" pg_dump -U connect connect | gzip > "backups/pre-deploy-$(date +%Y%m%d-%H%M%S).sql.gz"
               ls -1t backups/pre-deploy-*.sql.gz | tail -n +15 | xargs -r rm -f
@@ -168,8 +168,7 @@ jobs:
               printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG"
               printf 'DB_PASSWORD=%s\n' "$DB_PASSWORD"
               printf 'APP_HOST=%s\n' "app.jdconnect.in"
-              printf 'APEX_HOST=%s\n' "jdconnect.in"
-              printf 'BETTER_AUTH_URL=%s\n' "https://app.jdconnect.in"
+                            printf 'BETTER_AUTH_URL=%s\n' "https://app.jdconnect.in"
               printf 'WEB_ORIGIN=%s\n' "https://app.jdconnect.in"
               printf 'REALTIME_PUBLIC_URL=%s\n' ""
               printf 'TRAEFIK_NETWORK=%s\n' "root_default"
@@ -201,8 +200,8 @@ jobs:
 
             # 4. Wait until web (migrations run on start) and realtime answer
             for i in $(seq 1 30); do
-              if docker exec connect_web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
-                && docker exec connect_realtime node -e "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+              if docker exec connect-app-web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+                && docker exec connect-app-realtime node -e "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
                 echo "✅ Connect is up (image $IMAGE_TAG)"
                 docker image prune -f
                 exit 0
@@ -210,7 +209,7 @@ jobs:
               sleep 4
             done
             echo "❌ Connect did not become healthy. Last logs:"
-            docker logs --tail 60 connect_web
-            docker logs --tail 30 connect_realtime
-            docker logs --tail 30 connect_worker
+            docker logs --tail 60 connect-app-web
+            docker logs --tail 30 connect-app-realtime
+            docker logs --tail 30 connect-app-worker
             exit 1

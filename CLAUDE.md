@@ -22,3 +22,4 @@ Connect (jdconnect.in): team chat + task management + lead intake. Built for **J
 - Leads module (Phase 1) is switched on per org — JD Fusion only for now. Sources: junkyardgold.com, tagorefusion.com, usedenginetransmission.com via form webhook + email backup; round-robin to selected on-shift sales staff; 15-min first-reply limit then reassign + alert admin; two-way sync with each site's dashboard (Connect wins on conflict).
 - Sales team works night shift (IST) on US leads.
 - Deployment target: Amit's Hostinger VPS with Docker + Traefik.
+- **Zulip is live on jdconnect.in — don't touch it.** Connect uses only `app.jdconnect.in`; never route or change `jdconnect.in`, `www`, `api`, `hrm` until Amit approves the cutover. VPS names are prefixed `connect-app` (`/opt/connect-app`).

@@ -4,7 +4,7 @@ Same setup as Junkyard Gold: push to `main` → GitHub Actions (`.github/workflo
 
 1. **Quality check**: typecheck, database migrations + seed on a throwaway Postgres, check that every schema change has a migration, full build.
 2. **Build**: one Docker image → `ghcr.io/doreactnow/connect:latest` and `:<commit sha>`.
-3. **Deploy** (only when the repo variable `DEPLOY_ENABLED` is `true`): over SSH to the VPS, in `/opt/connect`:
+3. **Deploy** (only when the repo variable `DEPLOY_ENABLED` is `true`): over SSH to the VPS, in `/opt/connect-app`:
    back up the database → write `.env` from GitHub secrets → pull the image →
    `docker compose -f docker-compose.prod.yml up -d --remove-orphans` → wait for web + realtime health checks.
 
@@ -14,27 +14,42 @@ Until `DEPLOY_ENABLED` is set, steps 1–2 still run on every push, so you can s
 
 | Container | What it does | Reachable from |
 |---|---|---|
-| `connect_web` | Next.js app: pages, sign-in, API. Runs migrations + base seed on start | `https://app.jdconnect.in` |
-| `connect_realtime` | Live connection (Socket.IO) | `https://app.jdconnect.in/socket.io` |
-| `connect_worker` | Background jobs: notification delivery (later: lead timer, reminders) | internal only |
-| `db` | Postgres 16, data in volume `connect_pgdata` | internal only |
-| `redis` | Queue + realtime fan-out, data in volume `connect_redisdata` | internal only |
-| `backup` | `pg_dump` every 24 h → `/opt/connect/backups/daily-*.sql.gz`, keeps 14 days | internal only |
+| `connect-app-web` | Next.js app: pages, sign-in, API. Runs migrations + base seed on start | `https://app.jdconnect.in` |
+| `connect-app-realtime` | Live connection (Socket.IO) | `https://app.jdconnect.in/socket.io` |
+| `connect-app-worker` | Background jobs: notification delivery (later: lead timer, reminders) | internal only |
+| `db` | Postgres 16, data in volume `connect-app_pgdata` | internal only |
+| `redis` | Queue + realtime fan-out, data in volume `connect-app_redisdata` | internal only |
+| `backup` | `pg_dump` every 24 h → `/opt/connect-app/backups/daily-*.sql.gz`, keeps 14 days | internal only |
 
 Traefik: network `root_default`, entrypoint `websecure`, resolver `mytlschallenge` — the ones Junkyard Gold already uses.
-`jdconnect.in` and `www.jdconnect.in` redirect to `app.jdconnect.in` until the marketing site exists.
+**Connect uses only `app.jdconnect.in`.** `jdconnect.in`, `www`, `api` and `hrm` keep pointing at the existing
+Zulip / other services and Connect never routes them (decision D01 in `docs/DECISIONS.md`). Every container,
+volume and Traefik router is prefixed `connect-app` so nothing can collide with Zulip.
 
 Memory: expect roughly 600 MB–1 GB for all Connect containers together. The deploy log prints `free -m` first — check it after the first deploy.
 
 ## One-time setup (in this order)
 
-### 1. DNS (wherever jdconnect.in is registered)
-Add **A records** pointing to the VPS IP (the same IP Junkyard Gold uses):
-`app.jdconnect.in`, `jdconnect.in`, `www.jdconnect.in`. Traefik gets the HTTPS certificates by itself once these resolve.
+### 1. DNS — done
+`app.jdconnect.in` → `82.29.165.21` is in place. **Leave the other jdconnect.in records exactly as they are** (Zulip).
+Traefik gets the HTTPS certificate for `app.jdconnect.in` by itself on the first deploy.
+
+### 1b. Pre-flight check on the VPS (read-only, changes nothing)
+Before the first deploy, confirm Traefik is what answers on ports 80/443 on this server and that nothing else
+already uses the names Connect will use. SSH in and run:
+```
+docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}'
+ls /opt
+docker ps -q | xargs -r docker inspect -f '{{.Name}} {{range $k,$v := .Config.Labels}}{{if eq $k "com.docker.compose.project"}}{{$v}}{{end}}{{end}}' | grep -i connect
+```
+Send the output to Claude. Expected: a `traefik` container owns `0.0.0.0:443`, there is no `/opt/connect-app`
+yet, and no container belongs to a compose project called `connect-app`. If Zulip itself owns port 443
+(a standard Zulip install runs its own nginx), Traefik isn't in front of it and the plan needs one extra step —
+don't deploy until that's sorted.
 
 ### 2. On the VPS
 ```
-sudo mkdir -p /opt/connect && sudo chown $USER /opt/connect
+sudo mkdir -p /opt/connect-app && sudo chown $USER /opt/connect-app
 ```
 Use the same SSH user and deploy key as Junkyard Gold, or make a new key:
 `ssh-keygen -t ed25519 -f connect_deploy -N ""` → append `connect_deploy.pub` to that user's `~/.ssh/authorized_keys`.
@@ -49,7 +64,7 @@ That sets `DB_PASSWORD`, `BETTER_AUTH_SECRET`, `REALTIME_SECRET`, `VAPID_PUBLIC_
 | Secret | Required | Value |
 |---|---|---|
 | `VPS_HOST` | yes | VPS IP (same as Junkyard Gold) |
-| `VPS_USER` | yes | SSH user that can run `docker` and write `/opt/connect` |
+| `VPS_USER` | yes | SSH user that can run `docker` and write `/opt/connect-app` |
 | `VPS_SSH_KEY` | yes | the private deploy key |
 | `GHCR_TOKEN` | yes | GitHub token with `read:packages` (the Junkyard Gold one works — secrets are per repo, so add it here too) |
 | `SMTP_PASS` | yes | Gmail **app password** for the sending Gmail account (Google Account → Security → 2-Step Verification → App passwords) |
@@ -79,17 +94,24 @@ Put the IDs/secrets in GitHub secrets and redeploy; the buttons appear automatic
 `http://localhost:3000/api/auth/callback/google` (and `/microsoft`) as extra redirect URIs and put the keys in your local `.env`.
 
 ## Rollback
-On the VPS: set `IMAGE_TAG=<older commit sha>` in `/opt/connect/.env`, then
+On the VPS: set `IMAGE_TAG=<older commit sha>` in `/opt/connect-app/.env`, then
 `docker compose -f docker-compose.prod.yml up -d web realtime worker`.
-Database backups: `/opt/connect/backups/` (`pre-deploy-*` before every deploy, `daily-*` every day).
-Restore one: `gunzip -c backups/<file>.sql.gz | docker exec -i $(docker ps -qf name=connect-db) psql -U connect connect`
+Database backups: `/opt/connect-app/backups/` (`pre-deploy-*` before every deploy, `daily-*` every day).
+Restore one: `gunzip -c backups/<file>.sql.gz | docker exec -i $(docker ps -qf label=com.docker.compose.project=connect-app -f label=com.docker.compose.service=db) psql -U connect connect`
 (restore into an empty database).
 
 ## Off-site backups (to do)
 Backups currently stay on the same VPS, so a lost VPS loses them too. Before other companies use Connect,
-copy `/opt/connect/backups` somewhere else every day (e.g. Hostinger backups, an S3/R2 bucket with `rclone`, or Google Drive).
+copy `/opt/connect-app/backups` somewhere else every day (e.g. Hostinger backups, an S3/R2 bucket with `rclone`, or Google Drive).
 
 ## Error logs
 Every service writes one JSON line per error. On the VPS:
-`docker logs --since 24h connect_web 2>&1 | grep '"level":"error"'` (same for `connect_realtime`, `connect_worker`).
+`docker logs --since 24h connect-app-web 2>&1 | grep '"level":"error"'` (same for `connect-app-realtime`, `connect-app-worker`).
 Logs rotate at 10 MB × 5 files per container.
+
+## Later: moving off Zulip (cutover)
+Only after Connect is fully built and tested (Phase 2 exit), and only with Amit's go-ahead:
+1. Export what's needed from Zulip, announce a date, run both side by side for a week.
+2. Decide what `jdconnect.in` / `www` show (marketing site or redirect to `app.`), then add those routers here.
+3. Retire Zulip; keep its last backup.
+Until then nothing in this repo touches `jdconnect.in`, `www`, `api` or `hrm`.

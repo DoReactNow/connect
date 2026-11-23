@@ -17,3 +17,4 @@
 | R13 | Indian languages | Low | Open | Plus Jakarta Sans has no Devanagari / Tamil glyphs. | Add Noto Sans Devanagari / Tamil to the font stack. |
 | R14 | Desktop distribution | Medium | Open | Unsigned apps trigger Gatekeeper / SmartScreen warnings. | Web + PWA first; signed desktop builds when retention justifies cost. |
 | R15 | No calls | Low | Open | Buyers comparing with Cliq/Slack may expect calls. | Position as async-first; add a Meet / Zoom link integration. |
+| D01 | Hosting / domains | High | Decided | Zulip is live on jdconnect.in (and www); api and hrm are used by other services. Touching them would break the team's current chat. | Connect uses **only app.jdconnect.in** until it is fully built and tested. Everything Connect runs on the VPS is prefixed `connect-app` (folder `/opt/connect-app`). The Zulip cutover is planned separately, with Amit's go-ahead (DEPLOY.md → Cutover). |
