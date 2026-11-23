@@ -1,0 +1,24 @@
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Secrets — never commit (use .env.example for placeholders)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies & builds
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+coverage/
+__pycache__/
+*.pyc
+
+# Claude local settings
+.claude/settings.local.json

@@ -1,0 +1,24 @@
+# Connect — instructions for Claude Code
+
+## What this is
+Connect (jdconnect.in): team chat + task management + lead intake. Built for **JD Fusion** (customer #1) by Amit Srivastav. Multi-tenant SaaS from day one; Indian market first. **No audio/video calls.**
+
+## How to work with Amit
+- Proceed **one step at a time**: present the step, do it, then **ask for confirmation before the next step**.
+- Don't change later steps until the current one is confirmed complete; keep changes to finished steps minimal.
+- Amit builds with AI and isn't a developer: explain what you did and how to check it in plain language; give exact commands to run.
+- Never commit secrets (.env, API keys, passwords). Use `.env.example` for placeholders.
+
+## Where things are
+- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 0** (see `docs/PHASE0.md` checklist).
+- `docs/DECISIONS.md` — decisions already made; don't re-open them without asking.
+- `docs/STACK.md` — proposed stack; **step 0.2 = confirm it with Amit before scaffolding.**
+- `design/boards/*.dc.html` — every screen (source of truth for UI). `design/generator/` regenerates them.
+- `packages/tokens/` — colours, type, spacing as `tokens.json`, `tokens.css`, `tailwind-preset.cjs`. Use these; don't hard-code colours.
+
+## Decisions to respect
+- Sign-in: email code (no SMS/WhatsApp), Google, Microsoft.
+- No imports from Zoho Cliq/Slack; start fresh with seed data.
+- Leads module (Phase 1) is switched on per org — JD Fusion only for now. Sources: junkyardgold.com, tagorefusion.com, usedenginetransmission.com via form webhook + email backup; round-robin to selected on-shift sales staff; 15-min first-reply limit then reassign + alert admin; two-way sync with each site's dashboard (Connect wins on conflict).
+- Sales team works night shift (IST) on US leads.
+- Deployment target: Amit's Hostinger VPS with Docker + Traefik.

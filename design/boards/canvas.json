@@ -1,0 +1,678 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-23T17:44:29Z"
+ },
+ "title": "Connect \u2014 Design",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Main chat \u00b7 Light",
+   "expand": "fill"
+  },
+  "MainDark.dc.html": {
+   "x": 1520,
+   "y": 0,
+   "w": 1440,
+   "h": 900,
+   "title": "Main chat \u00b7 Dark",
+   "expand": "fill"
+  },
+  "Foundations.dc.html": {
+   "x": 0,
+   "y": 1280,
+   "w": 1440,
+   "h": 2140,
+   "title": "Design system \u00b7 Foundations"
+  },
+  "Components.dc.html": {
+   "x": 1520,
+   "y": 1280,
+   "w": 1440,
+   "h": 1820,
+   "title": "Design system \u00b7 Components"
+  },
+  "Messages.dc.html": {
+   "x": 3040,
+   "y": 1280,
+   "w": 1440,
+   "h": 2000,
+   "title": "Design system \u00b7 Message components"
+  },
+  "Thread.dc.html": {
+   "x": 0,
+   "y": 3840,
+   "w": 1440,
+   "h": 900,
+   "title": "Thread view",
+   "expand": "fill"
+  },
+  "SearchPalette.dc.html": {
+   "x": 1520,
+   "y": 3840,
+   "w": 1440,
+   "h": 900,
+   "title": "Search \u00b7 \u2318K palette",
+   "expand": "fill"
+  },
+  "SearchResults.dc.html": {
+   "x": 3040,
+   "y": 3840,
+   "w": 1440,
+   "h": 900,
+   "title": "Search \u00b7 results",
+   "expand": "fill"
+  },
+  "Home.dc.html": {
+   "x": 0,
+   "y": 4860,
+   "w": 1440,
+   "h": 900,
+   "title": "Home \u00b7 smart inbox \u00b7 Light",
+   "expand": "fill"
+  },
+  "HomeDark.dc.html": {
+   "x": 1520,
+   "y": 4860,
+   "w": 1440,
+   "h": 900,
+   "title": "Home \u00b7 smart inbox \u00b7 Dark",
+   "expand": "fill"
+  },
+  "Activity.dc.html": {
+   "x": 3040,
+   "y": 4860,
+   "w": 1440,
+   "h": 900,
+   "title": "Activity feed",
+   "expand": "fill"
+  },
+  "TasksMy.dc.html": {
+   "x": 0,
+   "y": 6180,
+   "w": 1440,
+   "h": 900,
+   "title": "My Tasks",
+   "expand": "fill"
+  },
+  "TasksBoard.dc.html": {
+   "x": 1520,
+   "y": 6180,
+   "w": 1440,
+   "h": 900,
+   "title": "Project \u00b7 Board",
+   "expand": "fill"
+  },
+  "TasksBoardDark.dc.html": {
+   "x": 3040,
+   "y": 6180,
+   "w": 1440,
+   "h": 900,
+   "title": "Project \u00b7 Board \u00b7 Dark",
+   "expand": "fill"
+  },
+  "TasksList.dc.html": {
+   "x": 4560,
+   "y": 6180,
+   "w": 1440,
+   "h": 900,
+   "title": "Project \u00b7 List (inline edit)",
+   "expand": "fill"
+  },
+  "TasksCalendar.dc.html": {
+   "x": 0,
+   "y": 7200,
+   "w": 1440,
+   "h": 900,
+   "title": "Project \u00b7 Calendar",
+   "expand": "fill"
+  },
+  "TaskDrawer.dc.html": {
+   "x": 1520,
+   "y": 7200,
+   "w": 1440,
+   "h": 900,
+   "title": "Task detail drawer",
+   "expand": "fill"
+  },
+  "TaskSendBack.dc.html": {
+   "x": 3040,
+   "y": 7200,
+   "w": 1440,
+   "h": 900,
+   "title": "Send back / request changes",
+   "expand": "fill"
+  },
+  "TaskFromMessage.dc.html": {
+   "x": 4560,
+   "y": 7200,
+   "w": 1440,
+   "h": 900,
+   "title": "Create task from message"
+  },
+  "TasksDashboard.dc.html": {
+   "x": 0,
+   "y": 8220,
+   "w": 1440,
+   "h": 900,
+   "title": "Manager dashboard",
+   "expand": "fill"
+  },
+  "ChannelTasks.dc.html": {
+   "x": 1520,
+   "y": 8220,
+   "w": 1440,
+   "h": 900,
+   "title": "Channel \u00b7 Tasks tab",
+   "expand": "fill"
+  },
+  "AuthSignIn.dc.html": {
+   "x": 0,
+   "y": 9540,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in",
+   "expand": "fill"
+  },
+  "AuthOTP.dc.html": {
+   "x": 1520,
+   "y": 9540,
+   "w": 1440,
+   "h": 900,
+   "title": "Verify code (OTP)",
+   "expand": "fill"
+  },
+  "OrgWizard1.dc.html": {
+   "x": 3040,
+   "y": 9540,
+   "w": 1440,
+   "h": 900,
+   "title": "Create org \u00b7 1 Organisation",
+   "expand": "fill"
+  },
+  "OrgWizard2.dc.html": {
+   "x": 4560,
+   "y": 9540,
+   "w": 1440,
+   "h": 900,
+   "title": "Create org \u00b7 2 Template",
+   "expand": "fill"
+  },
+  "OrgWizard3.dc.html": {
+   "x": 0,
+   "y": 10560,
+   "w": 1440,
+   "h": 900,
+   "title": "Create org \u00b7 3 Invite",
+   "expand": "fill"
+  },
+  "OrgWizard4.dc.html": {
+   "x": 1520,
+   "y": 10560,
+   "w": 1440,
+   "h": 900,
+   "title": "Create org \u00b7 4 Apps",
+   "expand": "fill"
+  },
+  "OrgSwitcher.dc.html": {
+   "x": 3040,
+   "y": 10560,
+   "w": 1440,
+   "h": 900,
+   "title": "Org switcher",
+   "expand": "fill"
+  },
+  "EmptyStates.dc.html": {
+   "x": 4560,
+   "y": 10560,
+   "w": 1440,
+   "h": 900,
+   "title": "Empty states",
+   "expand": "fill"
+  },
+  "SetNotifications.dc.html": {
+   "x": 0,
+   "y": 11880,
+   "w": 1440,
+   "h": 900,
+   "title": "Settings \u00b7 Notifications",
+   "expand": "fill"
+  },
+  "SetAppearance.dc.html": {
+   "x": 1520,
+   "y": 11880,
+   "w": 1440,
+   "h": 900,
+   "title": "Settings \u00b7 Appearance",
+   "expand": "fill"
+  },
+  "SetMembers.dc.html": {
+   "x": 3040,
+   "y": 11880,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Members + drawer",
+   "expand": "fill"
+  },
+  "SetRoles.dc.html": {
+   "x": 4560,
+   "y": 11880,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Roles & permissions",
+   "expand": "fill"
+  },
+  "SetSecurity.dc.html": {
+   "x": 0,
+   "y": 12900,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Security & audit log",
+   "expand": "fill"
+  },
+  "SetIntegrations.dc.html": {
+   "x": 1520,
+   "y": 12900,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Integrations directory",
+   "expand": "fill"
+  },
+  "SetBuild.dc.html": {
+   "x": 3040,
+   "y": 12900,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Build your own",
+   "expand": "fill"
+  },
+  "SetBilling.dc.html": {
+   "x": 4560,
+   "y": 12900,
+   "w": 1440,
+   "h": 900,
+   "title": "Admin \u00b7 Billing",
+   "expand": "fill"
+  },
+  "MChats.dc.html": {
+   "x": 0,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Chats"
+  },
+  "MConversation.dc.html": {
+   "x": 473,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Conversation"
+  },
+  "MLongPress.dc.html": {
+   "x": 946,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Long-press menu"
+  },
+  "MAttach.dc.html": {
+   "x": 1419,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Attachment sheet"
+  },
+  "MThread.dc.html": {
+   "x": 1892,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Thread"
+  },
+  "MHome.dc.html": {
+   "x": 2365,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Home"
+  },
+  "MTasks.dc.html": {
+   "x": 2838,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 My Tasks (swipe)"
+  },
+  "MTaskDetail.dc.html": {
+   "x": 3311,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Task detail"
+  },
+  "MQuickAdd.dc.html": {
+   "x": 3784,
+   "y": 14220,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Quick add"
+  },
+  "MActivity.dc.html": {
+   "x": 0,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Activity"
+  },
+  "MYou.dc.html": {
+   "x": 473,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 You"
+  },
+  "MStatus.dc.html": {
+   "x": 946,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Status picker"
+  },
+  "MLock.dc.html": {
+   "x": 1419,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Lock-screen pushes"
+  },
+  "MAndroidChats.dc.html": {
+   "x": 1892,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Android Chats"
+  },
+  "MChatsDark.dc.html": {
+   "x": 2365,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Chats \u00b7 Dark"
+  },
+  "MConversationDark.dc.html": {
+   "x": 2838,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Conversation \u00b7 Dark"
+  },
+  "MHomeDark.dc.html": {
+   "x": 3311,
+   "y": 15192,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Home \u00b7 Dark"
+  },
+  "DMac.dc.html": {
+   "x": 0,
+   "y": 16464,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 macOS window",
+   "expand": "fill"
+  },
+  "DWindows.dc.html": {
+   "x": 1520,
+   "y": 16464,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Windows window",
+   "expand": "fill"
+  },
+  "DTray.dc.html": {
+   "x": 3040,
+   "y": 16464,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Tray, menu bar, badges",
+   "expand": "fill"
+  },
+  "DToasts.dc.html": {
+   "x": 4560,
+   "y": 16464,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Native notifications",
+   "expand": "fill"
+  },
+  "DOffline.dc.html": {
+   "x": 0,
+   "y": 17484,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Offline / reconnecting",
+   "expand": "fill"
+  },
+  "DError.dc.html": {
+   "x": 1520,
+   "y": 17484,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Server unreachable",
+   "expand": "fill"
+  },
+  "DPopout.dc.html": {
+   "x": 3040,
+   "y": 17484,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Pop-out window",
+   "expand": "fill"
+  },
+  "DUpdate.dc.html": {
+   "x": 4560,
+   "y": 17484,
+   "w": 1440,
+   "h": 900,
+   "title": "Desktop \u00b7 Update available",
+   "expand": "fill"
+  },
+  "Risks.dc.html": {
+   "x": 4560,
+   "y": 0,
+   "w": 1440,
+   "h": 1900,
+   "title": "Risks & decisions log"
+  },
+  "LeadsInbox.dc.html": {
+   "x": 0,
+   "y": 18804,
+   "w": 1440,
+   "h": 900,
+   "title": "Leads \u00b7 inbox + detail",
+   "expand": "fill"
+  },
+  "LeadSources.dc.html": {
+   "x": 1520,
+   "y": 18804,
+   "w": 1440,
+   "h": 900,
+   "title": "Leads \u00b7 sources setup (admin)",
+   "expand": "fill"
+  },
+  "LeadsDashboard.dc.html": {
+   "x": 3040,
+   "y": 18804,
+   "w": 1440,
+   "h": 900,
+   "title": "Leads \u00b7 admin dashboard",
+   "expand": "fill"
+  },
+  "MLeadPush.dc.html": {
+   "x": 4560,
+   "y": 18804,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 New lead push"
+  },
+  "MLead.dc.html": {
+   "x": 5033,
+   "y": 18804,
+   "w": 393,
+   "h": 852,
+   "title": "Mobile \u00b7 Lead detail"
+  },
+  "PhasePlan.dc.html": {
+   "x": 6080,
+   "y": 0,
+   "w": 1440,
+   "h": 2500,
+   "title": "Build plan \u00b7 phases"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "MainDark.dc.html",
+  "Foundations.dc.html",
+  "Components.dc.html",
+  "Messages.dc.html",
+  "Thread.dc.html",
+  "SearchPalette.dc.html",
+  "SearchResults.dc.html",
+  "Home.dc.html",
+  "HomeDark.dc.html",
+  "Activity.dc.html",
+  "TasksMy.dc.html",
+  "TasksBoard.dc.html",
+  "TasksBoardDark.dc.html",
+  "TasksList.dc.html",
+  "TasksCalendar.dc.html",
+  "TaskDrawer.dc.html",
+  "TaskSendBack.dc.html",
+  "TaskFromMessage.dc.html",
+  "TasksDashboard.dc.html",
+  "ChannelTasks.dc.html",
+  "AuthSignIn.dc.html",
+  "AuthOTP.dc.html",
+  "OrgWizard1.dc.html",
+  "OrgWizard2.dc.html",
+  "OrgWizard3.dc.html",
+  "OrgWizard4.dc.html",
+  "OrgSwitcher.dc.html",
+  "EmptyStates.dc.html",
+  "SetNotifications.dc.html",
+  "SetAppearance.dc.html",
+  "SetMembers.dc.html",
+  "SetRoles.dc.html",
+  "SetSecurity.dc.html",
+  "SetIntegrations.dc.html",
+  "SetBuild.dc.html",
+  "SetBilling.dc.html",
+  "MChats.dc.html",
+  "MConversation.dc.html",
+  "MLongPress.dc.html",
+  "MAttach.dc.html",
+  "MThread.dc.html",
+  "MHome.dc.html",
+  "MTasks.dc.html",
+  "MTaskDetail.dc.html",
+  "MQuickAdd.dc.html",
+  "MActivity.dc.html",
+  "MYou.dc.html",
+  "MStatus.dc.html",
+  "MLock.dc.html",
+  "MAndroidChats.dc.html",
+  "MChatsDark.dc.html",
+  "MConversationDark.dc.html",
+  "MHomeDark.dc.html",
+  "DMac.dc.html",
+  "DWindows.dc.html",
+  "DTray.dc.html",
+  "DToasts.dc.html",
+  "DOffline.dc.html",
+  "DError.dc.html",
+  "DPopout.dc.html",
+  "DUpdate.dc.html",
+  "Risks.dc.html",
+  "LeadsInbox.dc.html",
+  "LeadSources.dc.html",
+  "LeadsDashboard.dc.html",
+  "MLeadPush.dc.html",
+  "MLead.dc.html",
+  "PhasePlan.dc.html"
+ ],
+ "notes": {
+  "row1": {
+   "x": 0,
+   "y": -300,
+   "text": "Main chat screen \u2014 light & dark",
+   "kind": "title1",
+   "maxW": 2960
+  },
+  "row2": {
+   "x": 0,
+   "y": 980,
+   "text": "Design system \u2014 foundations, components, messages",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "row3": {
+   "x": 0,
+   "y": 3540,
+   "text": "Threads, search, home and activity",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "p3": {
+   "x": 0,
+   "y": 5880,
+   "text": "Task management",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "p4": {
+   "x": 0,
+   "y": 9240,
+   "text": "Onboarding, sign-in and organisation setup",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "p5": {
+   "x": 0,
+   "y": 11580,
+   "text": "Admin console, settings, integrations and billing",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "p6": {
+   "x": 0,
+   "y": 13920,
+   "text": "Mobile app \u2014 iOS and Android",
+   "kind": "title1",
+   "maxW": 4177
+  },
+  "p7": {
+   "x": 0,
+   "y": 16164,
+   "text": "Desktop app specifics",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "p8": {
+   "x": 0,
+   "y": 18504,
+   "text": "Leads \u2014 your websites to your sales team (your org only)",
+   "kind": "title1",
+   "maxW": 7520
+  }
+ },
+ "designSystems": []
+}

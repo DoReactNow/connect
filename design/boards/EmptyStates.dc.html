@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Connect · Empty states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+input,textarea{font:inherit;color:inherit}
+a{color:#4A3FD6;text-decoration:none}a:hover{color:#4A3FD6;text-decoration:underline}
+:focus-visible{outline:2px solid #5B4FE9;outline-offset:2px}
+.ib{display:inline-flex;align-items:center;justify-content:center;border-radius:10px;color:#5A6275;background:transparent;transition:background .12s,color .12s}
+.ib:hover{background:#F1F3F8;color:#141824}
+.ib-on{background:#EEF0FF;color:#4A3FD6}
+.ib-on:hover{background:#EEF0FF;color:#4A3FD6}
+.rail{display:inline-flex;align-items:center;justify-content:center;border-radius:12px;color:#5A6275;background:transparent;position:relative;transition:background .12s}
+.rail:hover{background:#F1F3F8;color:#141824}
+.rail-on,.rail-on:hover{background:#EEF0FF;color:#4A3FD6}
+.row{display:flex;align-items:center;border-radius:10px;background:transparent;width:100%;text-align:left;transition:background .12s}
+.row:hover{background:#F1F3F8}
+.row-on,.row-on:hover{background:#EEF0FF}
+.btn-p{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;background:#5B4FE9;color:#FFFFFF;font-weight:600;transition:background .12s}
+.btn-p:hover{background:#4A3FD6}
+.btn-s{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;background:#FFFFFF;color:#141824;font-weight:600;box-shadow:inset 0 0 0 1px #D5D9E3;transition:background .12s}
+.btn-s:hover{background:#F1F3F8}
+.btn-g{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;background:transparent;color:#141824;font-weight:600;transition:background .12s}
+.btn-g:hover{background:#F1F3F8}
+.btn-d{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;background:#C42B2B;color:#FFFFFF;font-weight:600}
+.btn-d:hover{background:#A82222}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;background:transparent;color:#5A6275;font-weight:600;box-shadow:inset 0 0 0 1px #E6E8EF;transition:background .12s}
+.chip:hover{background:#F1F3F8;color:#141824}
+.chip-on,.chip-on:hover{background:#EEF0FF;color:#4A3FD6;box-shadow:inset 0 0 0 1px #EEF0FF}
+.rx{display:inline-flex;align-items:center;gap:6px;border-radius:999px;background:#FFFFFF;box-shadow:inset 0 0 0 1px #E6E8EF;color:#5A6275;font-weight:600;transition:background .12s}
+.rx:hover{background:#F1F3F8}
+.rx-on,.rx-on:hover{background:#EEF0FF;box-shadow:inset 0 0 0 1px #4A3FD6;color:#4A3FD6}
+.msg{border-radius:12px;transition:background .12s}
+.msg:hover{background:#F2F4F9}
+.tab{display:inline-flex;align-items:center;gap:6px;color:#5A6275;font-weight:600;border-bottom:2px solid transparent}
+.tab:hover{color:#141824}
+.tab-on,.tab-on:hover{color:#141824;border-bottom-color:#5B4FE9}
+.composer:focus-within{box-shadow:0 0 0 3px #EEF0FF;border-color:#5B4FE9}
+.field{border-radius:10px;border:1px solid #D5D9E3;background:#FFFFFF;color:#141824}
+.field:focus{outline:none;border-color:#5B4FE9;box-shadow:0 0 0 3px #EEF0FF}
+textarea::placeholder,input::placeholder{color:#646B7D;opacity:1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tnum{font-variant-numeric:tabular-nums}
+.scroll::-webkit-scrollbar{width:10px}.scroll::-webkit-scrollbar-thumb{background:#D5D9E3;border-radius:10px;border:3px solid transparent;background-clip:content-box}
+@keyframes blink{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.dot1,.dot2,.dot3{animation:blink 1.4s infinite both}.dot2{animation-delay:.2s}.dot3{animation-delay:.4s}
+@keyframes shimmer{0%{opacity:.55}50%{opacity:1}100%{opacity:.55}}
+.sk{animation:shimmer 1.6s ease-in-out infinite}
+@media (max-width:1180px){.details{display:none !important}}
+@media (max-width:820px){.convlist{display:none !important}.railnav{display:none !important}}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px; background: #F4F6FA; font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; color: #141824; font-size: 14px; line-height: 20px; overflow: hidden; position: relative"><div style="height: 100%; display: flex; gap: 16px; padding: 40px"><section aria-label="Empty channel" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E6E8EF; border-radius: 16px; overflow: hidden"><div style="padding: 14px 18px; border-bottom: 1px solid #E6E8EF; font-size: 13px; font-weight: 700; color: #5A6275">Empty channel</div><div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 30px; background: #F8F9FC"><div style="display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 340px"><span style="width: 64px; height: 64px; border-radius: 20px; background: #EEF0FF; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4A3FD6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block"><line x1="4" x2="20" y1="9" y2="9"></line><line x1="4" x2="20" y1="15" y2="15"></line><line x1="10" x2="8" y1="3" y2="21"></line><line x1="16" x2="14" y1="3" y2="21"></line></svg></span><h2 style="margin: 18px 0 6px; font-size: 18px; font-weight: 700">This is the start of #design</h2><p style="margin: 0; font-size: 14px; line-height: 21px; color: #5A6275">Ananya created this channel today. Share files, give feedback and track design tasks here.</p><div style="display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center"><button class="btn-p" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; "><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="19" x2="19" y1="8" y2="14"></line><line x1="22" x2="16" y1="11" y2="11"></line></svg>Add people</button><button class="btn-s" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; ">Set a topic</button><button class="btn-s" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; ">Link a project</button></div></div></div></section><section aria-label="No tasks" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E6E8EF; border-radius: 16px; overflow: hidden"><div style="padding: 14px 18px; border-bottom: 1px solid #E6E8EF; font-size: 13px; font-weight: 700; color: #5A6275">No tasks</div><div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 30px; background: #F8F9FC"><div style="display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 340px"><span style="width: 64px; height: 64px; border-radius: 20px; background: #EEF0FF; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4A3FD6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg></span><h2 style="margin: 18px 0 6px; font-size: 18px; font-weight: 700">You’re all caught up 🎉</h2><p style="margin: 0; font-size: 14px; line-height: 21px; color: #5A6275">No tasks due today. Upcoming work shows here a day before it’s due.</p><div style="display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center"><button class="btn-s" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; ">View upcoming</button><button class="btn-g" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; "><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>New task</button></div></div></div></section><section aria-label="No search results" style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: #FFFFFF; border: 1px solid #E6E8EF; border-radius: 16px; overflow: hidden"><div style="padding: 14px 18px; border-bottom: 1px solid #E6E8EF; font-size: 13px; font-weight: 700; color: #5A6275">No search results</div><div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 30px; background: #F8F9FC"><div style="display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 340px"><span style="width: 64px; height: 64px; border-radius: 20px; background: #EEF0FF; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#4A3FD6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></span><h2 style="margin: 18px 0 6px; font-size: 18px; font-weight: 700">No results for “invoce”</h2><p style="margin: 0; font-size: 14px; line-height: 21px; color: #5A6275">Check the spelling, or try fewer filters. Showing results for <a href="#" style="font-weight: 700">invoice</a> instead?</p><div style="display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; justify-content: center"><button class="btn-s" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; ">Clear filters</button><button class="btn-g" style="height: 34px; padding: 0 12px; font-size: 13px; gap: 6px; ">Search all channels</button></div></div></div></section></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
