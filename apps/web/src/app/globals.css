@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@import "@connect/tokens/tokens.css";
+@config "../../tailwind.config.cjs";
+
+@theme {
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}
+
+body {
+  background: var(--c-bg);
+  color: var(--c-text);
+}

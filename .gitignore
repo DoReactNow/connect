@@ -22,3 +22,5 @@ __pycache__/
 
 # Claude local settings
 .claude/settings.local.json
+*.tsbuildinfo
+next-env.d.ts

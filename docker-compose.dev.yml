@@ -1,0 +1,16 @@
+# Local development only: Postgres + Redis on your computer.
+# Production compose (with Traefik) comes in step 0.7.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: connect
+      POSTGRES_PASSWORD: connect
+      POSTGRES_DB: connect
+    ports: ["5432:5432"]
+    volumes: [connect_db:/var/lib/postgresql/data]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+volumes:
+  connect_db:

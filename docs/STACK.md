@@ -1,8 +1,8 @@
-# Proposed stack — Phase 0 (awaiting confirmation)
+# Stack — Phase 0 (confirmed)
 
-Status: **proposal**. Nothing is scaffolded until this is confirmed.
+Status: **confirmed by Amit on 2026-11-24 — self-hosted on the Hostinger VPS.**
 
-## Recommended: self-hosted on the existing Hostinger VPS (Docker + Traefik)
+## Chosen: self-hosted on the existing Hostinger VPS (Docker + Traefik)
 
 | Layer | Choice | Why |
 |---|---|---|
@@ -19,10 +19,10 @@ Status: **proposal**. Nothing is scaffolded until this is confirmed.
 | Mobile (Phase 4) | Expo (React Native) | shares TypeScript types and API client |
 | Desktop (Phase 6) | Tauri or Electron wrapping the web app | decide in Phase 6 |
 
-## Alternative: Supabase (hosted)
+## Not chosen: Supabase (hosted)
 Auth, Postgres + RLS, realtime and storage in one service. Faster to start and fewer moving parts to run; trade-offs are vendor lock-in, monthly cost as usage grows, and data hosted outside your VPS.
 
-## Decisions needed
-1. Self-hosted (recommended) or Supabase.
-2. Email provider for sign-in codes.
-3. Staff email domain for JD Fusion.
+## Decisions
+1. ~~Self-hosted or Supabase~~ — **Self-hosted** (confirmed 2026-11-24).
+2. Email provider for sign-in codes — **Gmail SMTP for now** (app password in `.env`, never committed). Limit ~500 emails/day (personal) or ~2,000/day (Workspace); move to Resend/SES before other companies join. Code sends via plain SMTP so the swap is a config change.
+3. Staff email domain for JD Fusion — **jdfusion.in** (staff with this domain join the JD Fusion org automatically).

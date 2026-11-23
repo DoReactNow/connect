@@ -1,4 +1,4 @@
-/** Tailwind preset generated from tokens.json — do not edit by hand. */
+/** Tailwind preset generated from tokens.json. 2026-11-24: merged duplicate `brand` key (DEFAULT = var(--c-brand)) by hand. */
 module.exports = {
   darkMode: ['class', '[data-theme="dark"]'],
   theme: { extend: {
@@ -13,7 +13,6 @@ module.exports = {
       'text': 'var(--c-text)',
       'text2': 'var(--c-text2)',
       'muted': 'var(--c-muted)',
-      'brand': 'var(--c-brand)',
       'brand-hover': 'var(--c-brand-hover)',
       'tint': 'var(--c-tint)',
       'brand-text': 'var(--c-brand-text)',
@@ -31,7 +30,7 @@ module.exports = {
       'busy': 'var(--c-busy)',
       'offline': 'var(--c-offline)',
       'code': 'var(--c-code)',
-      brand: {50: '#F5F5FF', 100: '#EEF0FF', 200: '#DCDCFE', 300: '#BEBAFB', 400: '#9A92F6', 500: '#7468F2', 600: '#5B4FE9', 700: '#4A3FD6', 800: '#3B32AD', 900: '#2F2A86'},
+      brand: {DEFAULT: 'var(--c-brand)', 50: '#F5F5FF', 100: '#EEF0FF', 200: '#DCDCFE', 300: '#BEBAFB', 400: '#9A92F6', 500: '#7468F2', 600: '#5B4FE9', 700: '#4A3FD6', 800: '#3B32AD', 900: '#2F2A86'},
     },
     borderRadius: { xs: '6px', sm: '8px', md: '10px', lg: '12px', xl: '16px' },
     fontFamily: { sans: ['Plus Jakarta Sans','Inter','system-ui','sans-serif'], mono: ['JetBrains Mono','ui-monospace','monospace'] },

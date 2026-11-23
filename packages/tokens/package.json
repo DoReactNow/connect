@@ -1,0 +1,10 @@
+{
+  "name": "@connect/tokens",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    "./tokens.css": "./tokens.css",
+    "./tokens.json": "./tokens.json",
+    "./tailwind-preset": "./tailwind-preset.cjs"
+  }
+}

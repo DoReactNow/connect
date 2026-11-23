@@ -3,8 +3,8 @@
 One step at a time; each step is confirmed before the next.
 
 - [x] **0.1 Repository** — design boards, generator, tokens, plan, decisions, CLAUDE.md (pushed to GitHub: DoReactNow/connect)
-- [ ] **0.2 Stack confirmed** — see `STACK.md`
-- [ ] 0.3 Monorepo scaffold (web, realtime, worker, shared packages) + tokens wired into Tailwind
+- [x] **0.2 Stack confirmed** — self-hosted, see `STACK.md`; email: Gmail SMTP, staff domain: jdfusion.in
+- [x] **0.3 Monorepo scaffold** (web, realtime, worker, shared packages) + tokens wired into Tailwind — see README “Run it on your computer”
 - [ ] 0.4 Database schema v0: organisations, users, memberships, roles, feature switches, audit log
 - [ ] 0.5 Auth: email code, Google, Microsoft; org switcher
 - [ ] 0.6 Notifications: in-app + Web Push; test notification
