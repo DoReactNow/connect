@@ -74,6 +74,13 @@ services:
       - traefik.http.routers.connectapp-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
       - traefik.http.routers.connectapp-web.service=connectapp-web
       - traefik.http.services.connectapp-web.loadbalancer.server.port=3000
+      # http://app.jdconnect.in → https:// (this Traefik has no global redirect; own middleware, not Zulip's)
+      - traefik.http.routers.connectapp-web-http.rule=Host(`${APP_HOST:-app.jdconnect.in}`)
+      - traefik.http.routers.connectapp-web-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
+      - traefik.http.routers.connectapp-web-http.middlewares=connectapp-https
+      - traefik.http.routers.connectapp-web-http.service=connectapp-web
+      - traefik.http.middlewares.connectapp-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.connectapp-https.redirectscheme.permanent=true
 
   realtime:
     <<: *app

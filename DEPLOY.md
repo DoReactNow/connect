@@ -34,18 +34,21 @@ Memory: expect roughly 600 MB–1 GB for all Connect containers together. The de
 `app.jdconnect.in` → `82.29.165.21` is in place. **Leave the other jdconnect.in records exactly as they are** (Zulip).
 Traefik gets the HTTPS certificate for `app.jdconnect.in` by itself on the first deploy.
 
-### 1b. Pre-flight check on the VPS (read-only, changes nothing)
-Before the first deploy, confirm Traefik is what answers on ports 80/443 on this server and that nothing else
-already uses the names Connect will use. SSH in and run:
-```
-docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}'
-ls /opt
-docker ps -q | xargs -r docker inspect -f '{{.Name}} {{range $k,$v := .Config.Labels}}{{if eq $k "com.docker.compose.project"}}{{$v}}{{end}}{{end}}' | grep -i connect
-```
-Send the output to Claude. Expected: a `traefik` container owns `0.0.0.0:443`, there is no `/opt/connect-app`
-yet, and no container belongs to a compose project called `connect-app`. If Zulip itself owns port 443
-(a standard Zulip install runs its own nginx), Traefik isn't in front of it and the plan needs one extra step —
-don't deploy until that's sorted.
+### 1b. What already runs on this VPS (checked from the `KashishKami/jd_connect_v2` repo)
+All behind the same Traefik (`root_default`, entrypoints `web` + `websecure`, resolver `mytlschallenge`):
+
+| Address | Service | VPS folder | Containers / routers |
+|---|---|---|---|
+| `jdconnect.in` | Zulip chat (current team chat) | `/opt/jdconnect/zulip` | router `zulip` |
+| `api.jdconnect.in` | JD Connect v2 HRM backend (talks to Zulip: user provisioning, attendance posts) | `/opt/jdconnect_v2` | `jdconnect_api`, `jdconnect_postgres`, router `jdconnect-api` |
+| `hrm.jdconnect.in` | HRM portal (HR dashboard + attendance clock) | `/opt/jdconnect_v2` | `jdconnect_portal`, router `jdconnect-portal` |
+| `app.jdconnect.in` | **Connect (this repo)** | `/opt/connect-app` | `connect-app-*`, routers `connectapp-*` |
+
+No folder, container, volume, network or router name overlaps, and Connect has its own Postgres and Redis.
+That Traefik has no global HTTP→HTTPS redirect, so Connect defines its own (`connectapp-https`).
+
+**Memory:** Zulip alone usually needs 2–3 GB of RAM. The deploy log prints `free -m` before every deploy — after
+the first one, check there is still ≥ 1 GB free. If not, Connect should move to its own VPS sooner.
 
 ### 2. On the VPS
 ```
@@ -112,6 +115,8 @@ Logs rotate at 10 MB × 5 files per container.
 ## Later: moving off Zulip (cutover)
 Only after Connect is fully built and tested (Phase 2 exit), and only with Amit's go-ahead:
 1. Export what's needed from Zulip, announce a date, run both side by side for a week.
-2. Decide what `jdconnect.in` / `www` show (marketing site or redirect to `app.`), then add those routers here.
-3. Retire Zulip; keep its last backup.
+2. **Re-point the HRM backend (`api.jdconnect.in`)**: today it creates Zulip users and posts attendance to a Zulip
+   stream. Before Zulip goes, those calls must go to Connect (Connect's API/webhooks — Phase 3 developer platform).
+3. Decide what `jdconnect.in` / `www` show (marketing site or redirect to `app.`), then add those routers here.
+4. Retire Zulip; keep its last backup.
 Until then nothing in this repo touches `jdconnect.in`, `www`, `api` or `hrm`.
