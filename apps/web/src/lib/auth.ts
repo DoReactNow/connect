@@ -87,7 +87,14 @@ export const auth = betterAuth({
       allowedAttempts: 5,
       storeOTP: "hashed",
       async sendVerificationOTP({ email, otp }) {
-        await sendMail({ to: email, ...signInCodeEmail(otp) });
+        try {
+          await sendMail({ to: email, ...signInCodeEmail(otp) });
+          console.log(JSON.stringify({ level: "info", service: "web", message: "sign-in code emailed", to: email, time: new Date().toISOString() }));
+        } catch (err) {
+          // Sent in the background, so the browser can't show this — it must be visible in `docker logs connect-app-web`.
+          logError("web", "sign-in code email FAILED", err, { to: email, smtpUser: process.env.SMTP_USER ? "set" : "MISSING" });
+          throw err;
+        }
       },
     }),
     organization({

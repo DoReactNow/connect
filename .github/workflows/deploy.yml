@@ -110,6 +110,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check required settings are present (names only, values never printed)
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          REALTIME_SECRET: ${{ secrets.REALTIME_SECRET }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL }}
+        run: |
+          missing=""
+          for n in DB_PASSWORD BETTER_AUTH_SECRET REALTIME_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY GHCR_TOKEN SMTP_PASS SMTP_USER SEED_OWNER_EMAIL; do
+            [ -z "${!n}" ] && missing="$missing $n"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub settings:$missing  (SMTP_USER and SEED_OWNER_EMAIL are *Variables*, the rest are *Secrets* — see DEPLOY.md)"
+            exit 1
+          fi
+          echo "All required settings present."
+
       - name: Copy compose file to VPS
         uses: appleboy/scp-action@v0.1.7
         with:

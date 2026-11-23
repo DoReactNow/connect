@@ -78,7 +78,7 @@ That sets `DB_PASSWORD`, `BETTER_AUTH_SECRET`, `REALTIME_SECRET`, `VAPID_PUBLIC_
 
 | Variable | Value |
 |---|---|
-| `SMTP_USER` | the Gmail address that sends sign-in codes |
+| `SMTP_USER` | the Gmail address that sends sign-in codes — **must be the same Gmail account the `SMTP_PASS` app password belongs to** |
 | `SEED_OWNER_EMAIL` | the email that becomes **Owner** of JD Fusion (e.g. `amit@jdfusion.in`) |
 | `DEPLOY_ENABLED` | `true` — add this last, when you're ready for the first launch |
 
@@ -106,6 +106,12 @@ Restore one: `gunzip -c backups/<file>.sql.gz | docker exec -i $(docker ps -qf l
 ## Off-site backups (to do)
 Backups currently stay on the same VPS, so a lost VPS loses them too. Before other companies use Connect,
 copy `/opt/connect-app/backups` somewhere else every day (e.g. Hostinger backups, an S3/R2 bucket with `rclone`, or Google Drive).
+
+## Sign-in code not arriving?
+1. GitHub → Variables: `SMTP_USER` set? (The deploy now refuses to run without it.)
+2. On the VPS: `docker logs --since 1h connect-app-web 2>&1 | grep -i "sign-in code"` —
+   `emailed` means Gmail accepted it (check spam/quarantine on the receiving side); `FAILED` shows Gmail's reason
+   (usually a wrong app password, or `SMTP_USER` not matching the account the app password was made for).
 
 ## Error logs
 Every service writes one JSON line per error. On the VPS:
