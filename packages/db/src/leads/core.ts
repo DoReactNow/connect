@@ -1,0 +1,214 @@
+/**
+ * Lead actions shared by the web app (intake, inbox) and the worker (reply-limit checks, reminders).
+ * They only touch the database; side effects (push delivery, sync to the site, live refresh) are collected in
+ * `Effects` and run by the caller.
+ */
+import { and, asc, eq, inArray, max, ne, sql } from "drizzle-orm";
+import * as schema from "../schema/index";
+import type { Db } from "../index";
+import { isOnShift } from "./shift";
+
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type DbLike = Db | Tx;
+export type Lead = typeof schema.leads.$inferSelect;
+export type LeadSource = typeof schema.leadSources.$inferSelect;
+export type LeadSettings = typeof schema.leadSettings.$inferSelect;
+
+export interface Effects {
+  notifications: string[]; // notification ids to deliver
+  sync: string[]; // lead ids to sync back to their site
+  changed: { orgId: string; leadId: string }[]; // live-refresh inboxes
+}
+export const newEffects = (): Effects => ({ notifications: [], sync: [], changed: [] });
+
+export const leadLabel = (l: Pick<Lead, "number">) => `LD-${l.number}`;
+export const leadUrl = (l: Pick<Lead, "id">) => `/leads?id=${l.id}`;
+
+export function leadSummary(l: Pick<Lead, "name" | "partType" | "vehicle" | "state">): string {
+  const who = [l.name || "Customer", l.state ? `(${l.state})` : null].filter(Boolean).join(" ");
+  const what = [l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ");
+  return what ? `${who} · ${what}` : who;
+}
+
+/** Settings row for an org (created with defaults on first use). */
+export async function getLeadSettings(db: DbLike, organizationId: string): Promise<LeadSettings> {
+  const row = await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, organizationId) });
+  if (row) return row;
+  await db.insert(schema.leadSettings).values({ organizationId }).onConflictDoNothing();
+  return (await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, organizationId) }))!;
+}
+
+export async function nextLeadNumber(db: DbLike, organizationId: string): Promise<number> {
+  const [r] = await db.select({ n: max(schema.leads.number) }).from(schema.leads).where(eq(schema.leads.organizationId, organizationId));
+  return Math.max(2000, r?.n ?? 2000) + 1;
+}
+
+export async function addEvent(
+  db: DbLike,
+  lead: Pick<Lead, "id" | "organizationId">,
+  type: (typeof schema.LEAD_EVENT_TYPES)[number],
+  opts: { actorUserId?: string | null; actorLabel?: string | null; data?: Record<string, unknown> } = {},
+) {
+  const [e] = await db
+    .insert(schema.leadEvents)
+    .values({ organizationId: lead.organizationId, leadId: lead.id, type, actorUserId: opts.actorUserId ?? null, actorLabel: opts.actorLabel ?? null, data: opts.data })
+    .returning({ id: schema.leadEvents.id });
+  return e!.id;
+}
+
+export async function createNotification(
+  db: DbLike,
+  n: { organizationId: string; userId: string; kind: string; title: string; body?: string | null; url?: string | null; priority?: "low" | "normal" | "high" },
+): Promise<string> {
+  const [row] = await db
+    .insert(schema.notifications)
+    .values({ ...n, priority: n.priority ?? "normal" })
+    .returning({ id: schema.notifications.id });
+  return row!.id;
+}
+
+async function idsWithRoles(db: DbLike, organizationId: string, roles: string[]) {
+  const rows = await db
+    .select({ userId: schema.members.userId })
+    .from(schema.members)
+    .where(and(eq(schema.members.organizationId, organizationId), inArray(schema.members.role, roles)));
+  return rows.map((r) => r.userId);
+}
+export const ownerIds = (db: DbLike, orgId: string) => idsWithRoles(db, orgId, ["owner"]);
+export const adminIds = (db: DbLike, orgId: string) => idsWithRoles(db, orgId, ["owner", "admin"]);
+
+export async function displayName(db: DbLike, userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, userId), columns: { name: true, email: true } });
+  return u ? u.name || u.email : null;
+}
+
+/** People who can take a lead from this source right now: rotation members, on shift, not Away. */
+export async function availableRotation(db: DbLike, source: LeadSource, settings: LeadSettings, now = new Date()) {
+  if (!isOnShift(settings, now)) return [];
+  const rows = await db
+    .select({ userId: schema.leadSourceMembers.userId, status: schema.memberStatus.status })
+    .from(schema.leadSourceMembers)
+    .leftJoin(
+      schema.memberStatus,
+      and(eq(schema.memberStatus.userId, schema.leadSourceMembers.userId), eq(schema.memberStatus.organizationId, schema.leadSourceMembers.organizationId)),
+    )
+    .innerJoin(
+      schema.members,
+      and(eq(schema.members.userId, schema.leadSourceMembers.userId), eq(schema.members.organizationId, schema.leadSourceMembers.organizationId)),
+    )
+    .where(and(eq(schema.leadSourceMembers.sourceId, source.id), ne(schema.members.role, "guest")))
+    .orderBy(asc(schema.leadSourceMembers.userId));
+  return rows.filter((r) => r.status !== "away").map((r) => r.userId);
+}
+
+/** Next person in the rotation after the source's cursor (skipping `exclude`). */
+export async function pickNext(db: DbLike, source: LeadSource, settings: LeadSettings, exclude?: string | null, now = new Date()) {
+  const pool = (await availableRotation(db, source, settings, now)).filter((u) => u !== exclude);
+  if (!pool.length) return null;
+  const after = source.rrLastUserId ? pool.findIndex((u) => u > source.rrLastUserId!) : 0;
+  const next = pool[after === -1 ? 0 : after]!;
+  await db.update(schema.leadSources).set({ rrLastUserId: next }).where(eq(schema.leadSources.id, source.id));
+  return next;
+}
+
+/** Assign (or unassign with null). Notifies the new assignee. */
+export async function assignLead(
+  db: DbLike,
+  fx: Effects,
+  lead: Lead,
+  userId: string | null,
+  actor: { userId?: string | null; label: string; reason: "manual" | "round_robin" | "reassigned_after_miss" | "self" },
+) {
+  if (lead.assignedTo === userId) return lead;
+  const [updated] = await db
+    .update(schema.leads)
+    .set({ assignedTo: userId, assignedAt: userId ? new Date() : null })
+    .where(eq(schema.leads.id, lead.id))
+    .returning();
+  const toName = await displayName(db, userId);
+  await addEvent(db, lead, userId ? "assigned" : "unassigned", {
+    actorUserId: actor.userId,
+    actorLabel: actor.label,
+    data: { to: userId, toName, from: lead.assignedTo, reason: actor.reason },
+  });
+  if (userId && userId !== actor.userId) {
+    const due = updated!.timed && !updated!.firstReplyAt && updated!.replyDueAt;
+    fx.notifications.push(
+      await createNotification(db, {
+        organizationId: lead.organizationId,
+        userId,
+        kind: "lead.assigned",
+        priority: "high",
+        title: `Lead assigned to you · ${leadLabel(lead)}`,
+        body: `${leadSummary(lead)}${due ? ` — reply by ${new Date(due).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST` : ""}`,
+        url: leadUrl(lead),
+      }),
+    );
+  }
+  fx.sync.push(lead.id);
+  fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  return updated!;
+}
+
+/** Record a staff reply (first or later). Only the first one stops the reply-limit timer. */
+export async function markReplied(
+  db: DbLike,
+  fx: Effects,
+  lead: Lead,
+  reply: { at: Date; by: string | null; channel: "sms" | "call" | "email" | "other"; actorUserId?: string | null; fromSite: boolean },
+) {
+  const first = !lead.firstReplyAt;
+  const [updated] = await db
+    .update(schema.leads)
+    .set(
+      first
+        ? { firstReplyAt: reply.at, firstReplyBy: reply.by, firstReplyChannel: reply.channel, nextMissCheckAt: null }
+        : { updatedAt: new Date() },
+    )
+    .where(eq(schema.leads.id, lead.id))
+    .returning();
+  await addEvent(db, lead, "replied", {
+    actorUserId: reply.actorUserId,
+    actorLabel: reply.fromSite ? `${reply.by ?? "Staff"} (on site)` : reply.by,
+    data: { channel: reply.channel, first, minutes: first ? Math.round((reply.at.getTime() - lead.receivedAt.getTime()) / 60000) : undefined },
+  });
+  if (!reply.fromSite) fx.sync.push(lead.id);
+  fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  return updated!;
+}
+
+/** Status set by a Connect user (Connect wins on conflict). */
+export async function setStatusFromConnect(db: DbLike, fx: Effects, lead: Lead, status: Lead["status"], actor: { userId: string; label: string }) {
+  if (lead.status === status) return lead;
+  const [updated] = await db
+    .update(schema.leads)
+    .set({ status, statusUpdatedAt: new Date(), statusSource: "connect" })
+    .where(eq(schema.leads.id, lead.id))
+    .returning();
+  await addEvent(db, lead, "status", { actorUserId: actor.userId, actorLabel: actor.label, data: { from: lead.status, to: status } });
+  fx.sync.push(lead.id);
+  fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  return updated!;
+}
+
+export async function getLeadForUpdate(db: DbLike, id: string) {
+  const rows = await db.select().from(schema.leads).where(eq(schema.leads.id, id)).for("update");
+  return rows[0] ?? null;
+}
+
+/** Recipients of a missed-limit alert, per Settings → Leads. */
+export async function missRecipients(db: DbLike, settings: LeadSettings, lead: Lead): Promise<string[]> {
+  const ids = new Set<string>(settings.alertUserIds);
+  if (settings.alertOwners) for (const id of await ownerIds(db, lead.organizationId)) ids.add(id);
+  if (settings.alertAssignee && lead.assignedTo) ids.add(lead.assignedTo);
+  // only people who are still members
+  if (!ids.size) return [];
+  const rows = await db
+    .select({ userId: schema.members.userId })
+    .from(schema.members)
+    .where(and(eq(schema.members.organizationId, lead.organizationId), inArray(schema.members.userId, [...ids])));
+  return rows.map((r) => r.userId);
+}
+
+export const sqlNow = sql`now()`;

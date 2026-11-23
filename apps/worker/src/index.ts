@@ -1,16 +1,19 @@
-import { Worker } from "bullmq";
+import { Queue, UnrecoverableError, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import webpush from "web-push";
 import { Emitter } from "@socket.io/redis-emitter";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
+import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
   installCrashLogging,
   logError,
   QueueName,
   RealtimeEvent,
   rooms,
+  leadSyncJobId,
   type DeliverNotificationJob,
+  type LeadSyncJob,
   type NotificationPayload,
 } from "@connect/shared";
 
@@ -91,7 +94,66 @@ const worker = new Worker<DeliverNotificationJob>(
 worker.on("ready", () => console.log("[worker] connected to Redis, waiting for jobs"));
 worker.on("failed", (job, err) => logError("worker", "job failed", err, { jobId: job?.id, queue: QueueName.Notifications }));
 
+// ---------- Leads: sync back to the sites, reply-limit checks, follow-up reminders ----------
+const appUrl = (process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const notifyQueue = new Queue<DeliverNotificationJob>(QueueName.Notifications, { connection });
+const leadsQueue = new Queue<LeadSyncJob | Record<string, never>>(QueueName.Leads, { connection });
+
+async function runEffects(fx: Effects) {
+  for (const id of fx.notifications) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
+  for (const leadId of new Set(fx.sync))
+    await leadsQueue.add("sync", { leadId }, { jobId: leadSyncJobId(leadId), delay: 3000, attempts: 11, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 500, removeOnFail: 500 });
+  for (const c of fx.changed) emitter.to(rooms.org(c.orgId)).emit(RealtimeEvent.LeadChanged, { id: c.leadId });
+}
+
+class Permanent extends UnrecoverableError {} // 4xx from the site: BullMQ won't retry
+
+async function syncLead(leadId: string) {
+  const req = await buildSyncRequest(db, leadId, appUrl);
+  if (!req) return { skipped: true };
+  let res: Response;
+  try {
+    res = await fetch(req.url, { method: "POST", headers: signedHeaders(req.secret, req.body), body: req.body, signal: AbortSignal.timeout(15_000) });
+  } catch (err) {
+    await recordSyncResult(db, req, leadId, false, (err as Error).message);
+    throw err; // retry
+  }
+  if (res.ok) {
+    await recordSyncResult(db, req, leadId, true);
+    return { ok: true };
+  }
+  const text = (await res.text().catch(() => "")).slice(0, 200);
+  await recordSyncResult(db, req, leadId, false, `HTTP ${res.status} ${text}`);
+  if (res.status >= 500 || res.status === 429 || res.status === 408) throw new Error(`site answered ${res.status}`);
+  throw new Permanent(`site answered ${res.status}`); // 4xx: don't keep retrying
+}
+
+const leadsWorker = new Worker(
+  QueueName.Leads,
+  async (job) => {
+    if (job.name === "tick") {
+      const due = await processDueLeads(db);
+      const fu = await processFollowUps(db);
+      await runEffects(due);
+      await runEffects(fu);
+      if (due.processed) console.log(`[worker] reply limit: ${due.processed} lead(s) past limit`);
+      return { due: due.processed };
+    }
+    if (job.name === "sync") {
+      return await syncLead((job.data as LeadSyncJob).leadId);
+    }
+    return null;
+  },
+  { connection, concurrency: 5 },
+);
+leadsWorker.on("failed", (job, err) => {
+  if (job?.name === "sync" && (job.attemptsMade >= (job.opts.attempts ?? 1) || err instanceof Permanent))
+    logError("worker", "lead sync gave up", err, { jobId: job.id });
+});
+void leadsQueue.upsertJobScheduler("leads-tick", { every: 30_000 }, { name: "tick", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+
 const shutdown = async () => {
+  await leadsWorker.close();
   await worker.close();
   await connection.quit();
   process.exit(0);

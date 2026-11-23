@@ -1,0 +1,95 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq } from "drizzle-orm";
+import { audit, getDb, schema, withOrg } from "@connect/db";
+import { addEvent, assignLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, type Effects } from "@connect/db/leads";
+import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
+import { runEffects } from "@/lib/effects";
+import { requireLeads } from "@/lib/leads";
+
+type Result = { ok: true } | { ok: false; error: string };
+
+/** Load the lead under the tenant guard and check this person may change it. */
+async function withLead(leadId: string, needManage: boolean, fn: (args: { fx: Effects; lead: NonNullable<Awaited<ReturnType<typeof getLeadForUpdate>>>; ctx: Awaited<ReturnType<typeof requireLeads>>; tx: Parameters<Parameters<typeof withOrg>[1]>[0] }) => Promise<void>): Promise<Result> {
+  const ctx = await requireLeads();
+  const fx = newEffects();
+  try {
+    const result = await withOrg(ctx.org.id, async (tx) => {
+      const lead = await getLeadForUpdate(tx, leadId);
+      if (!lead || lead.deletedAt) return { ok: false as const, error: "Lead not found" };
+      const mine = lead.assignedTo === ctx.user.id;
+      if (needManage ? !ctx.canManage : !(ctx.canManage || mine)) return { ok: false as const, error: "Only the assigned person or a manager can change this lead" };
+      await fn({ fx, lead, ctx, tx });
+      return { ok: true as const };
+    });
+    if (result.ok) {
+      await runEffects(fx);
+      revalidatePath("/leads");
+    }
+    return result;
+  } catch {
+    return { ok: false, error: "Something went wrong — try again" };
+  }
+}
+
+export async function assignLeadAction(leadId: string, userId: string | null): Promise<Result> {
+  return withLead(leadId, true, async ({ fx, lead, ctx, tx }) => {
+    if (userId) {
+      const m = await tx.query.members.findFirst({ where: and(eq(schema.members.organizationId, ctx.org.id), eq(schema.members.userId, userId)) });
+      if (!m || m.role === "guest") throw new Error("not assignable");
+    }
+    await assignLead(tx, fx, lead, userId, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email, reason: "manual" });
+  });
+}
+
+export async function updateLeadAction(leadId: string, input: { status?: string; note?: string; followUpAt?: string | null }): Promise<Result> {
+  return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
+    const actor = { userId: ctx.user.id, label: ctx.user.name || ctx.user.email };
+    let current = lead;
+    if (input.status && input.status !== lead.status) {
+      if (!LEAD_STATUSES.includes(input.status as LeadStatus)) throw new Error("bad status");
+      current = await setStatusFromConnect(tx, fx, current, input.status as LeadStatus, actor);
+      // Contacting the customer from Connect counts as the first reply.
+      if (!current.firstReplyAt && lead.status === "new" && input.status !== "lost")
+        current = await markReplied(tx, fx, current, { at: new Date(), by: actor.label, channel: "other", actorUserId: actor.userId, fromSite: false });
+    }
+    const note = input.note?.trim().slice(0, 4000);
+    if (note) {
+      await addEvent(tx, current, "note", { actorUserId: actor.userId, actorLabel: actor.label, data: { text: note } });
+      fx.sync.push(current.id);
+      fx.changed.push({ orgId: current.organizationId, leadId: current.id });
+    }
+    if (input.followUpAt !== undefined) {
+      const at = input.followUpAt ? new Date(input.followUpAt) : null;
+      if (at && Number.isNaN(at.getTime())) throw new Error("bad date");
+      if ((at?.getTime() ?? null) !== (current.followUpAt?.getTime() ?? null)) {
+        await tx.update(schema.leads).set({ followUpAt: at, followUpNotifiedAt: null }).where(eq(schema.leads.id, current.id));
+        await addEvent(tx, current, "follow_up", { actorUserId: actor.userId, actorLabel: actor.label, data: { at: at?.toISOString() ?? null } });
+        fx.sync.push(current.id);
+        fx.changed.push({ orgId: current.organizationId, leadId: current.id });
+      }
+    }
+  });
+}
+
+export async function logReplyAction(leadId: string, channel: "call" | "sms"): Promise<Result> {
+  return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
+    const label = ctx.user.name || ctx.user.email;
+    let current = await markReplied(tx, fx, lead, { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
+    if (current.status === "new") current = await setStatusFromConnect(tx, fx, current, "contacted", { userId: ctx.user.id, label });
+  });
+}
+
+export async function setAvailabilityAction(status: "available" | "away"): Promise<Result> {
+  const ctx = await requireLeads();
+  await withOrg(ctx.org.id, async (tx) => {
+    await tx
+      .insert(schema.memberStatus)
+      .values({ organizationId: ctx.org.id, userId: ctx.user.id, status })
+      .onConflictDoUpdate({ target: [schema.memberStatus.organizationId, schema.memberStatus.userId], set: { status, updatedAt: new Date() } });
+  });
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "member.availability", data: { status } });
+  revalidatePath("/leads");
+  return { ok: true };
+}

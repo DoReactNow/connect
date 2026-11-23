@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { isAdminRole } from "@connect/db";
+import { getDb, isAdminRole, isFeatureOn } from "@connect/db";
 import { Logo } from "@/components/logo";
 import { NotificationBell } from "@/components/notification-bell";
 import { OrgSwitcher } from "@/components/org-switcher";
@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, role } = await requireOrg();
+  const leadsOn = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads"));
   const nav = "rounded-md px-3 py-1.5 text-[14px] font-semibold text-text2 hover:bg-hover hover:text-text";
   return (
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
@@ -20,11 +21,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <OrgSwitcher current={{ id: org.id, name: org.name }} />
           <nav className="ml-2 hidden gap-1 sm:flex">
             <Link href="/" className={nav}>Home</Link>
+            {leadsOn && <Link href="/leads" className={nav}>Leads</Link>}
             {isAdminRole(role) && <Link href="/settings" className={nav}>Settings</Link>}
           </nav>
           <div className="ml-auto flex items-center gap-1">
             <NotificationBell />
-            <UserMenu name={user.name || user.email} email={user.email} role={role} isAdmin={isAdminRole(role)} />
+            <UserMenu name={user.name || user.email} email={user.email} role={role} isAdmin={isAdminRole(role)} leadsOn={leadsOn} />
           </div>
         </div>
       </header>

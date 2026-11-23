@@ -8,7 +8,8 @@
  * the sign-in code is printed in the terminal instead.
  */
 import { and, eq } from "drizzle-orm";
-import { getDb, schema } from "./index";
+import { closeDb, getDb, schema } from "./index";
+import { addEvent, handleSiteEvent, newSecret } from "./leads/index";
 import type { Role } from "./roles";
 
 const db = getDb();
@@ -54,8 +55,26 @@ async function base() {
   } else {
     console.log("[seed] SEED_OWNER_EMAIL not set — no owner created (staff still auto-join as members)");
   }
-  console.log(`[seed] base: ${JD.name} (${JD.domain}) ready`);
+  await db.insert(schema.leadSettings).values({ organizationId: JD.id }).onConflictDoNothing(); // 8 PM–6 AM IST Mon–Sat, 15 min
+
+  // The three websites. Secrets: LEAD_SECRET_<KEY> from the environment wins (set in GitHub), else generated once.
+  for (const s of SOURCES) {
+    const envSecret = process.env[`LEAD_SECRET_${s.key.toUpperCase()}`]?.trim();
+    const existing = await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, s.id) });
+    if (!existing) {
+      await db.insert(schema.leadSources).values({ id: s.id, organizationId: JD.id, name: s.name, short: s.short, domain: s.domain, secret: envSecret || newSecret(), syncUrl: s.syncUrl });
+    } else if (envSecret && envSecret !== existing.secret) {
+      await db.update(schema.leadSources).set({ secret: envSecret }).where(eq(schema.leadSources.id, s.id));
+    }
+  }
+  console.log(`[seed] base: ${JD.name} (${JD.domain}) ready, ${SOURCES.length} lead sources`);
 }
+
+const SOURCES = [
+  { id: "src_junkyardgold", key: "junkyardgold", name: "Junkyard Gold", short: "JG", domain: "junkyardgold.com", syncUrl: "https://junkyardgold.com/api/connect/sync" },
+  { id: "src_tagorefusion", key: "tagorefusion", name: "Tagore Fusion", short: "TF", domain: "tagorefusion.com", syncUrl: "https://www.tagorefusion.com/api/connect/sync" },
+  { id: "src_usedenginetransmission", key: "usedenginetransmission", name: "Used Engine Transmission", short: "UE", domain: "usedenginetransmission.com", syncUrl: "https://www.usedenginetransmission.com/api/connect/sync" },
+] as const;
 
 const STAFF: { key: string; name: string; role: Role; sales?: boolean }[] = [
   { key: "priya", name: "Priya Sharma", role: "admin" },
@@ -65,14 +84,15 @@ const STAFF: { key: string; name: string; role: Role; sales?: boolean }[] = [
   { key: "neha", name: "Neha Gupta", role: "guest" },
 ];
 
-const LEADS = [
-  { source: "junkyardgold.com", name: "Michael Turner", email: "m.turner@example.com", phone: "+1 904 555 0142", message: "Need a used 5.3L engine for a 2012 Silverado. Price shipped to 32207?", status: "new", hoursAgo: 0.2 },
-  { source: "junkyardgold.com", name: "Sarah Collins", email: "sarahc@example.com", phone: "+1 312 555 0187", message: "Do you buy junk cars? 2006 Camry, doesn't start.", status: "contacted", hoursAgo: 3 },
-  { source: "tagorefusion.com", name: "David Nguyen", email: "dnguyen@example.com", phone: "+1 713 555 0119", message: "Looking for a transmission for 2015 Honda Accord 2.4.", status: "qualified", hoursAgo: 6 },
-  { source: "usedenginetransmission.com", name: "Jennifer Lopez", email: "jlo.parts@example.com", phone: "+1 602 555 0175", message: "Quote for 4L60E rebuilt with warranty?", status: "new", hoursAgo: 0.05 },
-  { source: "usedenginetransmission.com", name: "Robert King", email: "rking@example.com", phone: "+1 404 555 0133", message: "2010 F-150 5.4 engine, low miles if possible.", status: "won", hoursAgo: 26 },
-  { source: "tagorefusion.com", name: "Emily Davis", email: "emily.d@example.com", phone: "+1 615 555 0161", message: "Is the 2018 Altima engine still available?", status: "lost", hoursAgo: 50 },
-] as const;
+const LEADS: { src: string; id: string; kind: string; name: string; phone: string; zip?: string; part: string; vehicle: string; msg: string; minsAgo: number; status?: string; reply?: { by: string; after: number }; assign?: string; note?: string }[] = [
+  { src: "src_usedenginetransmission", id: "seed-uet-1", kind: "quote", name: "Mike Turner", phone: "+12145550142", zip: "75201", part: "Engine", vehicle: "2012 Ford F-150 5.0L V8", msg: "Need a low-mileage engine, shipped to Dallas.", minsAgo: 3 },
+  { src: "src_junkyardgold", id: "seed-jg-1", kind: "quote", name: "Sarah Collins", phone: "+16145550187", zip: "43215", part: "Transmission", vehicle: "2015 Honda Accord 2.4L automatic", msg: "Need it delivered to Columbus, OH. Car is at a shop, can they install?", minsAgo: 9, assign: "ravi" },
+  { src: "src_tagorefusion", id: "seed-tf-1", kind: "quote", name: "James Ortiz", phone: "+13055550119", zip: "33101", part: "Engine", vehicle: "2010 Toyota Camry 2.5L", msg: "Price for a used engine with warranty?", minsAgo: 28, status: "quoted", reply: { by: "Karan Mehta", after: 4 }, assign: "karan", note: "Quoted $1,450 shipped, 6-month warranty." },
+  { src: "src_usedenginetransmission", id: "seed-uet-2", kind: "order_request", name: "Linda Brooks", phone: "+14045550133", zip: "30303", part: "Transmission", vehicle: "2017 Chevy Silverado 6L80", msg: "Ready to order if you have one in stock.", minsAgo: 45, status: "contacted", reply: { by: "Ananya Iyer", after: 2 }, assign: "ananya" },
+  { src: "src_junkyardgold", id: "seed-jg-2", kind: "quote", name: "Robert Hayes", phone: "+16025550175", zip: "85001", part: "Engine", vehicle: "2008 Dodge Ram 1500 5.7L HEMI", msg: "", minsAgo: 52, assign: "karan" },
+  { src: "src_tagorefusion", id: "seed-tf-2", kind: "abandoned_checkout", name: "Emily Ward", phone: "+19195550161", zip: "27601", part: "Engine", vehicle: "2014 Nissan Altima 2.5L", msg: "", minsAgo: 80 },
+  { src: "src_usedenginetransmission", id: "seed-uet-3", kind: "checkout", name: "Daniel Price", phone: "+13105550190", zip: "90001", part: "Transmission", vehicle: "2011 BMW 328i automatic", msg: "", minsAgo: 140, status: "won", reply: { by: "Karan Mehta", after: 3 }, assign: "karan" },
+];
 
 async function demoData() {
   if (process.env.NODE_ENV === "production") {
@@ -94,31 +114,28 @@ async function demoData() {
     if (owner) await ensureMember(DEMO_ORG.id, owner.id, "admin");
   }
 
-  const sales = STAFF.filter((s) => s.sales).map((s) => ids[s.key]!);
-  let i = 0;
-  for (const l of LEADS) {
-    const receivedAt = new Date(Date.now() - l.hoursAgo * 3600_000);
-    await db
-      .insert(schema.leads)
-      .values({
-        organizationId: JD.id,
-        source: l.source,
-        externalId: `seed-${i + 1}`,
-        name: l.name,
-        email: l.email,
-        phone: l.phone,
-        message: l.message,
-        status: l.status,
-        assignedTo: sales[i % sales.length],
-        receivedAt,
-        firstReplyAt: l.status === "new" ? null : new Date(receivedAt.getTime() + 8 * 60_000),
-      })
-      .onConflictDoNothing();
-    i++;
+  for (const L of LEADS) {
+    const source = await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, L.src) });
+    if (!source) continue;
+    const exists = await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, L.src), eq(schema.leads.externalId, L.id)) });
+    if (exists) continue;
+    const at = new Date(Date.now() - L.minsAgo * 60000);
+    await handleSiteEvent(db, source, { event: "lead.created", occurredAt: at.toISOString(), lead: { id: L.id, ref: L.id.toUpperCase(), kind: L.kind, status: "new", name: L.name, phone: L.phone, zip: L.zip, partType: L.part, vehicle: L.vehicle, message: L.msg, createdAt: at.toISOString() } }, at);
+    const lead = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, L.src), eq(schema.leads.externalId, L.id)) }))!;
+    if (L.assign) await db.update(schema.leads).set({ assignedTo: ids[L.assign]!, assignedAt: at }).where(eq(schema.leads.id, lead.id));
+    if (L.reply) {
+      const r = new Date(at.getTime() + L.reply.after * 60000);
+      await handleSiteEvent(db, source, { event: "lead.replied", occurredAt: r.toISOString(), lead: { id: L.id }, reply: { at: r.toISOString(), by: L.reply.by, channel: "sms" } }, r);
+    }
+    if (L.status) await handleSiteEvent(db, source, { event: "lead.updated", occurredAt: at.toISOString(), lead: { id: L.id, status: L.status } }, at);
+    if (L.note) await addEvent(db, lead, "note", { actorUserId: ids[L.assign!], actorLabel: STAFF.find((x) => x.key === L.assign)?.name, data: { text: L.note } });
   }
-  console.log(`[seed] demo: ${STAFF.length} test staff (@connect.test), org "${DEMO_ORG.name}", ${LEADS.length} sample leads`);
+  // Demo only: no pushes for seeded notifications
+  await db.delete(schema.notifications).where(eq(schema.notifications.kind, "lead.new"));
+  console.log(`[seed] demo: ${STAFF.length} test staff (@connect.test), org "${DEMO_ORG.name}", ${LEADS.length} sample leads (3 sites)`);
 }
 
 await base();
 if (demo) await demoData();
+await closeDb();
 process.exit(0);

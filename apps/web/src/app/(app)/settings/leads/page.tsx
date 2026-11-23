@@ -1,0 +1,81 @@
+import { redirect } from "next/navigation";
+import { isAdminRole, withOrg } from "@connect/db";
+import { getLeadSettings } from "@connect/db/leads";
+import { ActionForm } from "@/components/action-form";
+import { card, fieldBase } from "@/components/ui";
+import { assignableMembers, KIND_LABEL, requireLeads } from "@/lib/leads";
+import { saveLeadSettings } from "../lead-actions";
+
+const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]] as const;
+
+export default async function LeadSettingsPage() {
+  const { org, role } = await requireLeads();
+  if (!isAdminRole(role)) redirect("/leads");
+  const { s, members } = await withOrg(org.id, async (tx) => ({ s: await getLeadSettings(tx, org.id), members: await assignableMembers(tx, org.id) }));
+  const box = "h-4 w-4 accent-[var(--c-brand)]";
+  const label = "flex items-center gap-2 text-[14px]";
+  const h = "text-[16px] font-bold";
+  return (
+    <section className={`${card} p-5`}>
+      <h1 className="text-[20px] font-bold">Lead settings · {org.name}</h1>
+      <p className="mt-1 text-[13px] text-text2">How leads are handled for all websites. Times are India time (IST).</p>
+      <ActionForm action={saveLeadSettings} submitLabel="Save settings" className="mt-5 flex flex-col gap-6">
+        <fieldset className="flex flex-col gap-2">
+          <legend className={h}>Shift hours</legend>
+          <div className="flex flex-wrap items-center gap-2 text-[14px]">
+            <input aria-label="Shift starts" type="time" name="shiftStart" defaultValue={s.shiftStart} className={`${fieldBase} h-9 w-[120px]`} />
+            to
+            <input aria-label="Shift ends" type="time" name="shiftEnd" defaultValue={s.shiftEnd} className={`${fieldBase} h-9 w-[120px]`} />
+            <span className="text-[13px] text-text2">(an end before the start means the shift runs past midnight)</span>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {DAYS.map(([d, l]) => (
+              <label key={d} className={label}><input className={box} type="checkbox" name="shiftDays" value={d} defaultChecked={s.shiftDays.includes(d)} />{l}</label>
+            ))}
+          </div>
+          <p className="text-[12px] text-muted">A shift belongs to the day it starts: Mon 8 PM – Tue 6 AM is Monday’s shift.</p>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className={h}>New leads</legend>
+          <label className={label}><input className={box} type="checkbox" name="notifyAdminsOnNew" defaultChecked={s.notifyAdminsOnNew} />Notify owners and admins about every new lead</label>
+          <p className="text-[13px] text-text2">New leads stay <strong>Unassigned</strong> until someone assigns them, unless a website is set to round-robin in Lead sources.</p>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className={h}>Reply time limit</legend>
+          <label className="flex flex-wrap items-center gap-2 text-[14px]">
+            First reply within
+            <input type="number" name="replyLimitMinutes" min={1} max={240} defaultValue={s.replyLimitMinutes} className={`${fieldBase} h-9 w-[80px]`} />
+            minutes
+          </label>
+          <p className="text-[13px] text-text2">A reply is a staff text or a logged call (automatic texts don’t count). The timer starts when the lead arrives, assigned or not.</p>
+          <div className="mt-1 text-[13px] font-semibold">Leads with a timer</div>
+          <div className="flex flex-wrap gap-3">
+            {Object.entries(KIND_LABEL).map(([k, l]) => (
+              <label key={k} className={label}><input className={box} type="checkbox" name="timedKinds" value={k} defaultChecked={s.timedKinds.includes(k)} />{l}</label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className={h}>When the limit is missed</legend>
+          <label className={label}><input className={box} type="checkbox" name="alertOwners" defaultChecked={s.alertOwners} />Alert the owner(s)</label>
+          <label className={label}><input className={box} type="checkbox" name="alertAssignee" defaultChecked={s.alertAssignee} />Alert the assigned person</label>
+          <div className="text-[13px] font-semibold">Also alert</div>
+          <div className="flex flex-wrap gap-3">
+            {members.map((m) => (
+              <label key={m.userId} className={label}><input className={box} type="checkbox" name="alertUserIds" value={m.userId} defaultChecked={s.alertUserIds.includes(m.userId)} />{m.name || m.email}</label>
+            ))}
+          </div>
+          <label className={label}><input className={box} type="checkbox" name="reassignOnMiss" defaultChecked={s.reassignOnMiss} />Move the lead to the next on-shift person in that website’s rotation</label>
+          <label className="flex flex-wrap items-center gap-2 text-[14px]">
+            Repeat every
+            <input type="number" name="repeatEveryMinutes" min={0} max={240} defaultValue={s.repeatEveryMinutes ?? 0} className={`${fieldBase} h-9 w-[80px]`} />
+            minutes until someone replies (0 = alert once)
+          </label>
+        </fieldset>
+      </ActionForm>
+    </section>
+  );
+}

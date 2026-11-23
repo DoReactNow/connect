@@ -28,17 +28,17 @@ Consequences for the design:
 
 ## Steps
 
-- [ ] **1.1 Lead data model v1 + tenant guard**: lead sources (one per website, with secret), lead settings per org (shift hours, assignment mode, reply limit + what happens when it's missed + who is alerted), optional rotation members, leads v1 (part, vehicle, location/time zone, site ids, timed or not, reply due time), lead timeline (received, assigned, reassigned, replied, status, notes), staff availability (on shift / away). Postgres row-level security on all org tables (carried over from Phase 0).
-- [ ] **1.2 Intake API + Lead sources screen**: signed webhook endpoint per source, field mapping, phone/email normalising, duplicate matching (same phone or email within 24 h), "Send test lead" button; Settings → Lead sources (design `LeadSources`).
-- [ ] **1.3 Site connector — Junkyard Gold first**: in the site repo, on every new lead send it to Connect (with retry), and add a signed endpoint so Connect can push status/assignee/notes back. Also send "first reply happened" events (staff text, logged call). Deployed on its own; Tagore Fusion and UET follow in 1.8.
-- [ ] **1.4 Assignment**: new leads arrive **Unassigned** and admins get a "new lead" push; an admin assigns from the inbox (assignee gets a high-priority push). Settings → Leads lets the admin switch a source to automatic round-robin later (on-shift people only, skipping Away). Shift: 8:00 PM – 6:00 AM IST, Mon–Sat, editable in settings.
-- [ ] **1.5 Reply limit (default 15 min)**: timer on timed leads; when missed, do what Settings → Leads says (default: alert the owner; options: also reassign to the next on-shift person, repeat every N min, extra people to alert). Reply detected from the site (staff text / logged call) or in Connect (logged call).
-- [ ] **1.6 Leads inbox + lead detail** (design `LeadsInbox`, mobile `MLead`): filters (all open, unassigned, past limit, mine, won), timer, status, notes, follow-up reminders, manual reassign, customer local time.
-- [ ] **1.7 Sync back to the sites** (Connect wins on conflict): status, assignee, notes summary; retries for 24 h; per-source health.
-- [ ] **1.8 Connectors for Tagore Fusion and Used Engine Transmission** (same as 1.3).
+- [x] **1.1 Lead data model v1 + tenant guard**: lead sources (one per website, with secret), lead settings per org (shift hours, assignment mode, reply limit + what happens when it's missed + who is alerted), optional rotation members, leads v1 (part, vehicle, location/time zone, site ids, timed or not, reply due time), lead timeline (received, assigned, reassigned, replied, status, notes), staff availability (on shift / away). Postgres row-level security on all org tables (carried over from Phase 0).
+- [x] **1.2 Intake API + Lead sources screen**: signed webhook endpoint per source, field mapping, phone/email normalising, duplicate matching (same phone or email within 24 h), "Send test lead" button; Settings → Lead sources (design `LeadSources`).
+- [~] **1.3 Site connector — Junkyard Gold first** — built on branch `connect-leads` in the junkyard_gold repo (tests + build pass); **waiting for Amit's go-ahead to deploy**.: in the site repo, on every new lead send it to Connect (with retry), and add a signed endpoint so Connect can push status/assignee/notes back. Also send "first reply happened" events (staff text, logged call). Deployed on its own; Tagore Fusion and UET follow in 1.8.
+- [x] **1.4 Assignment**: new leads arrive **Unassigned** and admins get a "new lead" push; an admin assigns from the inbox (assignee gets a high-priority push). Settings → Leads lets the admin switch a source to automatic round-robin later (on-shift people only, skipping Away). Shift: 8:00 PM – 6:00 AM IST, Mon–Sat, editable in settings.
+- [x] **1.5 Reply limit (default 15 min)**: timer on timed leads; when missed, do what Settings → Leads says (default: alert the owner; options: also reassign to the next on-shift person, repeat every N min, extra people to alert). Reply detected from the site (staff text / logged call) or in Connect (logged call).
+- [x] **1.6 Leads inbox + lead detail** (design `LeadsInbox`, mobile `MLead`): filters (all open, unassigned, past limit, mine, won), timer, status, notes, follow-up reminders, manual reassign, customer local time.
+- [x] **1.7 Sync back to the sites** (Connect wins on conflict): status, assignee, notes summary; retries for 24 h; per-source health.
+- [~] **1.8 Connectors for Tagore Fusion and Used Engine Transmission** — built on branch `connect-leads` in each repo (tests + build pass); **waiting for go-ahead to deploy**.
 - [ ] ~~1.9 Email backup intake~~ — **postponed** (decision 4). Without it, a lead is only missed if a site can't reach Connect for 24 h (the site retries).
-- [ ] **1.10 Lead dashboard** (design `LeadsDashboard`): tonight / week / month, by website, by salesperson, median first reply, past-limit list, source health.
-- [ ] **1.11 Pilot**: Junkyard Gold live first, then all three; watch for two weeks against the Done-when.
+- [x] **1.10 Lead dashboard** (design `LeadsDashboard`): tonight / week / month, by website, by salesperson, median first reply, past-limit list, source health.
+- [ ] **1.11 Pilot** — starts once the sites are deployed and linked (DEPLOY.md → Leads go-live): Junkyard Gold live first, then all three; watch for two weeks against the Done-when.
 
 ## Decisions (Amit, 2026-11-24)
 
@@ -57,3 +57,24 @@ All three sites' checkout flows email the **full card number and CVV**, and Tago
 their databases (lead notes / conversation notes). Storing a CVV after authorisation is not allowed under card rules
 (PCI DSS), and a leaked mailbox or database would expose every card. Connect will never ingest these fields. The
 sites should stop emailing/storing full card data. This is a separate task in those three repos — **Amit will handle it later** (2026-11-24); not in Phase 1.
+
+## Built (2026-11-24) — where things are
+
+| Piece | Where |
+|---|---|
+| Lead tables + tenant guard (row-level security) | `packages/db/src/schema/leads.ts`, migrations `0001`–`0003` |
+| Intake (created / updated / replied / deleted), duplicates, card scrubbing | `packages/db/src/leads/intake.ts`, webhook `apps/web/src/app/api/hooks/leads/[sourceId]` |
+| Assignment, round-robin, shift hours, reply limit, follow-ups | `packages/db/src/leads/core.ts`, `jobs.ts`, `shift.ts`; worker tick every 30 s |
+| Sync back to the sites (signed, retries ~24 h) | `packages/db/src/leads/jobs.ts` + worker `leads` queue |
+| Leads inbox, lead detail, dashboard, CSV export | `apps/web/src/app/(app)/leads/*` |
+| Settings → Leads, Settings → Lead sources | `apps/web/src/app/(app)/settings/*` |
+| Contract between sites and Connect | `docs/LEAD_SYNC_API.md` |
+| Site connectors (not deployed) | branch `connect-leads` in `junkyard_gold`, `tagore_fusion`, `UsedEngineTransmission`; each has `CONNECT_INTEGRATION.md` |
+| Tests | `packages/db/test/*.test.ts` (run in CI against a throwaway Postgres) |
+
+Notes from the site connectors:
+- First reply is reported by each site when staff text from its admin or press "I called them"; automatic/AI texts are not reported.
+- Junkyard Gold and UET never delete leads, so they never send `lead.deleted`; Tagore Fusion does (abandoned drafts).
+- Tagore Fusion's quote leads have no city/state; Connect works out state + time zone from the ZIP when there is one.
+- Each site stores only the customer's own note for Connect — never the staff/card notes.
+- Tagore Fusion's local `main` had one unpushed README commit (from 2026-11-23); it will go out with the connector.

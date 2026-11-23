@@ -1,0 +1,116 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { and, eq, inArray } from "drizzle-orm";
+import { audit, getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
+import { getLeadSettings, handleSiteEvent, newSecret, testLeadPayload } from "@connect/db/leads";
+import { ASSIGNMENT_MODES, LEAD_KINDS } from "@connect/db/schema";
+import { runEffects } from "@/lib/effects";
+import { requireOrg } from "@/lib/session";
+
+type Result = { ok: true; message?: string } | { ok: false; error: string };
+
+async function requireLeadAdmin() {
+  const ctx = await requireOrg();
+  if (!isAdminRole(ctx.role)) throw new Error("Only owners and admins can change lead settings");
+  if (!(await isFeatureOn(getDb(), ctx.org.id, "leads"))) throw new Error("Leads is switched off for this organisation");
+  return ctx;
+}
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export async function saveLeadSettings(form: FormData): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const num = (k: string, min: number, max: number) => {
+    const n = Number(form.get(k));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : null;
+  };
+  const shiftStart = String(form.get("shiftStart") ?? "");
+  const shiftEnd = String(form.get("shiftEnd") ?? "");
+  if (!HHMM.test(shiftStart) || !HHMM.test(shiftEnd)) return { ok: false, error: "Shift times must look like 20:00" };
+  const days = form.getAll("shiftDays").map(Number).filter((d) => d >= 1 && d <= 7);
+  const limit = num("replyLimitMinutes", 1, 240);
+  if (!limit) return { ok: false, error: "Reply limit must be a number of minutes" };
+  const repeat = num("repeatEveryMinutes", 0, 240);
+  const timedKinds = form.getAll("timedKinds").map(String).filter((k) => LEAD_KINDS.includes(k as never));
+  const alertIds = form.getAll("alertUserIds").map(String);
+
+  await withOrg(ctx.org.id, async (tx) => {
+    await getLeadSettings(tx, ctx.org.id);
+    const valid = alertIds.length
+      ? (await tx.select({ id: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, ctx.org.id), inArray(schema.members.userId, alertIds)))).map((r) => r.id)
+      : [];
+    await tx
+      .update(schema.leadSettings)
+      .set({
+        shiftStart,
+        shiftEnd,
+        shiftDays: days.length ? days : [1, 2, 3, 4, 5, 6],
+        replyLimitMinutes: limit,
+        alertOwners: form.get("alertOwners") === "on",
+        alertAssignee: form.get("alertAssignee") === "on",
+        alertUserIds: valid,
+        reassignOnMiss: form.get("reassignOnMiss") === "on",
+        repeatEveryMinutes: repeat ? repeat : null,
+        timedKinds,
+        notifyAdminsOnNew: form.get("notifyAdminsOnNew") === "on",
+        updatedAt: new Date(),
+        updatedBy: ctx.user.id,
+      })
+      .where(eq(schema.leadSettings.organizationId, ctx.org.id));
+  });
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.settings_updated" });
+  revalidatePath("/settings/leads");
+  return { ok: true, message: "Saved. New leads use these settings; leads already waiting keep their current deadline." };
+}
+
+export async function saveSource(sourceId: string, form: FormData): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const mode = String(form.get("assignmentMode"));
+  if (!ASSIGNMENT_MODES.includes(mode as never)) return { ok: false, error: "Unknown assignment mode" };
+  const syncUrl = String(form.get("syncUrl") ?? "").trim();
+  if (syncUrl && !/^https:\/\/[^\s]+$/.test(syncUrl)) return { ok: false, error: "Site endpoint must start with https://" };
+  const rotation = form.getAll("rotation").map(String);
+  await withOrg(ctx.org.id, async (tx) => {
+    const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, sourceId) });
+    if (!src) throw new Error("not found");
+    await tx
+      .update(schema.leadSources)
+      .set({ assignmentMode: mode as never, syncUrl: syncUrl || null, syncEnabled: form.get("syncEnabled") === "on" && Boolean(syncUrl), enabled: form.get("enabled") === "on" })
+      .where(eq(schema.leadSources.id, sourceId));
+    const valid = rotation.length
+      ? (await tx.select({ id: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, ctx.org.id), inArray(schema.members.userId, rotation)))).map((r) => r.id)
+      : [];
+    await tx.delete(schema.leadSourceMembers).where(eq(schema.leadSourceMembers.sourceId, sourceId));
+    if (valid.length) await tx.insert(schema.leadSourceMembers).values(valid.map((userId) => ({ organizationId: ctx.org.id, sourceId, userId })));
+  });
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { mode } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true, message: "Saved." };
+}
+
+export async function regenerateSecret(sourceId: string): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ secret: newSecret() }).where(eq(schema.leadSources.id, sourceId)));
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.secret_regenerated", targetType: "lead_source", targetId: sourceId });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true, message: "New secret created. Update CONNECT_LEAD_SECRET on the website, or it will stop sending leads." };
+}
+
+export async function revealSecret(sourceId: string): Promise<{ ok: true; secret: string } | { ok: false; error: string }> {
+  const ctx = await requireLeadAdmin();
+  const src = await withOrg(ctx.org.id, (tx) => tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, sourceId) }));
+  if (!src) return { ok: false, error: "Not found" };
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.secret_viewed", targetType: "lead_source", targetId: sourceId });
+  return { ok: true, secret: src.secret };
+}
+
+export async function sendTestLead(sourceId: string): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const src = await withOrg(ctx.org.id, (tx) => tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, sourceId) }));
+  if (!src) return { ok: false, error: "Not found" };
+  const r = await handleSiteEvent(getDb(), src, testLeadPayload(src), new Date(), { test: true });
+  await runEffects(r.fx);
+  revalidatePath("/leads");
+  return r.status === 200 ? { ok: true, message: "Test lead created — it's in the Leads inbox marked “test”." } : { ok: false, error: String(r.body.error) };
+}

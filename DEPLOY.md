@@ -118,6 +118,24 @@ Every service writes one JSON line per error. On the VPS:
 `docker logs --since 24h connect-app-web 2>&1 | grep '"level":"error"'` (same for `connect-app-realtime`, `connect-app-worker`).
 Logs rotate at 10 MB × 5 files per container.
 
+## Leads go-live (Phase 1)
+
+Do this **one website at a time**, starting with Junkyard Gold. Nothing reaches customers differently: the site keeps
+working exactly as today, it just also tells Connect.
+
+1. **Link the site** (makes one secret and saves it in GitHub for both Connect and the site; nothing is printed):
+   `bash scripts/link-lead-sources.sh junkyardgold`
+2. **Redeploy Connect** (Actions → "Build & Deploy Connect" → Run workflow) so it picks up `LEAD_SECRET_JUNKYARDGOLD`.
+3. **Deploy the site**: merge its `connect-leads` branch into `main` and push (that site's own deploy runs).
+4. **Check**: submit a test quote on the website → it appears in Connect → Leads within a few seconds.
+   Settings → Lead sources shows "Receiving".
+5. **Turn on sync back**: Settings → Lead sources → tick "Send status, assignee…" (endpoint is pre-filled) → Save.
+   Assign the test lead in Connect and check the site admin shows the same person.
+6. Repeat for `tagorefusion` and `usedenginetransmission`.
+
+If a site and Connect disagree on the secret, the site keeps retrying for 24 h (no lead is lost in that time) —
+re-run step 1 for that site and redeploy both.
+
 ## Later: moving off Zulip (cutover)
 Only after Connect is fully built and tested (Phase 2 exit), and only with Amit's go-ahead:
 1. Export what's needed from Zulip, announce a date, run both side by side for a week.

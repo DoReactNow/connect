@@ -1,7 +1,6 @@
 /**
  * Connect's own tables. Rule: every row that belongs to a company carries organization_id.
  */
-import { sql } from "drizzle-orm";
 import { boolean, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { organizations, users } from "./auth";
 
@@ -85,32 +84,4 @@ export const pushSubscriptions = pgTable(
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("push_subscriptions_endpoint_uniq").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
-);
-
-/**
- * Leads v0 — just enough for seed data. Phase 1 adds sources, rotation, the 15-minute limit and sync.
- */
-export const leads = pgTable(
-  "leads",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    organizationId: orgId(),
-    source: text("source").notNull(), // e.g. "junkyardgold.com"
-    externalId: text("external_id"), // id on the source site's dashboard
-    name: text("name").notNull(),
-    email: text("email"),
-    phone: text("phone"),
-    message: text("message"),
-    status: text("status").notNull().default("new"), // new | contacted | qualified | won | lost
-    assignedTo: text("assigned_to").references(() => users.id, { onDelete: "set null" }),
-    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("leads_org_received_idx").on(t.organizationId, t.receivedAt.desc()),
-    uniqueIndex("leads_org_source_external_uniq")
-      .on(t.organizationId, t.source, t.externalId)
-      .where(sql`${t.externalId} is not null`),
-  ],
 );

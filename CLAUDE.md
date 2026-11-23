@@ -10,7 +10,7 @@ Connect (jdconnect.in): team chat + task management + lead intake. Built for **J
 - Never commit secrets (.env, API keys, passwords). Use `.env.example` for placeholders.
 
 ## Where things are
-- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 1 — Leads** (see `docs/PHASE1.md`; Phase 0 live at app.jdconnect.in, teammate check pending in `docs/PHASE0.md`). The three site repos are siblings of this folder (`../junkyard_v2/junkyardgold`, `../tagore_fusion`, `../UsedEngineTransmission/web`); pushing their `main` deploys to production — get Amit's go-ahead first.
+- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 1 — Leads**, built; site connectors await deploy go-ahead (see `docs/PHASE1.md`, `docs/LEAD_SYNC_API.md`; Phase 0 live at app.jdconnect.in, teammate check pending in `docs/PHASE0.md`). The three site repos are siblings of this folder (`../junkyard_v2/junkyardgold`, `../tagore_fusion`, `../UsedEngineTransmission/web`); pushing their `main` deploys to production — get Amit's go-ahead first.
 - `docs/DECISIONS.md` — decisions already made; don't re-open them without asking.
 - `docs/STACK.md` — proposed stack; **step 0.2 = confirm it with Amit before scaffolding.**
 - `design/boards/*.dc.html` — every screen (source of truth for UI). `design/generator/` regenerates them.

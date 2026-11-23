@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./leads": "./src/leads/index.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",
@@ -13,7 +14,9 @@
     "seed": "tsx --env-file-if-exists=../../.env src/seed.ts",
     "studio": "drizzle-kit studio",
     "build": "tsup",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/shift.test.ts",
+    "test:db": "node --import tsx --test test/leads.test.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

@@ -60,6 +60,10 @@ jobs:
         run: |
           pnpm --filter @connect/db exec tsx src/seed.ts --demo
           pnpm --filter @connect/db exec tsx src/seed.ts --demo
+      - name: Unit tests (shift hours, ZIP → time zone, card scrubbing)
+        run: pnpm --filter @connect/db test
+      - name: Lead tests on the database (intake, duplicates, tenant guard, reply limit, round-robin, Connect wins)
+        run: pnpm --filter @connect/db test:db
       - name: Migrations are in sync with the schema
         run: |
           pnpm --filter @connect/db exec drizzle-kit generate --name ci-check
@@ -159,11 +163,14 @@ jobs:
           MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
           SMTP_USER: ${{ secrets.SMTP_USER || vars.SMTP_USER }}
           SEED_OWNER_EMAIL: ${{ vars.SEED_OWNER_EMAIL || secrets.SEED_OWNER_EMAIL }}
+          LEAD_SECRET_JUNKYARDGOLD: ${{ secrets.LEAD_SECRET_JUNKYARDGOLD }}
+          LEAD_SECRET_TAGOREFUSION: ${{ secrets.LEAD_SECRET_TAGOREFUSION }}
+          LEAD_SECRET_USEDENGINETRANSMISSION: ${{ secrets.LEAD_SECRET_USEDENGINETRANSMISSION }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: IMAGE_TAG,GHCR_USER,GHCR_TOKEN,DB_PASSWORD,BETTER_AUTH_SECRET,REALTIME_SECRET,VAPID_PUBLIC_KEY,VAPID_PRIVATE_KEY,SMTP_PASS,GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET,MICROSOFT_CLIENT_ID,MICROSOFT_CLIENT_SECRET,SMTP_USER,SEED_OWNER_EMAIL
+          envs: IMAGE_TAG,GHCR_USER,GHCR_TOKEN,DB_PASSWORD,BETTER_AUTH_SECRET,REALTIME_SECRET,VAPID_PUBLIC_KEY,VAPID_PRIVATE_KEY,SMTP_PASS,GOOGLE_CLIENT_ID,GOOGLE_CLIENT_SECRET,MICROSOFT_CLIENT_ID,MICROSOFT_CLIENT_SECRET,SMTP_USER,SEED_OWNER_EMAIL,LEAD_SECRET_JUNKYARDGOLD,LEAD_SECRET_TAGOREFUSION,LEAD_SECRET_USEDENGINETRANSMISSION
           script: |
             set -e
             cd /opt/connect-app
@@ -213,6 +220,10 @@ jobs:
               printf 'MICROSOFT_TENANT_ID=%s\n' "common"
               printf 'JDFUSION_STAFF_DOMAIN=%s\n' "jdfusion.in"
               printf 'SEED_OWNER_EMAIL=%s\n' "$SEED_OWNER_EMAIL"
+              # Lead source secrets (optional; each must equal CONNECT_LEAD_SECRET on that website)
+              printf 'LEAD_SECRET_JUNKYARDGOLD=%s\n' "$LEAD_SECRET_JUNKYARDGOLD"
+              printf 'LEAD_SECRET_TAGOREFUSION=%s\n' "$LEAD_SECRET_TAGOREFUSION"
+              printf 'LEAD_SECRET_USEDENGINETRANSMISSION=%s\n' "$LEAD_SECRET_USEDENGINETRANSMISSION"
             } > .env
 
             # 3. Pull the new image and start everything

@@ -11,6 +11,7 @@ export const RealtimeEvent = {
   Ping: "system.ping",
   Pong: "system.pong",
   NotificationNew: "notification.new",
+  LeadChanged: "lead.changed",
 } as const;
 
 export type RealtimeEventName = (typeof RealtimeEvent)[keyof typeof RealtimeEvent];
@@ -48,7 +49,19 @@ export interface RealtimeTokenClaims {
 export const QueueName = {
   System: "system",
   Notifications: "notifications",
+  Leads: "leads", // "sync" jobs (push a lead back to its site) + the 30 s "tick" (reply limits, follow-ups)
 } as const;
+
+export interface LeadSyncJob {
+  leadId: string;
+}
+
+export interface LeadChangedPayload {
+  id: string;
+}
+
+/** BullMQ job id that collapses bursts of changes to one sync every 5 s per lead. */
+export const leadSyncJobId = (leadId: string, now = Date.now()) => `sync-${leadId}-${Math.floor(now / 5000)}`;
 
 export interface DeliverNotificationJob {
   notificationId: string;

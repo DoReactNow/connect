@@ -1,0 +1,45 @@
+import "server-only";
+import { Queue } from "bullmq";
+import { Redis } from "ioredis";
+import { Emitter } from "@socket.io/redis-emitter";
+import type { Effects } from "@connect/db/leads";
+import { leadSyncJobId, logError, QueueName, RealtimeEvent, rooms, type LeadSyncJob } from "@connect/shared";
+import { notificationsQueue } from "./queue";
+
+const g = globalThis as unknown as { __connectLeadsQueue?: Queue<LeadSyncJob>; __connectEmitter?: Emitter };
+
+function leadsQueue() {
+  if (!g.__connectLeadsQueue) {
+    g.__connectLeadsQueue = new Queue<LeadSyncJob>(QueueName.Leads, {
+      connection: new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null }),
+    });
+  }
+  return g.__connectLeadsQueue;
+}
+
+function emitter() {
+  if (!g.__connectEmitter) g.__connectEmitter = new Emitter(new Redis(process.env.REDIS_URL!));
+  return g.__connectEmitter;
+}
+
+/** Deliver notifications, schedule site syncs, refresh open inboxes. Never throws. */
+export async function runEffects(fx: Effects) {
+  try {
+    for (const id of fx.notifications) await notificationsQueue().add("deliver", { notificationId: id });
+    for (const leadId of new Set(fx.sync))
+      await leadsQueue().add(
+        "sync",
+        { leadId },
+        { jobId: leadSyncJobId(leadId), delay: 3000, attempts: 11, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 500, removeOnFail: 500 },
+      );
+    const seen = new Set<string>();
+    for (const c of fx.changed) {
+      const k = `${c.orgId}:${c.leadId}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      emitter().to(rooms.org(c.orgId)).emit(RealtimeEvent.LeadChanged, { id: c.leadId });
+    }
+  } catch (err) {
+    logError("web", "runEffects failed", err);
+  }
+}

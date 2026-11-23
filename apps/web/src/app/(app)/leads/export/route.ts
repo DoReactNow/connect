@@ -1,0 +1,39 @@
+import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import { schema, withOrg } from "@connect/db";
+import { getLeadSettings } from "@connect/db/leads";
+import { rangeWindow, RANGES, type Range } from "@/lib/lead-stats";
+import { requireLeads } from "@/lib/leads";
+
+export const dynamic = "force-dynamic";
+
+const esc = (v: unknown) => {
+  const s = v == null ? "" : v instanceof Date ? v.toISOString() : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export async function GET(req: Request) {
+  const { org, canManage } = await requireLeads();
+  if (!canManage) return new Response("Forbidden", { status: 403 });
+  const url = new URL(req.url);
+  const range = (url.searchParams.get("range") ?? "shift") as Range;
+  if (!(range in RANGES)) return new Response("Bad range", { status: 400 });
+  const sourceId = url.searchParams.get("source") ?? undefined;
+  const rows = await withOrg(org.id, async (tx) => {
+    const w = rangeWindow(range, await getLeadSettings(tx, org.id));
+    return tx
+      .select({
+        number: schema.leads.number, ref: schema.leads.ref, site: schema.leadSources.name, kind: schema.leads.kind, status: schema.leads.status,
+        name: schema.leads.name, phone: schema.leads.phone, email: schema.leads.email, part: schema.leads.partType, vehicle: schema.leads.vehicle,
+        state: schema.leads.state, assignedTo: schema.users.name, receivedAt: schema.leads.receivedAt, firstReplyAt: schema.leads.firstReplyAt,
+        firstReplyBy: schema.leads.firstReplyBy, missedLimit: schema.leads.missCount,
+      })
+      .from(schema.leads)
+      .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
+      .leftJoin(schema.users, eq(schema.users.id, schema.leads.assignedTo))
+      .where(and(gte(schema.leads.receivedAt, w.start), lte(schema.leads.receivedAt, new Date()), eq(schema.leads.test, false), isNull(schema.leads.deletedAt), sourceId ? eq(schema.leads.sourceId, sourceId) : undefined))
+      .orderBy(asc(schema.leads.receivedAt));
+  });
+  const header = ["Lead", "Site ref", "Website", "Type", "Status", "Name", "Phone", "Email", "Part", "Vehicle", "State", "Assigned to", "Received (UTC)", "First reply (UTC)", "First reply by", "Missed limit"];
+  const csv = [header.join(","), ...rows.map((r) => [`LD-${r.number}`, r.ref, r.site, r.kind, r.status, r.name, r.phone, r.email, r.part, r.vehicle, r.state, r.assignedTo, r.receivedAt, r.firstReplyAt, r.firstReplyBy, r.missedLimit > 0 ? "yes" : "no"].map(esc).join(","))].join("\n");
+  return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="leads-${range}-${new Date().toISOString().slice(0, 10)}.csv"` } });
+}

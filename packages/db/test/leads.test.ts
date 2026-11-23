@@ -1,0 +1,118 @@
+/** Integration tests — need DATABASE_URL pointing at a migrated, disposable database. */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { and, eq } from "drizzle-orm";
+import { closeDb, getDb, schema, withOrg } from "../src/index";
+import { handleSiteEvent, processDueLeads, setStatusFromConnect, newEffects, sign, verify } from "../src/leads/index";
+
+const db = getDb();
+const run = Date.now().toString(36);
+const A = `org_a_${run}`, B = `org_b_${run}`;
+const SRC = `src_${run}`;
+const owner = `u_owner_${run}`, ravi = `u_ravi_${run}`, karan = `u_karan_${run}`;
+const ist = (iso: string) => new Date(iso + "+05:30");
+const onShift = ist("2026-11-23T21:00:00"); // Monday 9 PM IST
+
+before(async () => {
+  await db.insert(schema.organizations).values([{ id: A, name: "A", slug: `a-${run}` }, { id: B, name: "B", slug: `b-${run}` }]);
+  await db.insert(schema.users).values([
+    { id: owner, name: "Owner", email: `owner-${run}@t.test` },
+    { id: ravi, name: "Ravi Kumar", email: `ravi-${run}@t.test` },
+    { id: karan, name: "Karan Mehta", email: `karan-${run}@t.test` },
+  ]);
+  await db.insert(schema.members).values([
+    { id: `m1${run}`, organizationId: A, userId: owner, role: "owner" },
+    { id: `m2${run}`, organizationId: A, userId: ravi, role: "member" },
+    { id: `m3${run}`, organizationId: A, userId: karan, role: "member" },
+  ]);
+  await db.insert(schema.leadSources).values({ id: SRC, organizationId: A, name: "Junkyard Gold", short: "JG", domain: "junkyardgold.com", secret: "s3cret" });
+});
+
+after(() => closeDb());
+
+const src = async () => (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, SRC) }))!;
+const ev = (event: string, lead: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ event, occurredAt: onShift.toISOString(), lead, ...extra });
+
+test("signature verify", () => {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = sign("k", ts, "{}");
+  assert.equal(verify("k", ts, sig, "{}"), true);
+  assert.equal(verify("k", ts, sig, "{ }"), false);
+  assert.equal(verify("other", ts, sig, "{}"), false);
+  assert.equal(verify("k", String(Number(ts) - 1000), sign("k", String(Number(ts) - 1000), "{}"), "{}"), false);
+});
+
+test("lead.created → timed, unassigned, admin alerted; repeat is idempotent; card data stripped", async () => {
+  const body = ev("lead.created", { id: "L1", kind: "quote", name: "Sarah", phone: "(614) 555-0123", zip: "43215", message: "hi\nCVV: 999", cardNumber: "4111111111111111", createdAt: onShift.toISOString() });
+  const r = await handleSiteEvent(db, await src(), body, onShift);
+  assert.equal(r.status, 200);
+  const lead = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "L1")) }))!;
+  assert.equal(lead.number, 2001);
+  assert.equal(lead.timed, true);
+  assert.equal(lead.assignedTo, null);
+  assert.equal(lead.phone, "+16145550123");
+  assert.equal(lead.state, "OH");
+  assert.equal(lead.customerTimezone, "America/New_York");
+  assert.equal(lead.message, "hi");
+  assert.equal(lead.replyDueAt!.getTime() - onShift.getTime(), 15 * 60000);
+  assert.equal(r.fx.notifications.length, 1); // the owner
+  await handleSiteEvent(db, await src(), body, onShift);
+  const count = await db.select().from(schema.leads).where(eq(schema.leads.sourceId, SRC));
+  assert.equal(count.length, 1);
+});
+
+test("tenant guard hides other orgs' leads", async () => {
+  const mine = await withOrg(A, (tx) => tx.select().from(schema.leads));
+  const theirs = await withOrg(B, (tx) => tx.select().from(schema.leads));
+  assert.ok(mine.length >= 1 && mine.every((l) => l.organizationId === A));
+  assert.equal(theirs.filter((l) => l.organizationId === A).length, 0);
+  await assert.rejects(withOrg(B, (tx) => tx.insert(schema.leadEvents).values({ organizationId: A, leadId: mine[0]!.id, type: "note" })));
+});
+
+test("missed limit alerts owner; reply stops the timer", async () => {
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "L2", kind: "quote", name: "Mike", phone: "+17135550111", createdAt: onShift.toISOString() }), onShift);
+  const r = await processDueLeads(db, new Date(onShift.getTime() + 16 * 60000));
+  assert.ok(r.processed >= 2);
+  const l2 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "L2")) }))!;
+  assert.equal(l2.missCount, 1);
+  assert.equal(l2.nextMissCheckAt, null);
+  await handleSiteEvent(db, await src(), ev("lead.replied", { id: "L2" }, { reply: { at: new Date(onShift.getTime() + 17 * 60000).toISOString(), by: "Ravi", channel: "sms" } }), onShift);
+  const after = (await db.query.leads.findFirst({ where: eq(schema.leads.id, l2.id) }))!;
+  assert.equal(after.firstReplyBy, "Ravi");
+  assert.equal(after.firstReplyChannel, "sms");
+});
+
+test("round-robin alternates among on-shift rotation members, skips Away", async () => {
+  await db.update(schema.leadSources).set({ assignmentMode: "round_robin" }).where(eq(schema.leadSources.id, SRC));
+  await db.insert(schema.leadSourceMembers).values([{ organizationId: A, sourceId: SRC, userId: ravi }, { organizationId: A, sourceId: SRC, userId: karan }]);
+  const who: (string | null)[] = [];
+  for (const id of ["R1", "R2", "R3"]) {
+    await handleSiteEvent(db, await src(), ev("lead.created", { id, kind: "quote", name: id, phone: `+1312555${id === "R1" ? "0001" : id === "R2" ? "0002" : "0003"}` }), onShift);
+    who.push((await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, id)) }))!.assignedTo);
+  }
+  assert.notEqual(who[0], who[1]);
+  assert.equal(who[0], who[2]);
+  await db.insert(schema.memberStatus).values({ organizationId: A, userId: karan, status: "away" });
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "R4", kind: "quote", name: "R4", phone: "+13125550004" }), onShift);
+  assert.equal((await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "R4")) }))!.assignedTo, ravi);
+  // off shift → nobody
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "R5", kind: "quote", name: "R5", phone: "+13125550005" }), ist("2026-11-24T12:00:00"));
+  assert.equal((await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "R5")) }))!.assignedTo, null);
+});
+
+test("Connect wins on status conflict", async () => {
+  const l1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "L1")) }))!;
+  await setStatusFromConnect(db, newEffects(), l1, "quoted", { userId: owner, label: "Owner" });
+  const r = await handleSiteEvent(db, await src(), { event: "lead.updated", occurredAt: new Date(Date.now() - 60000).toISOString(), lead: { id: "L1", status: "contacted" } });
+  assert.deepEqual(r.fx.sync.includes(l1.id), true);
+  assert.equal((await db.query.leads.findFirst({ where: eq(schema.leads.id, l1.id) }))!.status, "quoted");
+  await handleSiteEvent(db, await src(), { event: "lead.updated", occurredAt: new Date(Date.now() + 1000).toISOString(), lead: { id: "L1", status: "won" } });
+  assert.equal((await db.query.leads.findFirst({ where: eq(schema.leads.id, l1.id) }))!.status, "won");
+});
+
+test("lead.deleted hides the lead and stops its timer", async () => {
+  await handleSiteEvent(db, await src(), ev("lead.deleted", { id: "R5" }), onShift);
+  const r5 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "R5")) }))!;
+  assert.ok(r5.deletedAt);
+  assert.equal(r5.nextMissCheckAt, null);
+});
