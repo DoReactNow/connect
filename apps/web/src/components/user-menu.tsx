@@ -46,6 +46,9 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn }: { name: string
           <div className="truncate font-semibold">{name}</div>
           <div className="truncate text-[13px] text-text2">{email}</div>
           <div className="mt-1 text-[12px] font-semibold text-muted capitalize">{role}</div>
+          <Link href="/settings/profile" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text">
+            My profile
+          </Link>
           {leadsOn && (
             <Link href="/leads" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text sm:hidden">
               Leads

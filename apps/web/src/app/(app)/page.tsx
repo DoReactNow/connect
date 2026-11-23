@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { getDb, isFeatureOn, ROLE_LABELS, schema } from "@connect/db";
 import { PushControls } from "@/components/push-controls";
 import { card } from "@/components/ui";
@@ -10,7 +10,10 @@ export default async function Home() {
   const db = getDb();
   const leadsOn = await isFeatureOn(db, org.id, "leads");
   const [leadCount] = leadsOn
-    ? await db.select({ n: count() }).from(schema.leads).where(eq(schema.leads.organizationId, org.id))
+    ? await db
+        .select({ n: count() })
+        .from(schema.leads)
+        .where(and(eq(schema.leads.organizationId, org.id), ["owner", "admin", "manager"].includes(role) ? undefined : eq(schema.leads.assignedTo, user.id)))
     : [{ n: 0 }];
   const [memberCount] = await db.select({ n: count() }).from(schema.members).where(eq(schema.members.organizationId, org.id));
 

@@ -7,7 +7,7 @@ import { FeatureToggle } from "./feature-toggle";
 
 export default async function SettingsPage() {
   const { org, role } = await requireOrg();
-  if (!isAdminRole(role)) redirect("/");
+  if (!isAdminRole(role)) redirect("/settings/profile");
   const db = getDb();
 
   const members = await db

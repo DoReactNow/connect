@@ -2,7 +2,7 @@
  * Website → Connect events (docs/LEAD_SYNC_API.md). Signature checking and idempotency happen in the HTTP route;
  * this file turns a verified event into database changes and collects side effects.
  */
-import { and, desc, eq, gte, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import * as schema from "../schema/index";
 import { LEAD_KINDS, LEAD_STATUSES } from "../schema/leads";
 import type { Db } from "../index";
@@ -95,17 +95,6 @@ function clean(raw: unknown): CleanLead | null {
   };
 }
 
-async function memberByName(tx: Tx, organizationId: string, name: string | null) {
-  if (!name) return null;
-  const rows = await tx
-    .select({ userId: schema.members.userId })
-    .from(schema.members)
-    .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
-    .where(and(eq(schema.members.organizationId, organizationId), ilike(schema.users.name, name.trim())))
-    .limit(2);
-  return rows.length === 1 ? rows[0]!.userId : null; // only an unambiguous match
-}
-
 async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead, now: Date, opts: { test?: boolean } = {}) {
   const settings = await getLeadSettings(tx, source.organizationId);
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"leadnum:" + source.organizationId}))`);
@@ -162,12 +151,11 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   await addEvent(tx, lead!, "received", { actorLabel: source.name, data: { kind: c.kind, ref: c.ref, test: opts.test || undefined } });
   if (dup) await addEvent(tx, lead!, "duplicate", { actorLabel: "system", data: { of: dup.id, label: leadLabel(dup) } });
 
-  // Who gets it: same person as the earlier lead from this customer → site's own assignee → rotation → nobody.
+  // Who gets it (decision D03): nobody, unless this website is set to round-robin. Earlier leads from the same
+  // customer and names typed on the website never assign the lead — admins assign from the inbox.
   let assignee: string | null = null;
   let reason: "manual" | "round_robin" = "manual";
-  if (dup?.assignedTo) assignee = dup.assignedTo;
-  else if (c.assignedTo) assignee = await memberByName(tx, source.organizationId, c.assignedTo);
-  if (!assignee && source.assignmentMode === "round_robin") {
+  if (source.assignmentMode === "round_robin") {
     assignee = await pickNext(tx, source, settings, null, now);
     reason = "round_robin";
   }
@@ -228,11 +216,6 @@ async function applySiteUpdate(tx: Tx, fx: Effects, source: LeadSource, lead: Le
   if (Object.keys(patch).length) {
     [current] = (await tx.update(schema.leads).set(patch).where(eq(schema.leads.id, lead.id)).returning()) as [Lead];
     await addEvent(tx, lead, "site_update", { actorLabel: `${source.name} (site)`, data: changes });
-  }
-  // The site assigned someone and Connect hasn't: adopt it if the name matches a member.
-  if (!current.assignedTo && c.assignedTo) {
-    const uid = await memberByName(tx, source.organizationId, c.assignedTo);
-    if (uid) current = await assignLead(tx, fx, current, uid, { label: `${source.name} (site)`, reason: "manual" });
   }
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
   return current;

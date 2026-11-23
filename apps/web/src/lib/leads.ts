@@ -46,7 +46,13 @@ function viewFilter(view: LeadView, userId: string, now: Date): SQL | undefined 
   }
 }
 
-export async function leadCounts(tx: Tx, userId: string, now = new Date()) {
+/**
+ * Who sees which leads: owners, admins and managers see every lead; members (agents) only leads assigned to them.
+ * `onlyUserId` is set for members.
+ */
+export const visibleTo = (onlyUserId?: string) => (onlyUserId ? eq(schema.leads.assignedTo, onlyUserId) : undefined);
+
+export async function leadCounts(tx: Tx, userId: string, onlyUserId?: string, now = new Date()) {
   const count = (f: SQL | undefined) => sql<number>`count(*) filter (where ${f})`.mapWith(Number);
   const [r] = await tx
     .select({
@@ -56,13 +62,14 @@ export async function leadCounts(tx: Tx, userId: string, now = new Date()) {
       mine: count(viewFilter("mine", userId, now)),
       won: count(viewFilter("won", userId, now)),
     })
-    .from(schema.leads);
+    .from(schema.leads)
+    .where(visibleTo(onlyUserId));
   return r!;
 }
 
-export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; sourceId?: string; q?: string }) {
+export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; onlyUserId?: string; sourceId?: string; q?: string }) {
   const now = new Date();
-  const conds: (SQL | undefined)[] = [viewFilter(opts.view, opts.userId, now)];
+  const conds: (SQL | undefined)[] = [viewFilter(opts.view, opts.userId, now), visibleTo(opts.onlyUserId)];
   if (opts.sourceId) conds.push(eq(schema.leads.sourceId, opts.sourceId));
   if (opts.q?.trim()) {
     const q = `%${opts.q.trim().replace(/[%_]/g, "")}%`;
@@ -84,7 +91,7 @@ export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; 
       firstReplyAt: schema.leads.firstReplyAt,
       test: schema.leads.test,
       sourceShort: schema.leadSources.short,
-      assignee: schema.users.name,
+      assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`,
       assigneeId: schema.leads.assignedTo,
     })
     .from(schema.leads)
@@ -96,13 +103,13 @@ export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; 
 }
 export type LeadRow = Awaited<ReturnType<typeof listLeads>>[number];
 
-export async function getLeadDetail(tx: Tx, id: string) {
+export async function getLeadDetail(tx: Tx, id: string, onlyUserId?: string) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const lead = await tx.query.leads.findFirst({ where: eq(schema.leads.id, id) });
-  if (!lead) return null;
+  if (!lead || (onlyUserId && lead.assignedTo !== onlyUserId)) return null;
   const source = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
   const events = await tx
-    .select({ id: schema.leadEvents.id, type: schema.leadEvents.type, data: schema.leadEvents.data, at: schema.leadEvents.createdAt, actor: schema.leadEvents.actorLabel, actorName: schema.users.name })
+    .select({ id: schema.leadEvents.id, type: schema.leadEvents.type, data: schema.leadEvents.data, at: schema.leadEvents.createdAt, actor: schema.leadEvents.actorLabel, actorName: sql<string | null>`nullif(${schema.users.name}, '')` })
     .from(schema.leadEvents)
     .leftJoin(schema.users, eq(schema.users.id, schema.leadEvents.actorUserId))
     .where(eq(schema.leadEvents.leadId, lead.id))
@@ -111,7 +118,7 @@ export async function getLeadDetail(tx: Tx, id: string) {
     ? await tx
         .select({ id: schema.leads.id, number: schema.leads.number, status: schema.leads.status, receivedAt: schema.leads.receivedAt })
         .from(schema.leads)
-        .where(and(ne(schema.leads.id, lead.id), isNull(schema.leads.deletedAt), or(lead.phone ? eq(schema.leads.phone, lead.phone) : undefined, lead.email ? eq(schema.leads.email, lead.email) : undefined)))
+        .where(and(ne(schema.leads.id, lead.id), isNull(schema.leads.deletedAt), visibleTo(onlyUserId), or(lead.phone ? eq(schema.leads.phone, lead.phone) : undefined, lead.email ? eq(schema.leads.email, lead.email) : undefined)))
         .orderBy(desc(schema.leads.receivedAt))
         .limit(5)
     : [];

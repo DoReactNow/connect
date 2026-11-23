@@ -12,9 +12,10 @@ export async function requireSession() {
   return s;
 }
 
-/** Signed-in user + their active organisation + their role there. */
+/** Signed-in user + their active organisation + their role there. Asks for a name first if missing. */
 export async function requireOrg() {
   const s = await requireSession();
+  if (!s.user.name?.trim()) redirect("/welcome");
   const db = getDb();
   let orgId = s.session.activeOrganizationId ?? null;
 

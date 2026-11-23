@@ -100,6 +100,18 @@ test("round-robin alternates among on-shift rotation members, skips Away", async
   assert.equal((await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "R5")) }))!.assignedTo, null);
 });
 
+test("same customer or a site's assignee never auto-assigns (manual mode)", async () => {
+  await db.update(schema.leadSources).set({ assignmentMode: "manual" }).where(eq(schema.leadSources.id, SRC));
+  const r1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "R1")) }))!;
+  assert.ok(r1.assignedTo); // assigned earlier by round-robin
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "D1", kind: "quote", name: "Again", phone: "+13125550001", assignedTo: "Ravi Kumar" }), onShift);
+  const d1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "D1")) }))!;
+  assert.equal(d1.duplicateOfId, r1.id); // linked as the same customer…
+  assert.equal(d1.assignedTo, null); // …but stays Unassigned
+  await handleSiteEvent(db, await src(), { event: "lead.updated", occurredAt: new Date().toISOString(), lead: { id: "D1", assignedTo: "Ravi Kumar" } }, onShift);
+  assert.equal((await db.query.leads.findFirst({ where: eq(schema.leads.id, d1.id) }))!.assignedTo, null);
+});
+
 test("Connect wins on status conflict", async () => {
   const l1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "L1")) }))!;
   await setStatusFromConnect(db, newEffects(), l1, "quoted", { userId: owner, label: "Owner" });

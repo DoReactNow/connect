@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { withOrg } from "@connect/db";
 import { getLeadSettings } from "@connect/db/leads";
 import { card } from "@/components/ui";
@@ -20,6 +21,7 @@ function health(s: { lastReceivedAt: Date | null; syncEnabled: boolean; lastSync
 export default async function LeadDashboard({ searchParams }: { searchParams: Promise<{ range?: string; source?: string }> }) {
   const sp = await searchParams;
   const { org, canManage } = await requireLeads();
+  if (!canManage) redirect("/leads");
   const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
   const stats = await withOrg(org.id, async (tx) => leadStats(tx, range, await getLeadSettings(tx, org.id), sp.source));
   const t = stats.totals;

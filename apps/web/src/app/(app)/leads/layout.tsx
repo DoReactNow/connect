@@ -7,7 +7,7 @@ import { LiveRefresh } from "@/components/leads/live-refresh";
 import { requireLeads } from "@/lib/leads";
 
 export default async function LeadsLayout({ children }: { children: React.ReactNode }) {
-  const { org, user } = await requireLeads();
+  const { org, user, canManage } = await requireLeads();
   const { settings, status } = await withOrg(org.id, async (tx) => ({
     settings: await getLeadSettings(tx, org.id),
     status: (await tx.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, org.id), eq(schema.memberStatus.userId, user.id)) }))?.status,
@@ -19,7 +19,7 @@ export default async function LeadsLayout({ children }: { children: React.ReactN
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-[22px] leading-7 font-bold">Leads</h1>
         <Link href="/leads" className={tab}>Inbox</Link>
-        <Link href="/leads/dashboard" className={tab}>Dashboard</Link>
+        {canManage && <Link href="/leads/dashboard" className={tab}>Dashboard</Link>}
         <span className="ml-auto text-[13px] text-text2">
           Shift {settings.shiftStart}–{settings.shiftEnd} IST
         </span>

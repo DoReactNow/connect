@@ -71,15 +71,17 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
 export default async function LeadsInbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { org, user, canManage } = await requireLeads();
-  const view = (VIEWS.includes(sp.view as LeadView) ? sp.view : "open") as LeadView;
+  const onlyUserId = canManage ? undefined : user.id; // agents see only their own leads
+  const allowed: readonly LeadView[] = canManage ? VIEWS : VIEWS.filter((v) => v !== "unassigned");
+  const view = (allowed.includes(sp.view as LeadView) ? sp.view : "open") as LeadView;
   const base = { view: sp.view, source: sp.source, q: sp.q };
 
   const data = await withOrg(org.id, async (tx) => {
     const sources = await tx.select().from(schema.leadSources).where(eq(schema.leadSources.organizationId, org.id));
     const [counts, rows, detail, members] = await Promise.all([
-      leadCounts(tx, user.id),
-      listLeads(tx, { view, userId: user.id, sourceId: sp.source, q: sp.q }),
-      sp.id ? getLeadDetail(tx, sp.id) : Promise.resolve(null),
+      leadCounts(tx, user.id, onlyUserId),
+      listLeads(tx, { view, userId: user.id, onlyUserId, sourceId: sp.source, q: sp.q }),
+      sp.id ? getLeadDetail(tx, sp.id, onlyUserId) : Promise.resolve(null),
       assignableMembers(tx, org.id),
     ]);
     return { sources, counts, rows, detail, members };
@@ -93,10 +95,10 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       {/* List */}
       <section className={`${card} flex min-h-[60vh] flex-col overflow-hidden ${lead ? "hidden lg:flex" : ""}`}>
         <div className="flex flex-wrap gap-1 border-b border-border p-2" role="tablist" aria-label="Lead views">
-          {(["open", "unassigned", "late", "mine", "won"] as const).map((v) => (
+          {(canManage ? (["open", "unassigned", "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
             <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })}
               className={`rounded-md px-2.5 py-1 text-[13px] font-semibold ${view === v ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
-              {VIEW_LABEL[v]} <span className={`tnum ${v === "late" && counts.late ? "text-danger" : ""}`}>{counts[v]}</span>
+              {!canManage && v === "open" ? "My open leads" : VIEW_LABEL[v]} <span className={`tnum ${v === "late" && counts.late ? "text-danger" : ""}`}>{counts[v]}</span>
             </Link>
           ))}
         </div>
@@ -116,7 +118,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           </form>
         </div>
         <ul className="flex-1 overflow-y-auto">
-          {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">No leads here.</li>}
+          {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{canManage ? "No leads here." : "No leads assigned to you here. New leads appear once an admin assigns them to you."}</li>}
           {rows.map((r) => (
             <li key={r.id}>
               <Link href={qs(base, { id: r.id })} className={`flex gap-3 border-b border-border px-3 py-2.5 hover:bg-hover ${sp.id === r.id ? "bg-tint" : ""}`}>
@@ -128,7 +130,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   </div>
                   <div className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || KIND_LABEL[r.kind]}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12px] text-text2">{r.assignee ?? <span className="font-semibold text-warning">Unassigned</span>}</span>
+                    <span className="text-[12px] text-text2">{r.assigneeId ? r.assignee : <span className="font-semibold text-warning">Unassigned</span>}</span>
                     <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />
                     <span className="rounded-full px-2 py-0.5 text-[12px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]">{STATUS_LABEL[r.status]}</span>
                     {r.test && <span className="text-[12px] text-muted">test</span>}
@@ -178,13 +180,13 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
             </dl>
 
             <div className="flex flex-wrap items-center gap-3 rounded-md bg-well p-3">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">{initials(members.find((m) => m.userId === lead.assignedTo)?.name)}</span>
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">{initials(members.find((m) => m.userId === lead.assignedTo)?.name || members.find((m) => m.userId === lead.assignedTo)?.email)}</span>
               <div className="min-w-0 flex-1">
                 <div className="text-[12px] font-semibold text-muted">Assigned to</div>
                 {canManage ? (
                   <AssignControl leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />
                 ) : (
-                  <div className="font-semibold">{members.find((m) => m.userId === lead.assignedTo)?.name ?? "Unassigned"}</div>
+                  <div className="font-semibold">{(() => { const m = members.find((x) => x.userId === lead.assignedTo); return m ? m.name || m.email : "Unassigned"; })()}</div>
                 )}
               </div>
               {lead.adminUrl && <a href={lead.adminUrl} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-brand-text hover:underline">Open on {detail.source.short} ↗</a>}

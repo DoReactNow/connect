@@ -55,7 +55,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, so
   const byPerson = await tx
     .select({
       userId: schema.leads.assignedTo,
-      name: schema.users.name,
+      name: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`,
       assigned: sql<number>`count(*)`.mapWith(Number),
       missed: cnt(sql`${schema.leads.missCount} > 0`),
       quoted: cnt(sql`${schema.leads.status} = 'quoted'`),
@@ -76,7 +76,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, so
       vehicle: schema.leads.vehicle,
       partType: schema.leads.partType,
       short: schema.leadSources.short,
-      assignee: schema.users.name,
+      assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`,
       replyDueAt: schema.leads.replyDueAt,
     })
     .from(schema.leads)
