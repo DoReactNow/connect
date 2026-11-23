@@ -10,7 +10,7 @@ Connect (jdconnect.in): team chat + task management + lead intake. Built for **J
 - Never commit secrets (.env, API keys, passwords). Use `.env.example` for placeholders.
 
 ## Where things are
-- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 0** — built; go-live (step 0.7) waits on DNS + GitHub secrets (see `docs/PHASE0.md`, `DEPLOY.md`).
+- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 0** — live at app.jdconnect.in; final check (2 teammates + desktop test notification) pending — see `docs/PHASE0.md`. Next: Phase 1 (Leads).
 - `docs/DECISIONS.md` — decisions already made; don't re-open them without asking.
 - `docs/STACK.md` — proposed stack; **step 0.2 = confirm it with Amit before scaffolding.**
 - `design/boards/*.dc.html` — every screen (source of truth for UI). `design/generator/` regenerates them.
