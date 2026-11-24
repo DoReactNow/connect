@@ -1,5 +1,5 @@
 /** Worker jobs: reply-limit checks, follow-up reminders, and the payload for syncing a lead back to its site. */
-import { and, asc, eq, inArray, isNull, lte, notInArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, notInArray, or } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import {
@@ -92,6 +92,65 @@ export async function processDueLeads(db: Db, now = new Date()): Promise<Effects
     }
   });
   return { ...fx, processed };
+}
+
+/** How long before the reply limit the assignee gets the "N min left to reply" push (design MLeadPush). */
+export const WARN_BEFORE_MINUTES = 5;
+
+/**
+ * "5 min left to reply" — one push to the person the lead is with, 5 minutes before the reply limit (and before each
+ * repeat check when the org repeats alerts). Doesn't change the limit, reassignment or the admin alerts.
+ * Skipped when the lead is unassigned (admins already got the new-lead alert) or the person got it less than
+ * 5 minutes before the deadline (their new-lead push already says when to reply by).
+ */
+export async function processReplyWarnings(db: Db, now = new Date()): Promise<Effects & { warned: number }> {
+  const fx = newEffects();
+  let warned = 0;
+  const soon = new Date(now.getTime() + WARN_BEFORE_MINUTES * 60000);
+  await db.transaction(async (tx) => {
+    const due = (await tx
+      .select()
+      .from(schema.leads)
+      .where(
+        and(
+          eq(schema.leads.timed, true),
+          isNull(schema.leads.firstReplyAt),
+          isNull(schema.leads.deletedAt),
+          isNotNull(schema.leads.assignedTo),
+          gt(schema.leads.nextMissCheckAt, now),
+          lte(schema.leads.nextMissCheckAt, soon),
+          or(isNull(schema.leads.warnedForAt), ne(schema.leads.warnedForAt, schema.leads.nextMissCheckAt)),
+          notInArray(schema.leads.status, [...CLOSED]),
+        ),
+      )
+      .limit(50)
+      .for("update", { skipLocked: true })) as Lead[];
+
+    for (const lead of due) {
+      const deadline = lead.nextMissCheckAt!;
+      await tx.update(schema.leads).set({ warnedForAt: deadline }).where(eq(schema.leads.id, lead.id));
+      // Got it inside the last 5 minutes (e.g. just reassigned): the assignment push already covers it.
+      if (lead.assignedAt && lead.assignedAt.getTime() > deadline.getTime() - WARN_BEFORE_MINUTES * 60000) continue;
+      const settings = await getLeadSettings(tx, lead.organizationId);
+      const source = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
+      const left = Math.max(1, Math.round((deadline.getTime() - now.getTime()) / 60000));
+      const at = deadline.toLocaleTimeString("en-IN", { timeZone: settings.timezone || "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).replace(/\s?(am|pm)$/i, (_, x: string) => ` ${x.toUpperCase()}`);
+      const then = settings.reassignOnMiss ? `will move to the next person at ${at}` : `— the reply limit ends at ${at} and admins are alerted`;
+      fx.notifications.push(
+        await createNotification(tx, {
+          organizationId: lead.organizationId,
+          userId: lead.assignedTo!,
+          kind: "lead.warning",
+          priority: "high",
+          title: `${left} min left to reply${source ? ` · ${source.short}` : ""}`,
+          body: `${leadSummary(lead)} ${then}.`,
+          url: leadUrl(lead),
+        }),
+      );
+      warned++;
+    }
+  });
+  return { ...fx, warned };
 }
 
 /** Follow-up reminders that are due. */

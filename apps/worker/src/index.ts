@@ -12,7 +12,7 @@ import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { pushAllowed } from "@connect/db/people";
-import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
+import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
   installCrashLogging,
   logError,
@@ -199,8 +199,10 @@ const leadsWorker = new Worker(
   async (job) => {
     if (job.name === "tick") {
       const due = await processDueLeads(db);
+      const warn = await processReplyWarnings(db); // "5 min left to reply" to the person the lead is with
       const fu = await processFollowUps(db);
       await runEffects(due);
+      await runEffects(warn);
       await runEffects(fu);
       // Task reminders (due in 1 h, overdue at 10:00 in each person's time zone) + overdue automations
       const tr = await processTaskReminders(db);

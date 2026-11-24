@@ -1,0 +1,1 @@
+ALTER TABLE "leads" ADD COLUMN "warned_for_at" timestamp with time zone;

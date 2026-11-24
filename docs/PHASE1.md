@@ -80,3 +80,12 @@ Notes from the site connectors:
 - Tagore Fusion's quote leads have no city/state; Connect works out state + time zone from the ZIP when there is one.
 - Each site stores only the customer's own note for Connect — never the staff/card notes.
 - Tagore Fusion's local `main` had one unpushed README commit (from 2026-11-23); it will go out with the connector.
+
+## Added 2026-11-25: "5 min left to reply" warning
+5 minutes before the reply limit (and before each repeat check), the person the lead is with gets one high-priority
+push: "N min left to reply · {site}" — "{lead} will move to the next person at {time}" (or "…the reply limit ends at
+{time} and admins are alerted" when reassignment is off). Not sent for unassigned leads, replied leads, or when the
+person got the lead less than 5 minutes before the deadline. Goes through Do not disturb like all lead alerts.
+Doesn't change the limit, reassignment or admin alerts. Code: `processReplyWarnings` in packages/db/src/leads/jobs.ts
+(worker tick every 30 s), column `leads.warned_for_at` (migration 0019), test in test/leads.test.ts.
+

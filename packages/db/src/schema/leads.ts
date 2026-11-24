@@ -122,6 +122,7 @@ export const leads = pgTable(
     missedAt: ts("missed_at"),
     missCount: integer("miss_count").notNull().default(0),
     nextMissCheckAt: ts("next_miss_check_at"), // when the worker should check the limit again
+    warnedForAt: ts("warned_for_at"), // the deadline the "5 min left" push was sent for (so it goes once per deadline)
     followUpAt: ts("follow_up_at"),
     followUpNotifiedAt: ts("follow_up_notified_at"),
     test: boolean("test").notNull().default(false),

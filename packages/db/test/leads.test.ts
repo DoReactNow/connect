@@ -1,9 +1,9 @@
 /** Integration tests — need DATABASE_URL pointing at a migrated, disposable database. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { handleSiteEvent, processDueLeads, setStatusFromConnect, newEffects, sign, verify } from "../src/leads/index";
+import { handleSiteEvent, processDueLeads, processReplyWarnings, setStatusFromConnect, newEffects, sign, verify } from "../src/leads/index";
 
 const db = getDb();
 const run = Date.now().toString(36);
@@ -80,6 +80,36 @@ test("missed limit alerts owner; reply stops the timer", async () => {
   const after = (await db.query.leads.findFirst({ where: eq(schema.leads.id, l2.id) }))!;
   assert.equal(after.firstReplyBy, "Ravi");
   assert.equal(after.firstReplyChannel, "sms");
+});
+
+test("5 min left warning: once, to the assignee only, never for unassigned or replied leads", async () => {
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "W1", kind: "quote", name: "Warn", phone: "+17135550199", createdAt: onShift.toISOString() }), onShift);
+  const w1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "W1")) }))!;
+  // unassigned → no warning
+  assert.equal((await processReplyWarnings(db, new Date(onShift.getTime() + 11 * 60000))).warned, 0);
+  await db.update(schema.leads).set({ assignedTo: ravi, assignedAt: onShift, warnedForAt: null }).where(eq(schema.leads.id, w1.id));
+  // 9 minutes in: too early (limit 15, warn at 10)
+  let r = await processReplyWarnings(db, new Date(onShift.getTime() + 9 * 60000));
+  assert.equal(r.warned, 0);
+  // 11 minutes in: warns Ravi once
+  r = await processReplyWarnings(db, new Date(onShift.getTime() + 11 * 60000));
+  assert.equal(r.warned, 1);
+  const n = (await db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, ravi), eq(schema.notifications.kind, "lead.warning"))));
+  assert.equal(n.length, 1);
+  assert.match(n[0]!.title, /^4 min left to reply/);
+  // again a minute later: no repeat
+  r = await processReplyWarnings(db, new Date(onShift.getTime() + 12 * 60000));
+  assert.equal(r.warned, 0);
+  const after = (await db.query.leads.findFirst({ where: eq(schema.leads.id, w1.id) }))!;
+  assert.equal(after.warnedForAt!.getTime(), after.nextMissCheckAt!.getTime());
+  // a replied lead never warns
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "W2", kind: "quote", name: "Warn2", phone: "+17135550198", createdAt: onShift.toISOString() }), onShift);
+  const w2 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "W2")) }))!;
+  await db.update(schema.leads).set({ assignedTo: ravi, assignedAt: onShift, firstReplyAt: new Date(onShift.getTime() + 60000), nextMissCheckAt: null }).where(eq(schema.leads.id, w2.id));
+  r = await processReplyWarnings(db, new Date(onShift.getTime() + 11 * 60000));
+  assert.equal(r.warned, 0);
+  // tidy: stop these two from affecting the reply-limit tests below
+  await db.update(schema.leads).set({ deletedAt: new Date() }).where(inArray(schema.leads.id, [w1.id, w2.id]));
 });
 
 test("round-robin alternates among on-shift rotation members, skips Away", async () => {
