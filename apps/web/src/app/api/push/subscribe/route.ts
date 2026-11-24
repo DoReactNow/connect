@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
-import { auth } from "@/lib/auth";
+import { apiAuth } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,9 @@ interface Body {
 /** Save this browser's Web Push subscription for the signed-in user. */
 export async function POST(req: Request) {
   const h = await headers();
-  const s = await auth.api.getSession({ headers: h });
-  if (!s) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth();
+  if (a instanceof Response) return a;
+  const { s } = a;
   const b = (await req.json().catch(() => ({}))) as Body;
   if (!b.endpoint?.startsWith("https://") || !b.keys?.p256dh || !b.keys.auth)
     return Response.json({ error: "invalid subscription" }, { status: 400 });
@@ -29,8 +30,9 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const s = await auth.api.getSession({ headers: await headers() });
-  if (!s) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth();
+  if (a instanceof Response) return a;
+  const { s } = a;
   const b = (await req.json().catch(() => ({}))) as Body;
   if (b.endpoint)
     await getDb()

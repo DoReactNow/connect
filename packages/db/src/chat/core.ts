@@ -245,6 +245,16 @@ async function nextSeq(tx: Tx, conversationId: string): Promise<number> {
   return r!.seq;
 }
 
+/** A card message (e.g. a task card) posted by a person into a conversation. */
+export async function postCard(tx: Tx, fx: ChatEffects, conversationId: string, authorId: string, data: Record<string, unknown>) {
+  const { conv } = await requireMember(tx, conversationId, authorId);
+  const seq = await nextSeq(tx, conv.id);
+  const [m] = await tx.insert(schema.messages).values({ organizationId: conv.organizationId, conversationId: conv.id, seq, authorId, kind: "card", body: "", data }).returning();
+  const [p] = await toPayloads(tx, [m!]);
+  fx.emits.push({ rooms: (await memberIdsOf(tx, conv.id)).map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
+  return m!;
+}
+
 export async function systemMessage(tx: Tx, fx: ChatEffects, conv: Conversation, actorId: string | null, data: Record<string, unknown>, notifyIds?: string[]) {
   const seq = await nextSeq(tx, conv.id);
   const [m] = await tx.insert(schema.messages).values({ organizationId: conv.organizationId, conversationId: conv.id, seq, authorId: actorId, kind: "system", body: "", data }).returning();

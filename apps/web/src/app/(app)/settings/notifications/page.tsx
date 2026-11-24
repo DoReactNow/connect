@@ -6,6 +6,7 @@ import { card, fieldBase } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { sendTestNotification } from "../../actions";
 import { saveNotificationPrefs } from "../notification-actions";
+import { saveTaskNotificationPrefs } from "../org-actions";
 
 const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]] as const;
 
@@ -13,6 +14,7 @@ export default async function NotificationSettings() {
   const { org, user } = await requireOrg();
   const p = await withOrg(org.id, (tx) => tx.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, org.id), eq(schema.notificationPrefs.userId, user.id)) }));
   const s = p ?? { dms: true, mentions: true, threadReplies: true, allChannelMessages: false, keywords: [], emailMissed: false, dndEnabled: false, dndStart: "22:00", dndEnd: "08:00", dndDays: [1, 2, 3, 4, 5, 6, 7] };
+  const t = { taskAssigned: p?.taskAssigned ?? true, taskDueSoon: p?.taskDueSoon ?? true, taskOverdue: p?.taskOverdue ?? true, taskComments: p?.taskComments ?? true, taskReview: p?.taskReview ?? true };
   const box = "h-4 w-4 accent-[var(--c-brand)]";
   const row = "flex items-start gap-3 text-[14px]";
   return (
@@ -51,6 +53,17 @@ export default async function NotificationSettings() {
             <legend className="text-[16px] font-bold">Email</legend>
             <label className={row}><input type="checkbox" name="emailMissed" defaultChecked={s.emailMissed} className={box} /><span>Email me a summary of mentions and direct messages still unread after 2 hours</span></label>
           </fieldset>
+        </ActionForm>
+      </section>
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Tasks</h2>
+        <p className="mt-1 text-[13px] text-text2">Reminders arrive 1 hour before a task is due, and at 10:00 (your time zone, set in My profile) the day after it’s overdue.</p>
+        <ActionForm action={saveTaskNotificationPrefs} submitLabel="Save" className="mt-4 flex flex-col gap-3">
+          <label className={row}><input type="checkbox" name="taskAssigned" defaultChecked={t.taskAssigned} className={box} /><span><strong>Assigned to me</strong></span></label>
+          <label className={row}><input type="checkbox" name="taskDueSoon" defaultChecked={t.taskDueSoon} className={box} /><span><strong>Due in 1 hour</strong></span></label>
+          <label className={row}><input type="checkbox" name="taskOverdue" defaultChecked={t.taskOverdue} className={box} /><span><strong>Overdue</strong></span></label>
+          <label className={row}><input type="checkbox" name="taskComments" defaultChecked={t.taskComments} className={box} /><span><strong>Comments and @mentions</strong> <span className="text-[13px] text-text2">on tasks I’m on or watch</span></span></label>
+          <label className={row}><input type="checkbox" name="taskReview" defaultChecked={t.taskReview} className={box} /><span><strong>Reviews</strong> <span className="text-[13px] text-text2">— ready for my review, approved or sent back</span></span></label>
         </ActionForm>
       </section>
       <section className={`${card} p-5`}>

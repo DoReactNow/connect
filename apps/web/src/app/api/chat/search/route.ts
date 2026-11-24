@@ -1,3 +1,4 @@
+import { apiAuth } from "@/lib/access";
 import { headers } from "next/headers";
 import { withOrg } from "@connect/db";
 import { searchFiles, searchMessages } from "@connect/db/chat";
@@ -6,9 +7,9 @@ import { auth } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const s = await auth.api.getSession({ headers: await headers() });
-  const orgId = s?.session.activeOrganizationId;
-  if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth();
+  if (a instanceof Response) return a;
+  const { s, orgId } = a;
   const p = new URL(req.url).searchParams;
   const date = (k: string) => {
     const v = p.get(k);

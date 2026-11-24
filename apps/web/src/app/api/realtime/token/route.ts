@@ -1,14 +1,14 @@
-import { headers } from "next/headers";
 import { SignJWT } from "jose";
 import type { RealtimeTokenClaims } from "@connect/shared";
-import { auth } from "@/lib/auth";
+import { apiAuth } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
 /** Short-lived token the browser shows the realtime server, so it knows who is connecting. */
 export async function GET() {
-  const s = await auth.api.getSession({ headers: await headers() });
-  if (!s) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth(); // also enforces IP access rules — no token, no live connection
+  if (a instanceof Response) return a;
+  const { s } = a;
   const secret = process.env.REALTIME_SECRET;
   if (!secret) return Response.json({ error: "REALTIME_SECRET not set" }, { status: 500 });
   const claims: RealtimeTokenClaims = { sub: s.user.id, org: s.session.activeOrganizationId ?? null };

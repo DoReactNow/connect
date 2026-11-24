@@ -1,15 +1,14 @@
-import { headers } from "next/headers";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import type { NotificationPayload } from "@connect/shared";
-import { auth } from "@/lib/auth";
+import { apiAuth } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
 async function current() {
-  const s = await auth.api.getSession({ headers: await headers() });
-  if (!s?.session.activeOrganizationId) return null;
-  return { userId: s.user.id, orgId: s.session.activeOrganizationId };
+  const a = await apiAuth();
+  if (a instanceof Response) return null;
+  return { userId: a.s.user.id, orgId: a.orgId };
 }
 
 export async function GET() {

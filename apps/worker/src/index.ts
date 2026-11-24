@@ -5,6 +5,7 @@ import { Emitter } from "@socket.io/redis-emitter";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { firstUrl, inDnd, toPayloads } from "@connect/db/chat";
+import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
 import { getDb, schema } from "@connect/db";
 import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
@@ -110,6 +111,7 @@ async function runEffects(fx: Effects) {
   for (const leadId of new Set(fx.sync))
     await leadsQueue.add("sync", { leadId }, { jobId: leadSyncJobId(leadId), delay: 3000, attempts: 11, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 500, removeOnFail: 500 });
   for (const c of fx.changed) emitter.to(rooms.org(c.orgId)).emit(RealtimeEvent.LeadChanged, { id: c.leadId });
+  for (const e of fx.emits ?? []) if (e.rooms.length) emitter.to(e.rooms).emit(e.event, e.payload);
 }
 
 class Permanent extends UnrecoverableError {} // 4xx from the site: BullMQ won't retry
@@ -142,6 +144,11 @@ const leadsWorker = new Worker(
       const fu = await processFollowUps(db);
       await runEffects(due);
       await runEffects(fu);
+      // Task reminders (due in 1 h, overdue at 10:00 in each person's time zone) + overdue automations
+      const tr = await processTaskReminders(db);
+      for (const id of tr.notifications) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
+      for (const e of tr.emits) if (e.rooms.length) emitter.to(e.rooms).emit(e.event, e.payload);
+      if (tr.soon || tr.overdue) console.log(`[worker] task reminders: ${tr.soon} due soon, ${tr.overdue} overdue`);
       if (due.processed) console.log(`[worker] reply limit: ${due.processed} lead(s) past limit`);
       return { due: due.processed };
     }

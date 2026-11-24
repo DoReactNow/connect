@@ -1,3 +1,4 @@
+import { apiAuth } from "@/lib/access";
 import { headers } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { schema, withOrg } from "@connect/db";
@@ -20,9 +21,9 @@ function sniff(buf: Uint8Array): string | null {
 
 /** Upload one file (≤ 2 MB) into a conversation; it is attached when the message is sent. */
 export async function POST(req: Request) {
-  const s = await auth.api.getSession({ headers: await headers() });
-  const orgId = s?.session.activeOrganizationId;
-  if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth();
+  if (a instanceof Response) return a;
+  const { s, orgId } = a;
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > MAX_FILE_BYTES + 64 * 1024) return Response.json({ error: "Files can be up to 2 MB" }, { status: 413 });
   const form = await req.formData().catch(() => null);

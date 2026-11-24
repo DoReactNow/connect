@@ -26,6 +26,7 @@ export const RealtimeEvent = {
   PresenceUpdate: "presence.update", // { userId, state }
   PresenceList: "presence.list", // client → server (ack: Record<userId, state>)
   PresenceSet: "presence.set", // client → server { state: "online" | "idle" }
+  TaskChanged: "task.changed", // org room { id } — views refetch
 } as const;
 
 export type PresenceState = "online" | "idle" | "offline";
@@ -138,3 +139,21 @@ export function installCrashLogging(service: ServiceName) {
     process.exit(1);
   });
 }
+
+/** Time zones people can choose (My profile) — India + US shifts first. */
+export const TIMEZONES: { id: string; label: string }[] = [
+  { id: "Asia/Kolkata", label: "India (IST)" },
+  { id: "America/New_York", label: "US Eastern (New York)" },
+  { id: "America/Chicago", label: "US Central (Chicago)" },
+  { id: "America/Denver", label: "US Mountain (Denver)" },
+  { id: "America/Phoenix", label: "US Arizona (Phoenix)" },
+  { id: "America/Los_Angeles", label: "US Pacific (Los Angeles)" },
+  { id: "America/Anchorage", label: "Alaska" },
+  { id: "Pacific/Honolulu", label: "Hawaii" },
+  { id: "Europe/London", label: "UK (London)" },
+  { id: "Asia/Dubai", label: "UAE (Dubai)" },
+  { id: "Asia/Singapore", label: "Singapore" },
+  { id: "Australia/Sydney", label: "Australia (Sydney)" },
+  { id: "UTC", label: "UTC" },
+];
+export const tzLabel = (id: string) => TIMEZONES.find((t) => t.id === id)?.label ?? id;

@@ -22,6 +22,7 @@ import {
   type Effects,
   type Lead,
   type LeadSource,
+  syncFollowUpTask,
   type Tx,
 } from "./core";
 import { stateFromZip, timezoneForState } from "./location";
@@ -218,6 +219,7 @@ async function applySiteUpdate(tx: Tx, fx: Effects, source: LeadSource, lead: Le
     await addEvent(tx, lead, "site_update", { actorLabel: `${source.name} (site)`, data: changes });
   }
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  if (patch.followUpAt !== undefined || (patch.status && ["won", "lost"].includes(patch.status))) await syncFollowUpTask(tx, fx, lead.id, { id: null, label: `${source.name} (site)` });
   return current;
 }
 

@@ -4,6 +4,7 @@ import { Redis } from "ioredis";
 import { Emitter } from "@socket.io/redis-emitter";
 import type { Effects } from "@connect/db/leads";
 import type { ChatEffects } from "@connect/db/chat";
+import type { TaskEffects } from "@connect/db/tasks";
 import { leadSyncJobId, logError, QueueName, RealtimeEvent, rooms, type LeadSyncJob } from "@connect/shared";
 import { notificationsQueue } from "./queue";
 
@@ -33,6 +34,7 @@ export async function runEffects(fx: Effects) {
         { leadId },
         { jobId: leadSyncJobId(leadId), delay: 3000, attempts: 11, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 500, removeOnFail: 500 },
       );
+    for (const e of fx.emits ?? []) if (e.rooms.length) emitter().to(e.rooms).emit(e.event, e.payload);
     const seen = new Set<string>();
     for (const c of fx.changed) {
       const k = `${c.orgId}:${c.leadId}`;
@@ -59,5 +61,17 @@ export async function runChatEffects(fx: ChatEffects) {
     for (const messageId of fx.unfurl) await chatQueue().add("unfurl", { messageId }, { attempts: 2, backoff: { type: "fixed", delay: 5000 }, removeOnComplete: 200, removeOnFail: 200 });
   } catch (err) {
     logError("web", "runChatEffects failed", err);
+  }
+}
+
+/** Task side effects: pushes, live refresh, chat cards, lead sync back to the site. Never throws. */
+export async function runTaskEffects(fx: TaskEffects) {
+  try {
+    for (const e of fx.emits) if (e.rooms.length) emitter().to(e.rooms).emit(e.event, e.payload);
+    for (const id of fx.notifications) await notificationsQueue().add("deliver", { notificationId: id });
+    for (const leadId of new Set(fx.leadSync))
+      await leadsQueue().add("sync", { leadId }, { jobId: leadSyncJobId(leadId), delay: 3000, attempts: 11, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 500, removeOnFail: 500 });
+  } catch (err) {
+    logError("web", "runTaskEffects failed", err);
   }
 }

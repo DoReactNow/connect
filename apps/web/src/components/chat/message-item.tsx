@@ -6,6 +6,8 @@ import { deleteMessageAction, editMessageAction, pinAction, reactAction } from "
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { EMOJI } from "./composer";
 import { MessageText, toComposer, toStorage } from "./message-text";
+import { TaskCard } from "../tasks/task-card";
+import { CreateTaskModal } from "../tasks/create-task-modal";
 
 const QUICK = ["👍", "✅", "😂", "🙏"];
 
@@ -59,6 +61,7 @@ export function MessageItem({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [picker, setPicker] = useState(false);
+  const [taskModal, setTaskModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   const author = people.get(m.authorId ?? "");
@@ -89,7 +92,12 @@ export function MessageItem({
             {m.pinned && <span className="text-[12px] text-warning">📌 pinned</span>}
           </div>
         )}
-        {m.deletedAt ? (
+        {m.kind === "card" && m.data?.type === "task" && !m.deletedAt ? (
+          <>
+            <p className="text-[13px] text-text2">created a task</p>
+            <TaskCard taskId={String(m.data.taskId)} taskKey={String(m.data.key ?? "")} names={names} />
+          </>
+        ) : m.deletedAt ? (
           <p className="text-[14px] text-muted italic">This message was deleted.</p>
         ) : editing ? (
           <div className="mt-1">
@@ -183,6 +191,7 @@ export function MessageItem({
             )}
           </div>
           {!inThread && onReply && <button type="button" onClick={() => onReply(m)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Reply in thread">💬</button>}
+          {m.kind === "text" && <button type="button" onClick={() => setTaskModal(true)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Create task from this message">☑</button>}
           <button type="button" onClick={() => start(async () => { await pinAction(m.id, !m.pinned); })} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title={m.pinned ? "Unpin" : "Pin"}>📌</button>
           <button type="button" onClick={() => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Copy link">🔗</button>
           {mine && m.kind === "text" && (
@@ -192,6 +201,12 @@ export function MessageItem({
             <button type="button" onClick={() => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Delete">🗑️</button>
           )}
         </div>
+      )}
+      {taskModal && (
+        <CreateTaskModal
+          onClose={() => setTaskModal(false)}
+          from={{ messageId: m.id, text: m.body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`), authorId: m.authorId, authorName: author?.name ?? "Someone", where: "this conversation" }}
+        />
       )}
     </div>
   );

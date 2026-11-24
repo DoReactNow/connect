@@ -1,0 +1,110 @@
+/**
+ * Organisation structure and access (Phase 3): teams, locations, people's profile in the org, personal time zone,
+ * IP access rules, org-wide settings.
+ */
+import { sql } from "drizzle-orm";
+import { boolean, index, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { organizations, users } from "./auth";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+const orgId = () =>
+  text("organization_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" });
+
+/** Personal settings that follow the person across organisations. */
+export const userPrefs = pgTable("user_prefs", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  timezone: text("timezone").notNull().default("Asia/Kolkata"), // shown + entered dates, reminders
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const locations = pgTable(
+  "locations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    name: text("name").notNull(), // "Noida office"
+    timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("locations_org_name_uniq").on(t.organizationId, t.name)],
+);
+
+export const teams = pgTable(
+  "teams",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    name: text("name").notNull(), // "Sales – Night shift"
+    description: text("description"),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("teams_org_name_uniq").on(t.organizationId, t.name)],
+);
+
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    organizationId: orgId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("member"), // "member" | "manager"
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.userId] }), index("team_members_user_idx").on(t.organizationId, t.userId)],
+);
+
+/** A person inside one organisation: job title, location. */
+export const memberProfiles = pgTable(
+  "member_profiles",
+  {
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title"),
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+);
+
+/** Organisation-wide settings that aren't module-specific. */
+export const orgSettings = pgTable("org_settings", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  taskPrefix: text("task_prefix").notNull().default("T"), // "JD" → JD-1
+  // IP access control
+  ipMode: text("ip_mode").notNull().default("off"), // "off" | "allowlist" (block rules always apply)
+  ipExemptRoles: text("ip_exempt_roles").array().notNull().default(sql`'{owner}'::text[]`),
+  ipExemptUserIds: text("ip_exempt_user_ids").array().notNull().default(sql`'{}'::text[]`),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+});
+
+/** IP rules. location_id null = whole organisation; set = only people at that location. */
+export const ipRules = pgTable(
+  "ip_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    kind: text("kind").notNull(), // "allow" | "block"
+    cidr: text("cidr").notNull(), // "203.0.113.7/32", "2405:201::/32"
+    label: text("label"), // "Noida office fibre"
+    locationId: uuid("location_id").references(() => locations.id, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(true),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ip_rules_org_idx").on(t.organizationId)],
+);

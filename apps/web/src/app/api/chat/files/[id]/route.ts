@@ -1,3 +1,4 @@
+import { apiAuth } from "@/lib/access";
 import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
@@ -9,9 +10,9 @@ export const dynamic = "force-dynamic";
 
 /** Download a file — only for people who can read that conversation. */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const s = await auth.api.getSession({ headers: await headers() });
-  const orgId = s?.session.activeOrganizationId;
-  if (!s || !orgId) return new Response("Sign in", { status: 401 });
+  const au = await apiAuth();
+  if (au instanceof Response) return au;
+  const { s, orgId } = au;
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404 });
   const a = await withOrg(orgId, async (tx) => {

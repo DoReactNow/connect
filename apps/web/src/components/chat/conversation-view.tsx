@@ -12,6 +12,11 @@ import { Avatar, convTitle, useChat, usePresenceOf, type ConvRow } from "./chat-
 import { Composer } from "./composer";
 import { MessageItem } from "./message-item";
 import { PeoplePicker } from "./new-conversation";
+import { TaskMetaProvider } from "../tasks/task-meta";
+import { QuickAdd } from "../tasks/quick-add";
+import { TaskGroup } from "../tasks/task-list";
+import { TaskDrawer } from "../tasks/task-drawer";
+import { useTaskList } from "../tasks/task-ui";
 
 export interface ConversationInfo {
   id: string;
@@ -56,7 +61,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const [readSeqs, setReadSeqs] = useState(info.readSeqs);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const [thread, setThread] = useState<string | null>(openThreadId ?? null);
-  const [tab, setTab] = useState<"messages" | "files" | "pins">("messages");
+  const [tab, setTab] = useState<"messages" | "files" | "pins" | "tasks">("messages");
   const [details, setDetails] = useState(false);
   const [pins, setPins] = useState(pinned);
   const scroller = useRef<HTMLDivElement>(null);
@@ -246,6 +251,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             <button type="button" className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
             <button type="button" className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
             <button type="button" className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum text-muted">{pins.length}</span> : null}</button>
+            <button type="button" className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks</button>
           </div>
         </header>
 
@@ -288,6 +294,10 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
               )}
             </div>
           </>
+        ) : tab === "tasks" ? (
+          <div className="flex-1 overflow-y-auto p-4">
+            <TaskMetaProvider>{() => <><ConversationTasks conversationId={info.id} /><TaskDrawer /></>}</TaskMetaProvider>
+          </div>
         ) : tab === "files" ? (
           <FilesTab conversationId={info.id} />
         ) : (
@@ -498,5 +508,22 @@ function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClos
         </Modal>
       )}
     </aside>
+  );
+}
+
+function ConversationTasks({ conversationId }: { conversationId: string }) {
+  const { tasks } = useTaskList(`scope=conversation&conversationId=${conversationId}&doneDays=7`);
+  const open = (tasks ?? []).filter((t) => !t.completedAt);
+  const done = (tasks ?? []).filter((t) => t.completedAt);
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="mb-3"><QuickAdd conversationId={conversationId} placeholder="Add a task to this conversation (its card is posted here)" /></div>
+      {!tasks ? <p className="text-[13px] text-muted">Loading…</p> : (
+        <>
+          <TaskGroup title="Open" tasks={open} empty="No open tasks here. Hover a message and press ☑, or type /task in the message box." />
+          <TaskGroup title="Done this week" tasks={done} />
+        </>
+      )}
+    </div>
   );
 }

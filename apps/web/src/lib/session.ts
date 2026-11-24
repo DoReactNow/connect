@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema, type Role } from "@connect/db";
+import { enforceIp } from "./access";
 import { auth } from "./auth";
 
 /** Signed-in user or redirect to /sign-in. */
@@ -33,5 +34,6 @@ export async function requireOrg() {
 
   const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, member.organizationId) });
   if (!org) redirect("/no-organisation");
+  await enforceIp(org.id, s.user.id, member.role); // IP access rules (Settings → Access)
   return { ...s, org, role: member.role as Role };
 }

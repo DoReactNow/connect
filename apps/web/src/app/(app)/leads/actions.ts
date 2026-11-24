@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, assignLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, type Effects } from "@connect/db/leads";
+import { addEvent, assignLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -50,6 +50,7 @@ export async function updateLeadAction(leadId: string, input: { status?: string;
     if (input.status && input.status !== lead.status) {
       if (!LEAD_STATUSES.includes(input.status as LeadStatus)) throw new Error("bad status");
       current = await setStatusFromConnect(tx, fx, current, input.status as LeadStatus, actor);
+      if (input.status === "won" || input.status === "lost") await syncFollowUpTask(tx, fx, current.id, { id: actor.userId, label: actor.label });
       // Contacting the customer from Connect counts as the first reply.
       if (!current.firstReplyAt && lead.status === "new" && input.status !== "lost")
         current = await markReplied(tx, fx, current, { at: new Date(), by: actor.label, channel: "other", actorUserId: actor.userId, fromSite: false });
@@ -66,6 +67,7 @@ export async function updateLeadAction(leadId: string, input: { status?: string;
       if ((at?.getTime() ?? null) !== (current.followUpAt?.getTime() ?? null)) {
         await tx.update(schema.leads).set({ followUpAt: at, followUpNotifiedAt: null }).where(eq(schema.leads.id, current.id));
         await addEvent(tx, current, "follow_up", { actorUserId: actor.userId, actorLabel: actor.label, data: { at: at?.toISOString() ?? null } });
+        await syncFollowUpTask(tx, fx, current.id, { id: actor.userId, label: actor.label }); // the follow-up is also a task
         fx.sync.push(current.id);
         fx.changed.push({ orgId: current.organizationId, leadId: current.id });
       }

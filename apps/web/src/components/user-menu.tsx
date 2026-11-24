@@ -51,6 +51,7 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
           <div className="mt-3 border-t border-border pt-3"><StatusMenu current={status} /></div>
           <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-[14px] font-semibold sm:hidden">
             <Link href="/chat" onClick={() => setOpen(false)}>Chat</Link>
+            <Link href="/tasks" onClick={() => setOpen(false)}>Tasks</Link>
             <Link href="/activity" onClick={() => setOpen(false)}>Activity</Link>
             <Link href="/" onClick={() => setOpen(false)}>Home</Link>
           </div>

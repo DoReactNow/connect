@@ -18,8 +18,18 @@ export interface Effects {
   notifications: string[]; // notification ids to deliver
   sync: string[]; // lead ids to sync back to their site
   changed: { orgId: string; leadId: string }[]; // live-refresh inboxes
+  emits?: { rooms: string[]; event: string; payload: unknown }[]; // other live events (e.g. task changes)
 }
-export const newEffects = (): Effects => ({ notifications: [], sync: [], changed: [] });
+export const newEffects = (): Effects => ({ notifications: [], sync: [], changed: [], emits: [] });
+
+/** Keep the lead's follow-up task in step (Phase 3, decision 5). */
+export async function syncFollowUpTask(db: DbLike, fx: Effects, leadId: string, actor: { id: string | null; label: string }) {
+  const { syncLeadFollowUpTask, newTaskEffects } = await import("../tasks/index");
+  const tfx = newTaskEffects();
+  await syncLeadFollowUpTask(db as Tx, tfx, leadId, { id: actor.id ?? "", label: actor.label });
+  fx.notifications.push(...tfx.notifications);
+  (fx.emits ??= []).push(...tfx.emits);
+}
 
 export const leadLabel = (l: Pick<Lead, "number">) => `LD-${l.number}`;
 export const leadUrl = (l: Pick<Lead, "id">) => `/leads?id=${l.id}`;
@@ -148,6 +158,7 @@ export async function assignLead(
   }
   fx.sync.push(lead.id);
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  if (updated!.followUpAt) await syncFollowUpTask(db, fx, lead.id, { id: actor.userId ?? null, label: actor.label });
   return updated!;
 }
 

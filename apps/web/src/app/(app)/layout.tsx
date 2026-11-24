@@ -27,6 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <OrgSwitcher current={{ id: org.id, name: org.name }} />
           <nav className="ml-2 hidden gap-1 sm:flex">
             <Link href="/chat" className={nav}>Chat</Link>
+            {role !== "guest" && <Link href="/tasks" className={nav}>Tasks</Link>}
             <Link href="/" className={nav}>Home</Link>
             {leadsOn && <Link href="/leads" className={nav}>Leads</Link>}
             <Link href="/activity" className={nav}>Activity</Link>

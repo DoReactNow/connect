@@ -1,0 +1,57 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { parseQuickAdd } from "@connect/db/quickadd";
+import { quickAddAction } from "@/app/(app)/tasks/actions";
+import { useTasks } from "./task-ui";
+
+/** "Send GST invoice to Acme @Neha #Billing !high Fri 5pm" → chips preview → Enter to add. */
+export function QuickAdd({ projectId, conversationId, parentId, placeholder, onAdded }: { projectId?: string | null; conversationId?: string | null; parentId?: string | null; placeholder?: string; onAdded?: (key: string) => void }) {
+  const { people, projects, tz } = useTasks();
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const parsed = useMemo(
+    () => (text.trim() ? parseQuickAdd(text, { people: [...people.values()].map((p) => ({ id: p.id, name: p.name })), projects: projects.filter((p) => !p.archived), timezone: tz }) : null),
+    [text, people, projects, tz],
+  );
+  const submit = () =>
+    start(async () => {
+      setError(null);
+      const r = await quickAddAction(text, { projectId, conversationId, parentId });
+      if (!r.ok) return setError(r.error);
+      setText("");
+      onAdded?.(r.data.key);
+    });
+  const chipCls: Record<string, string> = { person: "bg-tint text-brand-text", project: "bg-info-tint text-info", priority: "bg-warn-tint text-warning", date: "bg-success-tint text-success", label: "bg-well text-text2" };
+  return (
+    <div>
+      <div className="flex items-center gap-2 rounded-lg border border-border2 bg-surface px-3 focus-within:border-brand">
+        <span className="text-muted">＋</span>
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && text.trim()) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          placeholder={placeholder ?? "Add a task — try “Call Sarah @Ravi #Sales !high tomorrow 10am”"}
+          aria-label="Quick add a task"
+          className="h-10 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none"
+        />
+        {text.trim() && <button type="button" disabled={pending} onClick={submit} className="rounded-md bg-brand px-3 py-1 text-[13px] font-semibold text-on-brand">{pending ? "Adding…" : "Add"}</button>}
+      </div>
+      {parsed && (parsed.chips.length > 0 || parsed.title) && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
+          <span className="text-muted">Will create:</span>
+          <span className="font-semibold">“{parsed.title || "…"}”</span>
+          {parsed.chips.map((c, i) => <span key={i} className={`rounded-full px-2 py-0.5 font-semibold ${chipCls[c.kind]}`}>{c.kind === "person" ? "@" : c.kind === "project" ? "#" : c.kind === "label" ? "+" : c.kind === "priority" ? "!" : "📅 "}{c.text}</span>)}
+          {!parsed.assigneeIds.length && <span className="text-muted">· assigned to you</span>}
+        </div>
+      )}
+      {error && <p role="alert" className="mt-1 text-[13px] text-danger">{error}</p>}
+    </div>
+  );
+}

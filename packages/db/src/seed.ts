@@ -58,6 +58,7 @@ async function base() {
     console.log("[seed] SEED_OWNER_EMAIL not set — no owner created (staff still auto-join as members)");
   }
   await db.insert(schema.leadSettings).values({ organizationId: JD.id }).onConflictDoNothing(); // 8 PM–6 AM IST Mon–Sat, 15 min
+  await db.insert(schema.orgSettings).values({ organizationId: JD.id, taskPrefix: "JD" }).onConflictDoNothing(); // tasks JD-1, JD-2…
 
   // The three websites. Secrets: LEAD_SECRET_<KEY> from the environment wins (set in GitHub), else generated once.
   for (const s of SOURCES) {

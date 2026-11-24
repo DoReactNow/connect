@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { sendMessageAction } from "@/app/(app)/chat/actions";
+import { quickAddAction } from "@/app/(app)/tasks/actions";
 import { useRealtime } from "../realtime-provider";
 import { Avatar, useChat } from "./chat-shell";
 import { toStorage } from "./message-text";
@@ -133,6 +134,17 @@ export function Composer({
   }
 
   async function send() {
+    // "/task Call Sarah @Ravi tomorrow 10am" → creates a task and posts its card here
+    if (/^\/task\s+\S/i.test(text) && !threadRootId) {
+      const line = text.replace(/^\/task\s+/i, "");
+      setText("");
+      const r = await quickAddAction(line, { conversationId });
+      if (!r.ok) {
+        setText(text);
+        setError(r.error);
+      }
+      return;
+    }
     const ready = uploads.filter((u) => u.state === "done").map((u) => u.id!);
     if (uploads.some((u) => u.state === "uploading")) return setError("Wait for the upload to finish");
     const body = toStorage(text, picked).trim();
@@ -245,7 +257,7 @@ export function Composer({
             </div>
           )}
         </div>
-        <span className="ml-1 hidden text-[11px] text-muted sm:inline">**bold** _italic_ `code` · Shift+Enter new line</span>
+        <span className="ml-1 hidden text-[11px] text-muted sm:inline">**bold** _italic_ `code` · Shift+Enter new line · /task to create a task</span>
         <button type="button" onClick={() => void send()} className="ml-auto rounded-md bg-brand px-3 py-1 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
           Send
         </button>

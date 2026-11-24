@@ -14,6 +14,9 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         <Link href="/settings/notifications" className={tab}>Notifications</Link>
         {admin && <Link href="/settings" className={tab}>General</Link>}
         {admin && <Link href="/settings/chat" className={tab}>Chat</Link>}
+        {admin && <Link href="/settings/teams" className={tab}>Teams &amp; locations</Link>}
+        {admin && <Link href="/settings/tasks" className={tab}>Tasks</Link>}
+        {admin && <Link href="/settings/access" className={tab}>Access (IP)</Link>}
         {leads && <Link href="/settings/leads" className={tab}>Leads</Link>}
         {leads && <Link href="/settings/lead-sources" className={tab}>Lead sources</Link>}
       </nav>

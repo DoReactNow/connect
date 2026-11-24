@@ -137,6 +137,11 @@ working exactly as today, it just also tells Connect.
 If a site and Connect disagree on the secret, the site keeps retrying for 24 h (no lead is lost in that time) —
 re-run step 1 for that site and redeploy both.
 
+## Tasks + IP access (Phase 3)
+- Migrations 0006–0008 run on deploy (teams, locations, tasks, IP rules). Task numbers for JD Fusion start at `JD-1`.
+- Connect reads the visitor's address from the `X-Real-Ip` header Traefik adds (DNS points straight at the VPS, no CDN in front). If a CDN is ever put in front, the office address it shows will be the CDN's — update `apps/web/src/lib/access.ts` first.
+- **Locked out by an IP rule?** On the VPS, add `CONNECT_IP_RULES_OFF=1` to `/opt/connect-app/.env`, then run `docker compose -f docker-compose.prod.yml up -d` in `/opt/connect-app`. Fix the rule in Settings → Access, remove the line and run the same command again. Owners are never blocked.
+
 ## Later: moving off Zulip (cutover)
 Only after Connect is fully built and tested (Phase 2 exit), and only with Amit's go-ahead:
 1. Export what's needed from Zulip, announce a date, run both side by side for a week.

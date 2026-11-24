@@ -1,3 +1,4 @@
+import { apiAuth } from "@/lib/access";
 import { withOrg } from "@connect/db";
 import { loadMessages, readableConversation } from "@connect/db/chat";
 import { auth } from "@/lib/auth";
@@ -7,9 +8,9 @@ export const dynamic = "force-dynamic";
 
 /** Older messages (?before=seq) or catch-up after a reconnect (?after=seq). */
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const s = await auth.api.getSession({ headers: await headers() });
-  const orgId = s?.session.activeOrganizationId;
-  if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
+  const a = await apiAuth();
+  if (a instanceof Response) return a;
+  const { s, orgId } = a;
   const { id } = await ctx.params;
   const url = new URL(req.url);
   const before = Number(url.searchParams.get("before")) || undefined;
