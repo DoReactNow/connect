@@ -17,6 +17,17 @@ const orgId = () =>
 
 export const TASK_STATUSES = ["todo", "in_progress", "in_review", "done", "blocked"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
+/** Assignee → reviewer "Send back" (design TaskSendBack): a reason, a type and maybe a new due date. */
+export const CHANGE_REQUEST_TYPES = ["more_time", "need_info", "blocked", "cant_do"] as const;
+export type ChangeRequestType = (typeof CHANGE_REQUEST_TYPES)[number];
+export interface TaskChangeRequest {
+  type: ChangeRequestType;
+  reason: string;
+  proposedDueAt: string | null; // ISO
+  byUserId: string;
+  toUserId: string | null; // the reviewer (or the creator when there's no reviewer)
+  at: string; // ISO
+}
 export const TASK_PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 export const PROJECT_VISIBILITY = ["org", "team", "private"] as const; // org = everyone; team = owner team; private = members only
@@ -96,6 +107,9 @@ export const tasks = pgTable(
     sourceConversationId: uuid("source_conversation_id").references(() => conversations.id, { onDelete: "set null" }),
     cardMessageId: uuid("card_message_id"), // the task card posted in chat
     leadId: uuid("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    estimateMinutes: integer("estimate_minutes"), // drawer "Estimate"
+    loggedMinutes: integer("logged_minutes").notNull().default(0), // drawer "… logged"
+    changeRequest: jsonb("change_request").$type<TaskChangeRequest | null>(), // assignee "Send back" waiting on the reviewer
     completedAt: ts("completed_at"),
     dueSoonNotifiedAt: ts("due_soon_notified_at"),
     overdueNotifiedAt: ts("overdue_notified_at"),

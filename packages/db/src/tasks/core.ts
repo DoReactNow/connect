@@ -5,8 +5,8 @@
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { RealtimeEvent, rooms } from "@connect/shared";
 import * as schema from "../schema/index";
-import type { Recurrence, TaskPriority, TaskStatus } from "../schema/tasks";
-import { TASK_PRIORITIES, TASK_STATUSES } from "../schema/tasks";
+import type { ChangeRequestType, Recurrence, TaskChangeRequest, TaskPriority, TaskStatus } from "../schema/tasks";
+import { CHANGE_REQUEST_TYPES, TASK_PRIORITIES, TASK_STATUSES } from "../schema/tasks";
 import type { Tx } from "../leads/core";
 import { createNotification } from "../leads/core";
 import { zonedParts, zonedTimeToUtc } from "../leads/shift";
@@ -128,7 +128,7 @@ export async function notifyTask(
   fx: TaskEffects,
   task: Task,
   userIds: string[],
-  n: { pref: PrefKey; kind: string; title: string; body?: string | null; priority?: "normal" | "high" },
+  n: { pref: PrefKey; kind: string; title: string; body?: string | null; priority?: "normal" | "high"; actorId?: string | null },
   exceptUserId?: string | null,
 ) {
   const ids = [...new Set(userIds)].filter((u) => u && u !== exceptUserId);
@@ -138,17 +138,18 @@ export async function notifyTask(
   for (const uid of ids) {
     const p = prefs.get(uid);
     if (p && p[n.pref] === false) continue;
-    fx.notifications.push(
-      await createNotification(tx, {
-        organizationId: task.organizationId,
-        userId: uid,
-        kind: n.kind,
-        priority: n.priority ?? "normal",
-        title: n.title,
-        body: n.body ?? `${taskKey(prefix, task.number)} · ${task.title}`,
-        url: taskUrl(prefix, task.number),
-      }),
-    );
+    // actorId: who caused it (Activity shows their avatar). The actor is the person left out, unless told otherwise.
+    const row = {
+      organizationId: task.organizationId,
+      userId: uid,
+      kind: n.kind,
+      priority: n.priority ?? "normal",
+      title: n.title,
+      body: n.body ?? `${taskKey(prefix, task.number)} · ${task.title}`,
+      url: taskUrl(prefix, task.number),
+      actorId: n.actorId !== undefined ? n.actorId : exceptUserId || null,
+    };
+    fx.notifications.push(await createNotification(tx, row));
   }
 }
 
@@ -198,7 +199,11 @@ export interface TaskInput {
   labels?: string[];
   recurrence?: Recurrence | null;
   customValues?: Record<string, unknown>;
+  estimateMinutes?: number | null;
+  loggedMinutes?: number;
 }
+
+const minutes = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.max(0, Math.min(100_000, Math.round(n))));
 
 function cleanLabels(ls: string[] | undefined) {
   return [...new Set((ls ?? []).map((l) => l.trim().toLowerCase().replace(/\s+/g, "-")).filter((l) => l && l.length <= 30))].slice(0, 10);
@@ -298,6 +303,8 @@ export async function updateTask(tx: Tx, fx: TaskEffects, task: Task, actor: Act
   if (input.dueAllDay !== undefined) patch.dueAllDay = input.dueAllDay;
   if (input.dueTz !== undefined) patch.dueTz = input.dueTz;
   if (input.startAt !== undefined) patch.startAt = input.startAt;
+  if (input.estimateMinutes !== undefined && minutes(input.estimateMinutes) !== task.estimateMinutes) (patch.estimateMinutes = minutes(input.estimateMinutes)), hist.push(["estimate", { to: minutes(input.estimateMinutes) }]);
+  if (input.loggedMinutes !== undefined && (minutes(input.loggedMinutes) ?? 0) !== task.loggedMinutes) (patch.loggedMinutes = minutes(input.loggedMinutes) ?? 0), hist.push(["logged", { from: task.loggedMinutes, to: minutes(input.loggedMinutes) ?? 0 }]);
   if (input.labels !== undefined) patch.labels = cleanLabels(input.labels);
   if (input.recurrence !== undefined) (patch.recurrence = input.recurrence), hist.push(["repeat", { to: input.recurrence?.freq ?? null }]);
   if (input.customValues !== undefined) patch.customValues = { ...task.customValues, ...input.customValues };
@@ -315,6 +322,11 @@ export async function updateTask(tx: Tx, fx: TaskEffects, task: Task, actor: Act
   let current = task;
   if (Object.keys(patch).length) [current] = (await tx.update(schema.tasks).set(patch).where(eq(schema.tasks.id, task.id)).returning()) as [Task];
   for (const [type, data] of hist) await addActivity(tx, task, actor, type, data);
+  if (patch.dueAt !== undefined && !task.completedAt) {
+    // Activity: "… changed the due date of a task", for the people on it
+    const nm = await names(tx, [actor.id]);
+    await notifyTask(tx, fx, current, await assigneesOf(tx, task.id), { pref: "taskAssigned", kind: "task.due_changed", title: `${nm.get(actor.id) ?? actor.label} ${patch.dueAt ? "changed the due date of a task" : "removed the due date of a task"}` }, actor.id);
+  }
 
   if (input.assigneeIds !== undefined) {
     const before = await assigneesOf(tx, task.id);
@@ -363,7 +375,7 @@ export async function setStatus(tx: Tx, fx: TaskEffects, task: Task, to: TaskSta
   if (task.status === "in_review" && to === "in_progress" && opts.reason !== undefined && !isReviewer) throw new TaskError("Only the reviewer can send a task back", 403);
   const [current] = (await tx
     .update(schema.tasks)
-    .set({ status: target, completedAt: target === "done" ? new Date() : null })
+    .set({ status: target, completedAt: target === "done" ? new Date() : null, ...(target === "done" ? { changeRequest: null } : {}) })
     .where(eq(schema.tasks.id, task.id))
     .returning()) as [Task];
   const nm = await names(tx, [actor.id]);
@@ -420,6 +432,45 @@ export async function setStatus(tx: Tx, fx: TaskEffects, task: Task, to: TaskSta
   }
   changed(fx, current);
   await runAutomations(tx, fx, current, { type: "status_changed", to: target });
+  return current;
+}
+
+/**
+ * Assignee "Send back" (design TaskSendBack): ask the reviewer — or the creator when there's no reviewer — for more
+ * time, more information, or to take the task back. Waits on the task until they accept or keep the original.
+ */
+export async function requestChange(tx: Tx, fx: TaskEffects, task: Task, actor: Actor, input: { type: ChangeRequestType; reason: string; proposedDueAt?: Date | null }) {
+  if (!CHANGE_REQUEST_TYPES.includes(input.type)) throw new TaskError("Pick what you need");
+  const reason = input.reason.trim().slice(0, 1000);
+  if (!reason) throw new TaskError("Say why you're sending it back");
+  if (task.completedAt) throw new TaskError("This task is already done");
+  if (!(await assigneesOf(tx, task.id)).includes(actor.id)) throw new TaskError("Only someone assigned to the task can send it back", 403);
+  const to = task.reviewerId ?? task.creatorId;
+  if (!to || to === actor.id) throw new TaskError("There's no reviewer to send this back to — set one first");
+  const proposed = input.type === "more_time" ? (input.proposedDueAt ?? null) : null;
+  if (input.type === "more_time" && !proposed) throw new TaskError("Pick the new due date you need");
+  const req: TaskChangeRequest = { type: input.type, reason, proposedDueAt: proposed?.toISOString() ?? null, byUserId: actor.id, toUserId: to, at: new Date().toISOString() };
+  const [current] = (await tx.update(schema.tasks).set({ changeRequest: req }).where(eq(schema.tasks.id, task.id)).returning()) as [Task];
+  await addActivity(tx, task, actor, "change_requested", { type: req.type, reason, proposedDueAt: req.proposedDueAt, to });
+  const nm = await names(tx, [actor.id]);
+  await notifyTask(tx, fx, current, [to], { pref: "taskReview", kind: "task.change_request", title: `${nm.get(actor.id) ?? actor.label} sent a task back to you`, body: reason.slice(0, 200), priority: "high" }, actor.id);
+  changed(fx, current);
+  return current;
+}
+
+/** The reviewer answers a send-back: accept (use the proposed date, if any) or keep the original. */
+export async function resolveChange(tx: Tx, fx: TaskEffects, task: Task, actor: Actor, accept: boolean, opts: { isAdmin?: boolean } = {}) {
+  const req = task.changeRequest;
+  if (!req) throw new TaskError("Nothing is waiting on this task");
+  if (req.toUserId !== actor.id && !opts.isAdmin) throw new TaskError("Only the reviewer can answer this", 403);
+  await tx.update(schema.tasks).set({ changeRequest: null }).where(eq(schema.tasks.id, task.id));
+  let current: Task = { ...task, changeRequest: null };
+  if (accept && req.proposedDueAt) current = await updateTask(tx, fx, current, actor, { dueAt: new Date(req.proposedDueAt) });
+  await addActivity(tx, task, actor, accept ? "change_accepted" : "change_declined", { type: req.type, proposedDueAt: req.proposedDueAt });
+  const nm = await names(tx, [actor.id]);
+  const who = nm.get(actor.id) ?? actor.label;
+  await notifyTask(tx, fx, current, [req.byUserId], { pref: "taskReview", kind: accept ? "task.change_accepted" : "task.change_declined", title: accept ? (req.proposedDueAt ? `${who} accepted your new due date` : `${who} accepted your request`) : `${who} kept the original plan` }, actor.id);
+  changed(fx, current);
   return current;
 }
 
@@ -565,6 +616,7 @@ export interface TaskRow {
   subtasksDone: number;
   subtasksTotal: number;
   comments: number;
+  attachments: number;
   blockedBy: number;
   position: number;
   completedAt: string | null;
@@ -629,6 +681,7 @@ export async function listTasks(tx: Tx, organizationId: string, v: Viewer, f: Ta
       subtasksDone: sql<number>`(select count(*)::int from tasks s where s.parent_id = ${t.id} and s.deleted_at is null and s.completed_at is not null)`,
       subtasksTotal: sql<number>`(select count(*)::int from tasks s where s.parent_id = ${t.id} and s.deleted_at is null)`,
       comments: sql<number>`(select count(*)::int from task_comments c where c.task_id = ${t.id} and c.deleted_at is null)`,
+      attachments: sql<number>`(select count(*)::int from task_attachments f where f.task_id = ${t.id})`,
       blockedBy: sql<number>`(select count(*)::int from task_dependencies d join tasks b on b.id = d.blocked_by_id where d.task_id = ${t.id} and b.completed_at is null and b.deleted_at is null)`,
     })
     .from(t)
@@ -639,7 +692,7 @@ export async function listTasks(tx: Tx, organizationId: string, v: Viewer, f: Ta
   return rows.map((r) => toRow(r.task, prefix, r));
 }
 
-function toRow(task: Task, prefix: string, x: { projectName: string | null; projectColor: string | null; assigneeIds: string[]; checklistDone: number; checklistTotal: number; subtasksDone: number; subtasksTotal: number; comments: number; blockedBy: number }): TaskRow {
+function toRow(task: Task, prefix: string, x: { projectName: string | null; projectColor: string | null; assigneeIds: string[]; checklistDone: number; checklistTotal: number; subtasksDone: number; subtasksTotal: number; comments: number; attachments?: number; blockedBy: number }): TaskRow {
   return {
     id: task.id,
     key: taskKey(prefix, task.number),
@@ -665,6 +718,7 @@ function toRow(task: Task, prefix: string, x: { projectName: string | null; proj
     subtasksDone: Number(x.subtasksDone),
     subtasksTotal: Number(x.subtasksTotal),
     comments: Number(x.comments),
+    attachments: Number(x.attachments ?? 0),
     blockedBy: Number(x.blockedBy),
     position: task.position,
     completedAt: task.completedAt?.toISOString() ?? null,
@@ -713,6 +767,20 @@ export async function taskDetail(tx: Tx, organizationId: string, v: Viewer, idOr
     task.parentId ? tx.query.tasks.findFirst({ where: eq(schema.tasks.id, task.parentId) }) : null,
     task.sourceMessageId ? tx.query.messages.findFirst({ where: eq(schema.messages.id, task.sourceMessageId) }) : null,
   ]);
+  // Source card in the drawer: who wrote the message, where, and a short quote
+  let sourceInfo: { authorId: string | null; authorName: string; conversationName: string; snippet: string } | null = null;
+  if (source) {
+    const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, source.conversationId) });
+    const mentionIds = [...source.body.matchAll(MENTION_RE)].map((m) => m[1]!);
+    const nm = await names(tx, [...new Set([...(source.authorId ? [source.authorId] : []), ...mentionIds])]);
+    const isChannel = conv?.kind === "channel" || conv?.kind === "private";
+    sourceInfo = {
+      authorId: source.authorId,
+      authorName: source.authorId ? (nm.get(source.authorId) ?? "Former member") : "Connect",
+      conversationName: isChannel ? `#${conv?.name ?? "channel"}` : conv?.kind === "group" ? (conv?.name ?? "a group") : "a direct message",
+      snippet: plainText(source.body, nm).replace(/\s+/g, " ").slice(0, 240),
+    };
+  }
   return {
     task: row ?? toRow(task, prefix, { projectName: project?.name ?? null, projectColor: project?.color ?? null, assigneeIds: [], checklistDone: 0, checklistTotal: 0, subtasksDone: 0, subtasksTotal: 0, comments: 0, blockedBy: 0 }),
     description: task.description,
@@ -725,10 +793,13 @@ export async function taskDetail(tx: Tx, organizationId: string, v: Viewer, idOr
     activity: activity.map((a) => ({ id: a.id, actorId: a.actorId, actorLabel: a.actorLabel, type: a.type, data: a.data, createdAt: a.createdAt.toISOString() })),
     blockers: blockers.map((b) => ({ id: b.id, key: taskKey(prefix, b.number), title: b.title, done: Boolean(b.completedAt) })),
     blocking: blocking.map((b) => ({ id: b.id, key: taskKey(prefix, b.number), title: b.title, done: Boolean(b.completedAt) })),
-    attachments: attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime, size: a.size })),
+    attachments: attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime, size: a.size, uploaderId: a.uploaderId, createdAt: a.createdAt.toISOString() })),
     watcherIds: watchers,
     parent: parent ? { id: parent.id, key: taskKey(prefix, parent.number), title: parent.title } : null,
-    source: source ? { conversationId: source.conversationId, messageId: source.id } : null,
+    source: source ? { conversationId: source.conversationId, messageId: source.id, ...sourceInfo! } : null,
+    estimateMinutes: task.estimateMinutes,
+    loggedMinutes: task.loggedMinutes,
+    changeRequest: task.changeRequest ?? null,
     leadId: task.leadId,
   };
 }

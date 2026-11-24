@@ -1,6 +1,6 @@
 {
-  "id": "a8490673-cc46-4d91-9265-95d02f37e60d",
-  "prevId": "b47674d2-053c-4021-a7f6-33b19294d6b1",
+  "id": "b48b1cd4-ed35-4baf-8962-6464d24ee259",
+  "prevId": "96bbeda9-b7b4-4eb5-b7dd-5d251d631cbf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1117,6 +1117,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -1216,6 +1222,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "notifications_actor_id_users_id_fk": {
+          "name": "notifications_actor_id_users_id_fk",
+          "tableFrom": "notifications",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -5974,6 +5993,25 @@
         "lead_id": {
           "name": "lead_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estimate_minutes": {
+          "name": "estimate_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logged_minutes": {
+          "name": "logged_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "change_request": {
+          "name": "change_request",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

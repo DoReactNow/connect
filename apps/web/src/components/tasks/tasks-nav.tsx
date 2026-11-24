@@ -2,16 +2,64 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NewProjectDialog } from "./project-dialog";
+import { NewTaskButton } from "./new-task-button";
 import { Icon, type IconName } from "../icons";
 import { useTaskList, useTasks } from "./task-ui";
+
+// ★ Favourite projects: kept in this browser (per person, per device) and listed first in the Tasks menu
+const FAV_KEY = "connect:fav-projects";
+const FAV_EVENT = "connect:fav-projects";
+function readFavs(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+export function useFavouriteProjects() {
+  const [favs, setFavs] = useState<string[]>([]);
+  useEffect(() => {
+    const sync = () => setFavs(readFavs());
+    sync();
+    window.addEventListener(FAV_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(FAV_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  const toggle = (id: string) => {
+    const next = readFavs().includes(id) ? readFavs().filter((x) => x !== id) : [...readFavs(), id];
+    try {
+      localStorage.setItem(FAV_KEY, JSON.stringify(next));
+    } catch {
+      /* private mode */
+    }
+    window.dispatchEvent(new Event(FAV_EVENT));
+  };
+  return { favs, toggle };
+}
+
+/** Tasks pages: the 240px menu + the page; the manager dashboard uses the full width (design board). */
+export function TasksShell({ canManage, children }: { canManage: boolean; children: React.ReactNode }) {
+  const path = usePathname();
+  const wide = path.startsWith("/tasks/dashboard");
+  return (
+    <div className={`fixed inset-x-0 top-14 bottom-0 z-0 grid grid-cols-1 bg-bg md:top-0 md:left-16 md:gap-3 md:p-3 ${wide ? "" : "md:grid-cols-[240px_1fr]"}`}>
+      {!wide && <TasksNav canManage={canManage} />}
+      <div className="min-h-0 overflow-y-auto bg-surface p-4 sm:p-6 md:rounded-2xl md:border md:border-border">{children}</div>
+    </div>
+  );
+}
 
 export function TasksNav({ canManage }: { canManage: boolean }) {
   const path = usePathname();
   const { projects, role } = useTasks();
   const [newProject, setNewProject] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const { favs } = useFavouriteProjects();
   // Open-task counts beside the views (design board: My Tasks 12 · Assigned by me 8 · …)
   const mine = useTaskList("scope=my").tasks?.length;
   const assigned = useTaskList("scope=assigned_by_me").tasks?.length;
@@ -24,13 +72,13 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
       {n ? <span className={`tnum text-[12px] font-semibold ${path === href ? "text-brand-text" : "text-muted"}`}>{n}</span> : null}
     </Link>
   );
-  const list = projects.filter((p) => showArchived || !p.archived);
+  const list = projects.filter((p) => showArchived || !p.archived).sort((a, b) => Number(favs.includes(b.id)) - Number(favs.includes(a.id)));
   return (
     // Design board "Project board" → Tasks navigation (240px card)
     <nav className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface md:flex" aria-label="Tasks">
       <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
         <h2 className="flex-1 text-[18px] leading-6 font-bold">Tasks</h2>
-        {role !== "guest" && <button type="button" onClick={() => setNewProject(true)} aria-label="New project" title="New project" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={17} /></button>}
+        {role !== "guest" && <NewTaskButton variant="icon" listen={false} />}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
         {item("/tasks", "inbox", "My Tasks", mine)}
@@ -45,6 +93,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
               className={`flex h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] ${on ? "bg-tint font-semibold text-brand-text" : "font-medium text-text hover:bg-hover"} ${p.archived ? "opacity-60" : ""}`}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
               <span className="flex-1 truncate">{p.name}</span>
+              {favs.includes(p.id) && <Icon name="star" size={12} strokeWidth={2} className="text-warning" aria-label="Favourite" />}
               {p.visibility === "private" && <span title="Private" className="text-[11px]">🔒</span>}
               {p.visibility === "team" && <Icon name="users" size={13} className="text-muted" />}
             </Link>

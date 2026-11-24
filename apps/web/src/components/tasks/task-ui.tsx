@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { RealtimeEvent } from "@connect/shared";
 import type { TaskRow } from "@connect/db/tasks";
@@ -47,6 +47,7 @@ interface Ctx {
   teams: { id: string; name: string }[];
   openTask: (key: string | null) => void;
   version: number; // bumps when any task changes (views refetch)
+  refresh: () => void; // refetch now (after an inline edit; realtime also bumps `version`)
 }
 const TaskCtx = createContext<Ctx | null>(null);
 export function useTasks() {
@@ -83,7 +84,7 @@ export function TaskProvider(props: { me: TPerson; tz: string; prefix: string; r
     const qs = p.toString();
     router.push(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
   };
-  return <TaskCtx.Provider value={{ ...props, people, openTask, version }}>{props.children}</TaskCtx.Provider>;
+  return <TaskCtx.Provider value={{ ...props, people, openTask, version, refresh: () => setVersion((v) => v + 1) }}>{props.children}</TaskCtx.Provider>;
 }
 
 /** Fetch a task list; refetches when tasks change. */
@@ -139,19 +140,110 @@ export function StatusPill({ status }: { status: string }) {
   return <span className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold ${s.cls}`}>{s.label}</span>;
 }
 
+/** Avatar colours (token tints) — same hash as components/home/avatar.tsx, so a person looks the same everywhere. */
+const FACE_TONES = ["bg-brand-100 text-brand-800", "bg-success-tint text-success", "bg-warn-tint text-warning", "bg-info-tint text-info", "bg-danger-tint text-danger"];
+const hash = (s: string) => s.split("").reduce((a, c) => a + c.charCodeAt(0), 0);
+export const initials = (n: string) => n.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+
+export function Face({ id, name, size = 22, ring = false }: { id: string; name: string; size?: number; ring?: boolean }) {
+  return (
+    <span title={name} aria-hidden className={`inline-flex flex-none items-center justify-center rounded-full font-bold ${FACE_TONES[hash(id) % FACE_TONES.length]} ${ring ? "ring-2 ring-surface" : ""}`} style={{ width: size, height: size, fontSize: Math.max(9, size * 0.4) }}>
+      {initials(name)}
+    </span>
+  );
+}
+
 export function Faces({ ids, size = 22 }: { ids: string[]; size?: number }) {
   const { people } = useTasks();
   return (
     <span className="inline-flex -space-x-1.5">
-      {ids.slice(0, 3).map((id) => {
-        const n = people.get(id)?.name ?? "?";
-        return (
-          <span key={id} title={n} className="inline-flex items-center justify-center rounded-full border-2 border-surface bg-tint font-bold text-brand-text" style={{ width: size, height: size, fontSize: size * 0.4 }}>
-            {n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
-          </span>
-        );
-      })}
+      {ids.slice(0, 3).map((id) => <Face key={id} id={id} name={people.get(id)?.name ?? "?"} size={size} ring />)}
       {ids.length > 3 && <span className="pl-2 text-[11px] text-muted">+{ids.length - 3}</span>}
     </span>
   );
+}
+
+/** Avatar + first name (+N) — the design's "person" cell. */
+export function PersonCell({ ids, size = 22 }: { ids: string[]; size?: number }) {
+  const { people } = useTasks();
+  if (!ids.length) return <span className="text-[13px] text-muted">Unassigned</span>;
+  const p = people.get(ids[0]!);
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Face id={ids[0]!} name={p?.name ?? "?"} size={size} />
+      <span className="truncate text-[13px] font-medium text-text">{p?.name ?? "Someone"}</span>
+      {ids.length > 1 && <span className="tnum flex-none text-[12px] text-muted">+{ids.length - 1}</span>}
+    </span>
+  );
+}
+
+/** Label chip colour: a stable hash of the name onto the token tints (design: bug = red, copy = amber…). */
+const LABEL_TONES = ["bg-tint text-brand-text", "bg-info-tint text-info", "bg-warn-tint text-warning", "bg-danger-tint text-danger", "bg-success-tint text-success", "bg-hover text-text2"];
+const KNOWN_LABELS: Record<string, number> = { bug: 3, frontend: 1, copy: 2, design: 0, billing: 4, gtm: 0, legal: 5, mobile: 5, urgent: 3 };
+export const labelTone = (l: string) => LABEL_TONES[KNOWN_LABELS[l] ?? hash(l) % LABEL_TONES.length]!;
+export function LabelChip({ label, onRemove }: { label: string; onRemove?: () => void }) {
+  return (
+    <span className={`inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap ${labelTone(label)}`}>
+      {label}
+      {onRemove && <button type="button" onClick={onRemove} aria-label={`Remove label ${label}`} className="opacity-70 hover:opacity-100">✕</button>}
+    </span>
+  );
+}
+
+/** Status dot colour (board columns, list groups, calendar). */
+export const STATUS_DOT: Record<string, string> = { todo: "bg-offline", in_progress: "bg-info", in_review: "bg-away", blocked: "bg-danger", done: "bg-online" };
+
+/** A button that opens a small menu/listbox below it; closes on outside click or Escape. */
+export function Popover({ button, label, children, align = "left", width = 200, className = "" }: { button: (open: boolean) => React.ReactNode; label: string; children: (close: () => void) => React.ReactNode; align?: "left" | "right"; width?: number; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [open]);
+  return (
+    <span ref={ref} className={`relative inline-flex ${className}`}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={label} onClick={() => setOpen((o) => !o)} className="inline-flex w-full min-w-0 items-center">
+        {button(open)}
+      </button>
+      {open && (
+        <span role="listbox" aria-label={label} className={`absolute top-full z-30 mt-1 flex max-h-[320px] flex-col overflow-y-auto rounded-xl border border-border bg-raised p-1.5 shadow-overlay ${align === "right" ? "right-0" : "left-0"}`} style={{ width }}>
+          {children(() => setOpen(false))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One option row in a Popover. */
+export function MenuItem({ on, onClick, children, danger }: { on?: boolean; onClick: () => void; children: React.ReactNode; danger?: boolean }) {
+  return (
+    <button type="button" role="option" aria-selected={Boolean(on)} onClick={onClick} className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[13px] ${danger ? "text-danger" : "text-text"} ${on ? "bg-hover" : "hover:bg-hover"}`}>
+      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+      {on && <svg aria-hidden width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-none text-brand-text"><path d="M20 6 9 17l-5-5" /></svg>}
+    </button>
+  );
+}
+
+/** "4h 30m" from minutes. */
+export function fmtMinutes(m: number | null | undefined) {
+  if (m == null) return "";
+  const h = Math.floor(m / 60), r = m % 60;
+  return h && r ? `${h}h ${r}m` : h ? `${h}h` : `${r}m`;
+}
+/** "4h 30m", "4.5h", "90m", "2" (hours) → minutes. */
+export function parseMinutes(s: string): number | null {
+  const t = s.trim().toLowerCase();
+  if (!t) return null;
+  if (/^\d+(\.\d+)?$/.test(t)) return Math.round(Number(t) * 60);
+  const h = t.match(/(\d+(?:\.\d+)?)\s*h/), m = t.match(/(\d+)\s*m/);
+  if (!h && !m) return null;
+  return Math.round((h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0));
 }

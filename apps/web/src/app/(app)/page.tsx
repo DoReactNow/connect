@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
-import { channelsToCatchUp, dueToday, followedThreads, needsYou, weekStrip, type InboxItem } from "@connect/db/home";
+import { and, eq, gt, like } from "drizzle-orm";
+import { schema } from "@connect/db";
+import { channelsToCatchUp, dueToday, followedThreads, needsYou, unreadSince, weekOf, type InboxItem } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
-import { CatchUpSummary, DigestCard, MarkDoneButton, PaletteButton, SnoozeMenu, TaskCheck, ThreadReadButton } from "@/components/home/home-client";
+import { CatchUpSummary, DeclineButton, DigestCard, DismissCatchUp, MarkDoneButton, PaletteButton, SnoozeMenu, TaskCheck, ThreadReadButton, WeekStrip } from "@/components/home/home-client";
+import { aiConfigured } from "@/lib/ai";
 import { Icon, type IconName } from "@/components/icons";
 import { getDigestPrefs } from "@connect/db/home/digest";
 import { PushControls } from "@/components/push-controls";
@@ -18,6 +21,11 @@ const fmt = (d: Date, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.Dat
 const sameDay = (a: Date, b: Date, tz: string) => fmt(a, tz, { dateStyle: "short" }) === fmt(b, tz, { dateStyle: "short" });
 function when(d: Date, tz: string, now: Date) {
   return sameDay(d, now, tz) ? fmt(d, tz, { hour: "numeric", minute: "2-digit" }) : fmt(d, tz, { day: "numeric", month: "short" });
+}
+/** "Due today 6:00 PM", "Due Fri 27 Nov", "Overdue". */
+function dueText(d: Date, tz: string, now: Date) {
+  if (d < now) return "Overdue";
+  return sameDay(d, now, tz) ? `Due today ${fmt(d, tz, { hour: "numeric", minute: "2-digit" })}` : `Due ${fmt(d, tz, { weekday: "short", day: "numeric", month: "short" })}`;
 }
 function ago(d: Date, now: Date) {
   const m = Math.max(0, Math.round((now.getTime() - d.getTime()) / 60000));
@@ -34,15 +42,22 @@ export default async function Home() {
     const v = await viewerFor(tx, org.id, user.id, role);
     const tz = await userTimezone(tx, user.id);
     const showTasks = tasksOn && !guest;
+    // Catch up cards dismissed with ✕ stay hidden until the channel has newer messages
+    const dismissed = new Set(
+      (await tx.select({ k: schema.inboxSnoozes.itemKey }).from(schema.inboxSnoozes).where(and(eq(schema.inboxSnoozes.userId, user.id), eq(schema.inboxSnoozes.organizationId, org.id), like(schema.inboxSnoozes.itemKey, "catchup:%"), gt(schema.inboxSnoozes.until, now)))).map((r) => r.k),
+    );
+    const channels = (await channelsToCatchUp(tx, org.id, user.id)).filter((c) => !dismissed.has(`catchup:${c.id}:${c.lastMessageAt?.getTime() ?? 0}`));
     return {
       tz,
-      inbox: await needsYou(tx, org.id, v, { leadsOn, tasksOn, now }),
+      inbox: await needsYou(tx, org.id, v, { leadsOn, tasksOn, now, includeAssigned: true }),
       due: showTasks ? await dueToday(tx, org.id, v, tz, now) : [],
-      week: showTasks ? await weekStrip(tx, org.id, v, tz, now) : [],
+      week: showTasks ? await weekOf(tx, org.id, v, tz, 0, now) : [],
       threads: await followedThreads(tx, org.id, user.id),
-      channels: await channelsToCatchUp(tx, org.id, user.id),
+      channels,
+      since: await unreadSince(tx, user.id, channels.map((c) => c.id)),
     };
   });
+  const autoAi = aiOn && aiConfigured();
   const digest = await getDigestPrefs(db, org.id, user.id);
   const { tz } = data;
   const hour = Number(fmt(now, tz, { hour: "numeric", hourCycle: "h23" }));
@@ -119,9 +134,11 @@ export default async function Home() {
           )}
 
           <section className={cardCls} aria-labelledby="cu-h">
-            <header className="flex items-center gap-2 px-5 pt-[18px] pb-3">
+            <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-5 pt-[18px] pb-3">
               <H id="cu-h">Catch up</H>
-              <span className="text-[12px] text-muted">channels with unread messages{aiOn ? " · AI summaries on" : ""}</span>
+              <span className="tnum text-[12px] text-muted">
+                {data.since ? `since you were last active · ${when(data.since, tz, now)}` : "channels with unread messages"}
+              </span>
             </header>
             {data.channels.length ? (
               <div className="grid grid-cols-1 gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -132,8 +149,10 @@ export default async function Home() {
                       <strong className="min-w-0 truncate text-[14px]">{c.name}</strong>
                       <span className="tnum shrink-0 text-[12px] text-text2">{c.unread} new</span>
                       {c.mentions > 0 && <Count n={c.mentions} />}
+                      <span className="flex-1" />
+                      <DismissCatchUp conversationId={c.id} name={c.name} lastMessageAt={c.lastMessageAt?.getTime() ?? 0} />
                     </div>
-                    <CatchUpSummary conversationId={c.id} enabled={aiOn} />
+                    <CatchUpSummary conversationId={c.id} enabled={aiOn} auto={autoAi} version={`${c.unread}:${c.lastMessageAt?.getTime() ?? 0}`} />
                     <div className="mt-auto pt-1"><Link href={c.url} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>Open channel</Link></div>
                   </div>
                 ))}
@@ -168,30 +187,11 @@ export default async function Home() {
 
         <div className="flex w-full min-w-0 flex-[1_1_320px] flex-col gap-5 lg:max-w-[360px]">
           {!guest && tasksOn && (
-            <section className={`${cardCls} p-[18px] pb-3.5`} aria-labelledby="wk-h">
-              <div className="mb-3"><H id="wk-h">This week</H></div>
-              <ol className="mb-3.5 grid grid-cols-7 gap-0.5 text-center">
-                {data.week.map((d, i) => (
-                  <li key={d.start.toISOString()} aria-label={`${fmt(d.start, tz, { weekday: "long" })} ${fmt(d.start, tz, { day: "numeric" })}, ${d.count} tasks due`}
-                    className={`flex flex-col items-center gap-1 rounded-[10px] py-2 ${i === 0 ? "bg-brand text-on-brand" : "text-text"}`}>
-                    <span className={`text-[11px] font-semibold ${i === 0 ? "text-on-brand" : "text-text2"}`}>{fmt(d.start, tz, { weekday: "short" })}</span>
-                    <span className="tnum text-[15px] font-bold">{fmt(d.start, tz, { day: "numeric" })}</span>
-                    <span className="flex h-[5px] gap-0.5">{Array.from({ length: Math.min(d.count, 3) }).map((_, k) => <span key={k} className={`h-[5px] w-[5px] rounded-full ${i === 0 ? "bg-on-brand" : "bg-brand"}`} />)}</span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mb-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Today · {openDue.length} due</div>
-              {openDue.slice(0, 5).map((t) => {
-                const d = dueLabel(t);
-                return (
-                  <Link key={t.id} href={`/tasks?t=${t.key}`} className="flex items-center gap-2.5 border-t border-border py-[7px] hover:text-brand-text">
-                    <span className={`tnum w-[60px] text-[12px] font-semibold ${d.late ? "text-danger" : "text-text2"}`}>{d.late ? "Overdue" : d.text}</span>
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t.title}</span>
-                  </Link>
-                );
-              })}
-              {!openDue.length && <p className="border-t border-border py-2 text-[13px] text-muted">Nothing due today.</p>}
-            </section>
+            <WeekStrip
+              tz={tz}
+              initial={data.week.map((d) => ({ start: d.start.toISOString(), count: d.count, tasks: d.tasks }))}
+              overdue={openDue.filter((t) => dueLabel(t).late).map((t) => ({ id: t.id, key: t.key, title: t.title, dueAt: t.dueAt, dueAllDay: t.dueAllDay, completedAt: t.completedAt, priority: t.priority }))}
+            />
           )}
           <DigestCard prefs={digest} />
         </div>
@@ -217,7 +217,9 @@ function NeedsYou({ items, tz, now }: { items: InboxItem[]; tz: string; now: Dat
     dm: { icon: "chat", cls: "bg-success" },
     review: { icon: "check", cls: "bg-warning" },
     lead: { icon: "target", cls: "bg-danger" },
+    assigned: { icon: "tasks", cls: "bg-info" },
   };
+  const isTask = (k: InboxItem["kind"]) => k === "review" || k === "assigned";
   return (
     <section className="rounded-2xl border border-border bg-surface" aria-labelledby="ny-h">
       <header className="flex items-center gap-2 px-5 pt-[18px] pb-1.5">
@@ -240,16 +242,19 @@ function NeedsYou({ items, tz, now }: { items: InboxItem[]; tz: string; now: Dat
                 <p className="min-w-0 flex-1 truncate text-[14px] text-text">
                   {it.actorName && <strong>{it.actorName} </strong>}
                   <span className={it.late ? "font-semibold text-danger" : ""}>{it.action}</span>
-                  {it.context && <strong> {it.context}</strong>}
+                  {it.context && (isTask(it.kind) ? <Link href={it.url} className="font-bold hover:text-brand-text"> {it.context}</Link> : <strong> {it.context}</strong>)}
                 </p>
                 <time className="tnum shrink-0 text-[12px] text-muted" dateTime={it.at.toISOString()}>{when(it.at, tz, now)}</time>
               </div>
-              {it.body && <p className="mt-0.5 truncate text-[13px] text-text2">{it.kind === "mention" || it.kind === "dm" ? `“${it.body}”` : it.body}{it.kind === "dm" && it.dueAt ? ` · ${ago(it.dueAt, now)}` : ""}{it.kind === "lead" && it.dueAt ? ` · limit ${fmt(it.dueAt, tz, { hour: "numeric", minute: "2-digit" })}` : ""}{it.kind === "review" && it.dueAt ? ` · due ${when(it.dueAt, tz, now)}` : ""}</p>}
+              {it.body && <p className="mt-0.5 truncate text-[13px] text-text2">{it.kind === "mention" || it.kind === "dm" ? `“${it.body}”` : it.body}{it.kind === "dm" && it.dueAt ? ` · ${ago(it.dueAt, now)}` : ""}{it.kind === "lead" && it.dueAt ? ` · limit ${fmt(it.dueAt, tz, { hour: "numeric", minute: "2-digit" })}` : ""}{isTask(it.kind) && it.dueAt ? ` · ${dueText(it.dueAt, tz, now)}` : ""}</p>}
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                {it.kind === "review" && it.taskId ? <MarkDoneButton taskId={it.taskId} approve /> : null}
-                <Link href={it.url} className={`${it.kind === "review" ? btn.secondary : btn.primary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>
-                  {it.kind === "mention" || it.kind === "dm" ? <><Icon name="reply" size={14} strokeWidth={2} />Reply</> : it.kind === "review" ? "Open" : <><Icon name="phone" size={14} strokeWidth={2} />Open lead</>}
-                </Link>
+                {it.kind === "review" && it.taskId ? <><MarkDoneButton taskId={it.taskId} approve /><DeclineButton taskId={it.taskId} title={it.body ?? it.context ?? "this task"} /></> : null}
+                {it.kind === "assigned" && it.taskId ? <><MarkDoneButton taskId={it.taskId} /><Link href={it.url} className={`${btn.secondary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>Open</Link></> : null}
+                {!isTask(it.kind) && (
+                  <Link href={it.url} className={`${btn.primary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>
+                    {it.kind === "mention" || it.kind === "dm" ? <><Icon name="reply" size={14} strokeWidth={2} />Reply</> : <><Icon name="phone" size={14} strokeWidth={2} />Open lead</>}
+                  </Link>
+                )}
                 <SnoozeMenu itemKey={it.key} />
               </div>
             </div>

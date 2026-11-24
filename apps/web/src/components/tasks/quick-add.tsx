@@ -8,8 +8,8 @@ import { quickAddAction } from "@/app/(app)/tasks/actions";
 import { useTasks } from "./task-ui";
 
 /** "Send GST invoice to Acme @Neha #Billing !high Fri 5pm" → chips preview → Enter to add. */
-export function QuickAdd({ projectId, conversationId, parentId, placeholder, onAdded }: { projectId?: string | null; conversationId?: string | null; parentId?: string | null; placeholder?: string; onAdded?: (key: string) => void }) {
-  const { people, projects, tz } = useTasks();
+export function QuickAdd({ projectId, conversationId, parentId, placeholder, onAdded, variant, status, autoFocus }: { projectId?: string | null; conversationId?: string | null; parentId?: string | null; placeholder?: string; onAdded?: (key: string) => void; variant?: "dashed"; status?: "todo" | "in_progress" | "in_review" | "done" | "blocked"; autoFocus?: boolean }) {
+  const { people, projects, tz, refresh } = useTasks();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -20,16 +20,17 @@ export function QuickAdd({ projectId, conversationId, parentId, placeholder, onA
   const submit = () =>
     start(async () => {
       setError(null);
-      const r = await quickAddAction(text, { projectId, conversationId, parentId });
+      const r = await quickAddAction(text, { projectId, conversationId, parentId, status });
       if (!r.ok) return setError(r.error);
       setText("");
+      refresh();
       onAdded?.(r.data.key);
     });
   const chipCls: Record<string, string> = { person: "bg-tint text-brand-text", project: "bg-info-tint text-info", priority: "bg-warn-tint text-warning", date: "bg-success-tint text-success", label: "bg-well text-text2" };
   return (
     <div>
-      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-well px-3.5 focus-within:border-brand focus-within:bg-surface focus-within:ring-[3px] focus-within:ring-tint">
-        <Icon name="plus" size={16} className="text-muted" />
+      <div className={`flex items-center gap-2.5 rounded-xl border bg-well focus-within:border-brand focus-within:bg-surface focus-within:ring-[3px] focus-within:ring-tint ${variant === "dashed" ? "h-[46px] border-dashed border-border2 pr-2 pl-3.5" : "border-border px-3.5"}`}>
+        <Icon name="plus" size={variant === "dashed" ? 18 : 16} strokeWidth={variant === "dashed" ? 2 : 1.6} className={variant === "dashed" ? "text-brand-text" : "text-muted"} />
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -41,6 +42,7 @@ export function QuickAdd({ projectId, conversationId, parentId, placeholder, onA
           }}
           placeholder={placeholder ?? "Add a task — try “Send the quote @name !high tomorrow 10am”"}
           aria-label="Quick add a task"
+          autoFocus={autoFocus}
           className="h-10 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none"
         />
         {text.trim() ? (
