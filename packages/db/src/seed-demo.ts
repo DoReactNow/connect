@@ -9,7 +9,7 @@
  */
 import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { schema, withOrg, type Db } from "./index";
-import { createChannel, ensureDefaultChannels, newChatEffects, postCard, sendMessage, setPinned, toggleReaction } from "./chat/index";
+import { createChannel, ensureDefaultChannels, newChatEffects, openDirect, postCard, sendMessage, setPinned, toggleReaction } from "./chat/index";
 import { addComment, checklistOp, createTask, newTaskEffects, setBlockedBy, setStatus, syncLeadFollowUpTask, taskKey, taskPrefix } from "./tasks/index";
 
 const H = 3600_000;
@@ -24,7 +24,10 @@ export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: str
     await db.insert(schema.userPrefs).values({ userId: ids[k]!, timezone: tz }).onConflictDoNothing();
 
   const done = await withOrg(orgId, (tx) => tx.query.projects.findFirst({ where: and(eq(schema.projects.organizationId, orgId), eq(schema.projects.name, `Daily operations ${DEMO_MARK}`)) }));
-  if (done) return console.log("[seed] demo work: already there");
+  if (done) {
+    await seedDemoHome(db, orgId, ids);
+    return console.log("[seed] demo work: already there");
+  }
 
   const me = ownerId ?? ids.priya!;
   const A = (k: string) => ({ id: ids[k] ?? me, label: k });
@@ -167,6 +170,61 @@ export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: str
     ]),
   );
   console.log(`[seed] demo work: 2 teams, 2 locations, 3 projects, ${fx.notifications.length} task notifications, automations, templates, follow-up tasks`);
+  await seedDemoHome(db, orgId, ids);
+}
+
+/**
+ * Phase 5 demo data so Home, Activity, Search and the Team dashboard have something to show:
+ * unanswered mentions, a DM waiting for a reply, a followed thread with new replies, a guest channel for Neha,
+ * a lead past the reply limit for Ravi, and Activity items of every kind (some read).
+ */
+export async function seedDemoHome(db: Db, orgId: string, ids: Ids) {
+  const has = await withOrg(orgId, (tx) => tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "client-demo")) }));
+  if (has) return console.log("[seed] demo home: already there");
+  const cfx = newChatEffects();
+  const now = Date.now();
+  await withOrg(orgId, async (tx) => {
+    const general = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "general")) });
+    const sales = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "sales")) });
+    if (sales) {
+      await sendMessage(tx, cfx, { conversationId: sales.id, authorId: ids.ravi!, body: `<@${ids.priya}> can we move the GST note above the price on the quote email?` });
+      await sendMessage(tx, cfx, { conversationId: sales.id, authorId: ids.ananya!, body: "Silverado transmission for Linda Brooks shipped — tracking number sent." });
+      await sendMessage(tx, cfx, { conversationId: sales.id, authorId: ids.karan!, body: "Pricing question: do we still give 10% off on the Camry engine this weekend?" });
+    }
+    if (general) {
+      const root = await sendMessage(tx, cfx, { conversationId: general.id, authorId: ids.priya!, body: "Proposal: Diwali offsite on 5 Dec at the Noida office. Thoughts?" });
+      await sendMessage(tx, cfx, { conversationId: general.id, authorId: ids.ravi!, body: "Works for the night shift if we finish by 6 PM.", threadRootId: root.id });
+      await sendMessage(tx, cfx, { conversationId: general.id, authorId: ids.ananya!, body: `I can book the caterer — <@${ids.priya}> what budget per person?`, threadRootId: root.id });
+    }
+    // A DM waiting for Priya, and one for Ravi
+    const dk = await openDirect(tx, cfx, orgId, ids.karan!, [ids.priya!]);
+    await sendMessage(tx, cfx, { conversationId: dk.id, authorId: ids.karan!, body: "Can we sync on the Q1 hiring plan for the night shift?" });
+    const da = await openDirect(tx, cfx, orgId, ids.ananya!, [ids.ravi!]);
+    await sendMessage(tx, cfx, { conversationId: da.id, authorId: ids.ananya!, body: "Linda Brooks wants a call back before 9 PM IST — can you take it?" });
+    // A private channel shared with the guest (Neha), so guest views have data
+    const client = await createChannel(tx, cfx, { organizationId: orgId, createdBy: ids.priya!, creatorRole: "admin", name: "client-demo", kind: "private", topic: `Shared with our guest ${DEMO_MARK}`, memberIds: [ids.ravi!, ids.neha!] });
+    await sendMessage(tx, cfx, { conversationId: client.id, authorId: ids.priya!, body: `Welcome <@${ids.neha}> — the pricing sheet for December is coming this week.` });
+    await sendMessage(tx, cfx, { conversationId: client.id, authorId: ids.ravi!, body: "Neha, please send the updated pricing list when you can." });
+    // Ravi: a timed lead past the reply limit
+    const lead = await tx.query.leads.findFirst({ where: eq(schema.leads.externalId, "seed-jg-1") });
+    if (lead && !lead.firstReplyAt) await tx.update(schema.leads).set({ assignedTo: ids.ravi!, receivedAt: new Date(now - 17 * 60000), replyDueAt: new Date(now - 2 * 60000) }).where(eq(schema.leads.id, lead.id));
+    // Activity of every kind (no pushes are sent by the seed)
+    const N = (userId: string, kind: string, title: string, body: string, url: string, minsAgo: number, read = false, priority = "normal") => ({ organizationId: orgId, userId, kind, title, body, url, priority, createdAt: new Date(now - minsAgo * 60000), readAt: read ? new Date(now - (minsAgo - 5) * 60000) : null });
+    const sUrl = sales ? `/chat/${sales.id}` : "/chat";
+    const gUrl = general ? `/chat/${general.id}` : "/chat";
+    await tx.insert(schema.notifications).values([
+      N(ids.priya!, "chat.mention", "Ravi mentioned you in #sales", "@Priya can we move the GST note above the price on the quote email?", sUrl, 12),
+      N(ids.priya!, "chat.thread", "Ananya replied in a thread in #general", "I can book the caterer — @Priya what budget per person?", gUrl, 8),
+      N(ids.priya!, "chat.dm", "Karan Mehta", "Can we sync on the Q1 hiring plan for the night shift?", `/chat/${dk.id}`, 30),
+      N(ids.priya!, "task.overdue", "Overdue: Renew courier contract with BlueDart", "Was due 2 days ago", "/tasks", 26 * 60, true),
+      N(ids.priya!, "lead.missed", "LD lead past the 15-minute limit", "Sarah Collins · Transmission · 2015 Honda Accord", "/leads", 3 * 60, true, "high"),
+      N(ids.ravi!, "lead.missed", "Lead past the 15-minute limit", "Sarah Collins · Transmission · 2015 Honda Accord", lead ? `/leads?id=${lead.id}` : "/leads", 2, false, "high"),
+      N(ids.ravi!, "chat.dm", "Ananya Iyer", "Linda Brooks wants a call back before 9 PM IST — can you take it?", `/chat/${da.id}`, 20),
+      N(ids.ravi!, "task.completed", "Karan completed a task", "Camry engine — payment received", "/tasks", 28 * 60, true),
+      N(ids.neha!, "chat.mention", "Priya mentioned you in #client-demo", "Welcome @Neha — the pricing sheet for December is coming this week.", `/chat/${client.id}`, 15),
+    ]);
+  });
+  console.log("[seed] demo home: mentions, a waiting DM, a followed thread, #client-demo with the guest, a late lead, activity");
 }
 
 /** Delete everything the demo seed made (people @connect.test, seed leads, "(demo)" items, org_demo). */
@@ -184,7 +242,7 @@ export async function removeDemo(db: Db, orgId: string) {
     await tx.delete(schema.teams).where(and(eq(schema.teams.organizationId, orgId), like(schema.teams.name, `%${DEMO_MARK}`)));
     await tx.delete(schema.locations).where(and(eq(schema.locations.organizationId, orgId), like(schema.locations.name, `%${DEMO_MARK}`)));
     if (leads.length) await tx.delete(schema.leads).where(inArray(schema.leads.id, leads));
-    await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "managers-demo")));
+    await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.name, ["managers-demo", "client-demo"])));
     if (demoUsers.length) {
       await tx.delete(schema.messages).where(and(eq(schema.messages.organizationId, orgId), inArray(schema.messages.authorId, demoUsers)));
       await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.kind, ["dm", "group"]), sql`not exists (select 1 from conversation_members m where m.conversation_id = ${schema.conversations.id} and m.user_id not in (${sql.join(demoUsers.map((u) => sql`${u}`), sql`, `)}))`));

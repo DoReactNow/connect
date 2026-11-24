@@ -34,6 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link href="/" className={nav}>Home</Link>
             {leadsOn && <Link href="/leads" className={nav}>Leads</Link>}
             <Link href="/activity" className={nav}>Activity</Link>
+            {["owner", "admin", "manager"].includes(role) && <Link href="/team" className={nav}>Team</Link>}
             {isAdminRole(role) && <Link href="/settings" className={nav}>Settings</Link>}
           </nav>
           <div className="ml-auto flex items-center gap-1">

@@ -51,6 +51,8 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
             <Link href="/tasks" onClick={() => setOpen(false)}>Tasks</Link>
             <Link href="/activity" onClick={() => setOpen(false)}>Activity</Link>
             <Link href="/" onClick={() => setOpen(false)}>Home</Link>
+            <Link href="/search" onClick={() => setOpen(false)}>Search</Link>
+            {["owner", "admin", "manager"].includes(role) && <Link href="/team" onClick={() => setOpen(false)}>Team</Link>}
           </div>
           <Link href="/settings/profile" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text">
             My profile

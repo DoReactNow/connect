@@ -538,8 +538,8 @@ export async function searchMessages(
   if (q.conversationId) conds.push(sql`m.conversation_id = ${q.conversationId}`);
   if (q.hasFile) conds.push(sql`exists (select 1 from attachments a where a.message_id = m.id)`);
   if (q.mentionsMe) conds.push(sql`${userId} = any(m.mentions)`);
-  if (q.after) conds.push(sql`m.created_at >= ${q.after}`);
-  if (q.before) conds.push(sql`m.created_at < ${q.before}`);
+  if (q.after) conds.push(sql`m.created_at >= ${q.after.toISOString()}::timestamptz`);
+  if (q.before) conds.push(sql`m.created_at < ${q.before.toISOString()}::timestamptz`);
   const rows = await tx.execute<{ id: string }>(sql`
     select m.id from messages m where ${sql.join(conds, sql` and `)}
     order by ${text ? sql`ts_rank(m.body_tsv, websearch_to_tsquery('simple', ${text})) desc,` : sql``} m.created_at desc
