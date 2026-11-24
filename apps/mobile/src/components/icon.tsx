@@ -61,9 +61,17 @@ const P: Record<string, string> = {
   "users": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"></path>",
   "x": "<path d=\"M18 6 6 18\"></path><path d=\"m6 6 12 12\"></path>",
   "zap": "<path d=\"M13 2 3 14h9l-1 8 10-12h-9l1-8z\"></path>",
+  // Added for the phone boards (same Lucide line style)
+  "camera": "<path d=\"M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z\"></path><circle cx=\"12\" cy=\"13\" r=\"3\"></circle>",
+  "call": "<path d=\"M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z\"></path>",
+  "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"></rect><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"></path>",
+  "logout": "<path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"></path><polyline points=\"16 17 21 12 16 7\"></polyline><line x1=\"21\" x2=\"9\" y1=\"12\" y2=\"12\"></line>",
+  "shield": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"></path>",
+  "globe": "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"></path><path d=\"M2 12h20\"></path>",
+  "key": "<path d=\"m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4\"></path><path d=\"m21 2-9.6 9.6\"></path><circle cx=\"7.5\" cy=\"15.5\" r=\"5.5\"></circle>",
 };
 
-export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "lock" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap";
+export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "lock" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap" | "camera" | "call" | "copy" | "logout" | "shield" | "globe" | "key";
 
 export function Icon({ name, size = 20, color, strokeWidth = 1.6 }: { name: IconName; size?: number; color: string; strokeWidth?: number }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${P[name] ?? ""}</svg>`;

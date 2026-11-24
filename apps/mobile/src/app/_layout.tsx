@@ -112,7 +112,12 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="task/[key]" />
         <Stack.Screen name="notifications" />
         <Stack.Screen name="security" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="notification-settings" />
+        <Stack.Screen name="help" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="new-task" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="status" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>
   );

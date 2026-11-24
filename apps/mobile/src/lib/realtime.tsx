@@ -74,6 +74,60 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+const roomUsers = new Map<string, number>();
+
+/** The live connection itself (typing indicators). */
+export const useSocket = () => useContext(Ctx);
+
+/**
+ * "Ravi is typing…" for one conversation (same as the website): join the conversation's room with a short-lived token
+ * from /api/chat/room-token, listen for typing events, and return a function the composer calls while typing.
+ */
+export function useTyping(conversationId: string | undefined, me: string | undefined, threadRootId: string | null = null) {
+  const socket = useContext(Ctx);
+  const [typing, setTyping] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!socket || !conversationId) return;
+    let live = true;
+    roomUsers.set(conversationId, (roomUsers.get(conversationId) ?? 0) + 1);
+    const join = () =>
+      void api<{ token: string }>(`/api/chat/room-token?c=${conversationId}`)
+        .then((r) => live && socket.emit(RealtimeEvent.ChatSubscribe, { token: r.token }))
+        .catch(() => {});
+    const onTyping = (t: { conversationId: string; userId: string; threadRootId: string | null }) => {
+      if (t.conversationId === conversationId && t.userId !== me && (t.threadRootId ?? null) === threadRootId) setTyping((s) => ({ ...s, [t.userId]: Date.now() }));
+    };
+    const onMessage = (m: { conversationId: string; authorId: string | null }) => {
+      if (m.conversationId === conversationId && m.authorId) setTyping((s) => { const n = { ...s }; delete n[m.authorId!]; return n; });
+    };
+    socket.on("connect", join);
+    socket.on(RealtimeEvent.ChatTyping, onTyping);
+    socket.on(RealtimeEvent.ChatMessage, onMessage);
+    if (socket.connected) join();
+    const renew = setInterval(join, 9 * 60_000); // tokens last 10 minutes
+    const fade = setInterval(() => setTyping((t) => Object.fromEntries(Object.entries(t).filter(([, at]) => Date.now() - at < 6000))), 2000);
+    return () => {
+      live = false;
+      clearInterval(renew);
+      clearInterval(fade);
+      socket.off("connect", join);
+      socket.off(RealtimeEvent.ChatTyping, onTyping);
+      socket.off(RealtimeEvent.ChatMessage, onMessage);
+      // The thread screen sits on top of its conversation: only leave the room when the last screen using it closes.
+      const n = (roomUsers.get(conversationId) ?? 1) - 1;
+      roomUsers.set(conversationId, n);
+      if (n <= 0) socket.emit(RealtimeEvent.ChatUnsubscribe, { conversationId });
+    };
+  }, [socket, conversationId, me, threadRootId]);
+  const last = useRef(0);
+  const ping = () => {
+    if (!socket || !conversationId || Date.now() - last.current < 3000) return;
+    last.current = Date.now();
+    socket.emit(RealtimeEvent.ChatTyping, { conversationId, threadRootId });
+  };
+  return { typingIds: Object.keys(typing), ping };
+}
+
 /** Dot colour for a person's avatar: online / away / busy (do not disturb) / offline. */
 export const usePresence = () => useContext(PresenceCtx);
 

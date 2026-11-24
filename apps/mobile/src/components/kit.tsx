@@ -1,11 +1,14 @@
-// Small building blocks from the phone design boards (design/boards/M*.dc.html): avatar, count badge, chip, section label.
-import { Pressable, Text, View } from "react-native";
+// Small building blocks from the phone design boards (design/boards/M*.dc.html, design/generator/kit.py + p6.py):
+// avatar, count badge, chip, section label, pills, priority, buttons, top bar, bottom bar, FAB.
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon, type IconName } from "@/components/icon";
 import { useTheme } from "@/hooks/use-theme";
 
 export const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
 /** Person avatar with initials (colour picked from the name, as on the web) and an optional presence dot. */
-export function Avatar({ id, name, size = 40, presence }: { id?: string | null; name?: string | null; size?: number; presence?: "online" | "away" | "busy" | "offline" | null }) {
+export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | null; name?: string | null; size?: number; presence?: "online" | "away" | "busy" | "offline" | null; ring?: string }) {
   const c = useTheme();
   // Same order as the web avatar (apps/web/src/components/chat/chat-shell.tsx → PALETTE), from the colour tokens
   const tones: [string, string][] = [[c.tint, c.brandText], [c.successTint, c.success], [c.warnTint, c.warning], [c.infoTint, c.info], [c.dangerTint, c.danger]];
@@ -15,9 +18,9 @@ export function Avatar({ id, name, size = 40, presence }: { id?: string | null; 
   return (
     <View style={{ width: size, height: size }}>
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
-        <Text style={{ color: fg, fontWeight: "700", fontSize: Math.max(10, size * 0.36) }}>{initials(name)}</Text>
+        <Text style={{ color: fg, fontWeight: "700", fontSize: Math.max(9, size * 0.36) }}>{initials(name)}</Text>
       </View>
-      {dot && <View style={{ position: "absolute", right: -1, bottom: -1, width: size * 0.32, height: size * 0.32, borderRadius: size, backgroundColor: dot, borderWidth: 2, borderColor: c.surface }} />}
+      {dot && <View style={{ position: "absolute", right: -1, bottom: -1, width: Math.max(8, size * 0.32), height: Math.max(8, size * 0.32), borderRadius: size, backgroundColor: dot, borderWidth: 2, borderColor: ring ?? c.surface }} />}
     </View>
   );
 }
@@ -34,11 +37,12 @@ export function CountBadge({ n, tone = "brand" }: { n: number; tone?: "brand" | 
 }
 
 /** Filter chip (design .chip): tint + brand text when on. */
-export function Chip({ label, on, onPress, count }: { label: string; on: boolean; onPress: () => void; count?: number }) {
+export function Chip({ label, on, onPress, count, icon }: { label: string; on: boolean; onPress: () => void; count?: number; icon?: IconName }) {
   const c = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
       style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? c.tint : "transparent", borderWidth: on ? 0 : 1, borderColor: c.border }}>
+      {icon ? <Icon name={icon} size={15} color={on ? c.brandText : c.text2} strokeWidth={2} /> : null}
       <Text style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }}>{label}</Text>
       {count ? <Text style={{ color: on ? c.brandText : c.muted, fontSize: 12, fontWeight: "600" }}>{count}</Text> : null}
     </Pressable>
@@ -58,5 +62,172 @@ export function OrgBadge({ name, size = 34 }: { name?: string | null; size?: num
     <View style={{ width: size, height: size, borderRadius: size * 0.3, backgroundColor: c.brand, alignItems: "center", justifyContent: "center" }}>
       <Text style={{ color: c.onBrand, fontWeight: "800", fontSize: size * 0.4 }}>{initials(name)}</Text>
     </View>
+  );
+}
+
+export type Tone = "neutral" | "brand" | "info" | "warning" | "success" | "danger";
+/** Background + text colour for a pill tone (design kit.py → pill). */
+export function useTone() {
+  const c = useTheme();
+  return (tone: Tone): [string, string] =>
+    tone === "brand" ? [c.tint, c.brandText] : tone === "info" ? [c.infoTint, c.info] : tone === "warning" ? [c.warnTint, c.warning] : tone === "success" ? [c.successTint, c.success] : tone === "danger" ? [c.dangerTint, c.danger] : [c.hover, c.text2];
+}
+
+/** Small rounded label (status, due date, reply timer). */
+export function Pill({ label, tone = "neutral", icon, size = 12 }: { label: string; tone?: Tone; icon?: IconName; size?: number }) {
+  const [bg, fg] = useTone()(tone);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: size + 12, paddingHorizontal: 9, borderRadius: 999, backgroundColor: bg, alignSelf: "flex-start" }}>
+      {icon ? <Icon name={icon} size={size} color={fg} strokeWidth={2} /> : null}
+      <Text style={{ color: fg, fontSize: size, fontWeight: "600" }} numberOfLines={1}>{label}</Text>
+    </View>
+  );
+}
+
+export const PRIORITY: Record<string, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
+/** Flag + "High" in the priority colour (design kit.py → prio). Nothing for "none". */
+export function PriorityBadge({ priority, label = true }: { priority: string | null | undefined; label?: boolean }) {
+  const c = useTheme();
+  if (!priority || !PRIORITY[priority]) return null;
+  const col = priority === "urgent" || priority === "high" ? c.danger : priority === "medium" ? c.warning : c.muted;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }} accessibilityLabel={`${PRIORITY[priority]} priority`}>
+      <Icon name="flag" size={13} color={col} strokeWidth={2} />
+      {label ? <Text style={{ color: col, fontSize: 12, fontWeight: "600" }}>{PRIORITY[priority]}</Text> : null}
+    </View>
+  );
+}
+
+export const TASK_STATUS: Record<string, [string, Tone]> = { todo: ["To do", "neutral"], in_progress: ["In progress", "info"], in_review: ["In review", "warning"], blocked: ["Blocked", "danger"], done: ["Done", "success"] };
+export function StatusPill({ status }: { status: string }) {
+  const [label, tone] = TASK_STATUS[status] ?? [status, "neutral"];
+  return <Pill label={label} tone={tone} />;
+}
+
+/** Project name with its colour square (design kit.py → proj_chip). */
+export function ProjectChip({ name, color }: { name: string; color?: string | null }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 22, paddingHorizontal: 8, borderRadius: 6, backgroundColor: c.hover, flexShrink: 1 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: color ?? c.brand }} />
+      <Text style={{ color: c.text2, fontSize: 12, fontWeight: "600", flexShrink: 1 }} numberOfLines={1}>{name}</Text>
+    </View>
+  );
+}
+
+/** Icon-only button (design mib: 40 × 40, radius 12; round for the composer). */
+export function IconButton({ icon, label, onPress, size = 40, color, round, filled, disabled }: { icon: IconName; label: string; onPress: () => void; size?: number; color?: string; round?: boolean; filled?: "brand" | "hover"; disabled?: boolean }) {
+  const c = useTheme();
+  const bg = filled === "brand" ? c.brand : filled === "hover" ? c.hover : "transparent";
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={4} onPress={onPress} disabled={disabled}
+      style={({ pressed }) => ({ width: size, height: size, borderRadius: round ? size / 2 : 12, alignItems: "center", justifyContent: "center", opacity: disabled ? 0.5 : 1, backgroundColor: pressed ? (filled === "brand" ? c.brandHover : c.border) : bg })}>
+      <Icon name={icon} size={Math.round(size * (filled === "brand" ? 0.45 : 0.55))} color={color ?? (filled === "brand" ? c.onBrand : c.text2)} strokeWidth={filled === "brand" ? 2 : 1.8} />
+    </Pressable>
+  );
+}
+
+/** Button with optional icon (design btn: primary "p", secondary "s", ghost "g"). */
+export function Btn({ label, onPress, kind = "s", icon, height = 40, size = 14, flex, disabled, busy }: { label: string; onPress: () => void; kind?: "p" | "s" | "g" | "danger"; icon?: IconName; height?: number; size?: number; flex?: number; disabled?: boolean; busy?: boolean }) {
+  const c = useTheme();
+  const p = kind === "p";
+  const fg = p ? c.onBrand : kind === "g" ? c.brandText : kind === "danger" ? c.danger : c.text;
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled || !!busy }} disabled={disabled || busy} onPress={onPress}
+      style={({ pressed }) => ({ flex, height, paddingHorizontal: 14, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: disabled ? 0.55 : 1,
+        backgroundColor: p ? (pressed ? c.brandHover : c.brand) : pressed ? c.hover : kind === "g" ? "transparent" : c.surface, borderWidth: p || kind === "g" ? 0 : 1, borderColor: c.border2 })}>
+      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={size + 3} color={fg} strokeWidth={2} /> : null}
+      {!busy && <Text style={{ color: fg, fontWeight: "700", fontSize: size }}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+/** Lead site badge (design p8.py → site_badge): Junkyard Gold amber, Tagore Fusion green, Used Engine Transmission blue. */
+export function SiteBadge({ short, size = 30 }: { short: string; size?: number }) {
+  const c = useTheme();
+  const bg = short === "JG" ? c.warning : short === "TF" ? c.success : short === "UE" || short === "UET" ? c.info : c.brand;
+  return (
+    <View accessibilityElementsHidden style={{ width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: Math.round(size * 0.38) }}>{short.slice(0, 2)}</Text>
+    </View>
+  );
+}
+
+/** Fixed bar at the bottom of a detail screen (design: Comment + Mark done, Call + Save update). */
+export function BottomBar({ children }: { children: React.ReactNode }) {
+  const c = useTheme();
+  const insets = useSafeAreaInsets();
+  return <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 10), backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.border }}>{children}</View>;
+}
+
+/** Label / value row of a detail screen (design f(k, v) / kv(k, v)). */
+export function KeyValue({ label, children, width = 104, last }: { label: string; children: React.ReactNode; width?: number; last?: boolean }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border, minHeight: 44 }}>
+      <Text style={{ width, color: c.text2, fontSize: 14 }}>{label}</Text>
+      <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        {typeof children === "string" ? <Text style={{ color: c.text, fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{children}</Text> : children}
+      </View>
+    </View>
+  );
+}
+
+/** Avatar + name (design kit.py → person). */
+export function Person({ id, name, size = 24 }: { id?: string | null; name: string; size?: number }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <Avatar id={id} name={name} size={size} />
+      <Text style={{ color: c.text, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>{name}</Text>
+    </View>
+  );
+}
+
+/** Screen title row (design topbar): org tile, bold title, optional subtitle and right-hand buttons. */
+export function TopBar({ title, subtitle, org, right }: { title: string; subtitle?: string; org?: string | null; right?: React.ReactNode }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10, backgroundColor: c.surface }}>
+      {org !== undefined ? <OrgBadge name={org} /> : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ color: c.text, fontSize: 26, fontWeight: "800" }} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={{ color: c.text2, fontSize: 12 }}>{subtitle}</Text> : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+
+/** Round "+" / compose button floating above the tab bar (design FAB); `extended` = Android "New chat" style. */
+export function Fab({ icon, label, onPress, extended, bottom = 104 }: { icon: IconName; label: string; onPress: () => void; extended?: boolean; bottom?: number }) {
+  const c = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+      style={({ pressed }) => ({ position: "absolute", right: 16, bottom, height: 56, minWidth: 56, paddingHorizontal: extended ? 20 : 0, borderRadius: extended ? 16 : 28, flexDirection: "row", gap: 8, backgroundColor: pressed ? c.brandHover : c.brand, alignItems: "center", justifyContent: "center", shadowColor: c.brand, shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 6 })}>
+      <Icon name={icon} size={24} color={c.onBrand} strokeWidth={2.2} />
+      {extended ? <Text style={{ color: c.onBrand, fontWeight: "700", fontSize: 15 }}>{label}</Text> : null}
+    </Pressable>
+  );
+}
+
+/** Grouped list rows (design MYou → grp + mrow): icon, label, right text, chevron; red for Sign out. */
+export function Group({ children }: { children: React.ReactNode }) {
+  const c = useTheme();
+  return <View style={{ marginHorizontal: 16, marginBottom: 16, borderRadius: 16, overflow: "hidden", backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>{children}</View>;
+}
+export function Row({ icon, label, right, onPress, danger, last, hint }: { icon: IconName; label: string; right?: React.ReactNode; onPress: () => void; danger?: boolean; last?: boolean; hint?: string }) {
+  const c = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress}
+      style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 54, paddingHorizontal: 16, paddingVertical: hint ? 8 : 0, backgroundColor: pressed ? c.hover : "transparent", borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border })}>
+      <Icon name={icon} size={21} color={danger ? c.danger : c.text2} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 16, color: danger ? c.danger : c.text }}>{label}</Text>
+        {hint ? <Text style={{ fontSize: 12, color: c.text2 }}>{hint}</Text> : null}
+      </View>
+      {typeof right === "string" ? <Text style={{ fontSize: 14, color: c.muted }}>{right}</Text> : right}
+      {!danger && <Icon name="right" size={17} color={c.muted} />}
+    </Pressable>
   );
 }

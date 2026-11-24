@@ -1,67 +1,205 @@
 import type { ChatMessagePayload } from "@connect/shared";
 import { Image } from "expo-image";
-import { router } from "expo-router";
 import { memo, useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
-import { T } from "@/components/ui";
-import { Radius, Spacing } from "@/constants/theme";
+import { Pressable, Text, View } from "react-native";
+import { Icon } from "@/components/icon";
+import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { authedSource } from "@/lib/upload";
+import { TaskCard } from "./task-card";
 
 export const plainBody = (body: string, name: (id: string) => string) => body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 function Thumb({ id }: { id: string }) {
   const [src, setSrc] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
   useEffect(() => {
     void authedSource(`/api/chat/files/${id}`).then(setSrc);
   }, [id]);
-  return src ? <Image source={src} style={{ width: 200, height: 150, borderRadius: Radius.md }} contentFit="cover" accessibilityIgnoresInvertColors /> : null;
+  return src ? <Image source={src} style={{ width: 220, height: 150, borderRadius: 12 }} contentFit="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: 220, height: 150, borderRadius: 12 }} />;
 }
 
-export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, compact }: { m: ChatMessagePayload; name: (id: string) => string; me?: string; onLongPress: (m: ChatMessagePayload) => void; onOpenThread?: (m: ChatMessagePayload) => void; compact?: boolean }) {
+/** Message text with @mentions and **bold** picked out (white text inside own bubbles). */
+function Body({ body, name, own }: { body: string; name: (id: string) => string; own: boolean }) {
   const c = useTheme();
-  if (m.kind === "system") return <T tone="muted" size={13} style={{ textAlign: "center", paddingVertical: Spacing.two }}>{plainBody(m.body, name)}</T>;
-  const card = m.kind === "card" && m.data?.type === "task" ? (m.data as { key?: string; title?: string }) : null;
+  const parts = body.split(/(<@[A-Za-z0-9_-]+>|\*\*[^*]+\*\*)/g).filter(Boolean);
   return (
-    <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint="Long-press for options" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: compact ? 2 : Spacing.two, backgroundColor: pressed ? c.hover : m.pinned ? c.warnTint : "transparent" })}>
-      {!compact && (
-        <View style={{ flexDirection: "row", gap: Spacing.two, alignItems: "baseline" }}>
-          <T weight="700">{m.authorId === me ? "You" : !m.authorId && (m.data as { bot?: { name?: string } } | null)?.bot?.name ? `${(m.data as { bot: { name: string } }).bot.name} · BOT` : name(m.authorId ?? "")}</T>
-          <T tone="muted" size={12}>{time(m.createdAt)}{m.editedAt ? " · edited" : ""}{m.pinned ? " · 📌" : ""}</T>
+    <Text style={{ color: own ? c.onBrand : c.text, fontSize: 15, lineHeight: 21 }}>
+      {parts.map((p, i) => {
+        const m = p.match(/^<@([A-Za-z0-9_-]+)>$/);
+        if (m) return <Text key={i} style={{ fontWeight: "700", color: own ? c.onBrand : c.brandText }}>@{name(m[1]!)}</Text>;
+        const b = p.match(/^\*\*([^*]+)\*\*$/);
+        if (b) return <Text key={i} style={{ fontWeight: "700" }}>{b[1]}</Text>;
+        return <Text key={i}>{p.replace(/`([^`]+)`/g, "$1")}</Text>;
+      })}
+    </Text>
+  );
+}
+
+type Props = {
+  m: ChatMessagePayload;
+  name: (id: string) => string;
+  me?: string;
+  onLongPress: (m: ChatMessagePayload) => void;
+  onOpenThread?: (m: ChatMessagePayload) => void;
+  onReact?: (m: ChatMessagePayload, emoji: string) => void;
+  /** Same author as the message above, a few minutes apart: no avatar / name line */
+  compact?: boolean;
+  presence?: "online" | "away" | "busy" | "offline" | null;
+  /** For my newest message: "Read" when someone else has read up to it, "Sent" otherwise */
+  receipt?: "read" | "sent" | null;
+};
+
+/**
+ * One message as a bubble (design parts.py → incoming / outgoing): other people on the left with avatar and name,
+ * my messages on the right in brand colour; reactions, thread summary and attachments under the bubble.
+ */
+export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, onReact, compact, presence, receipt }: Props) {
+  const c = useTheme();
+  if (m.kind === "system") return <Text style={{ color: c.text2, fontSize: 13, textAlign: "center", paddingVertical: 8, paddingHorizontal: 16 }}>{plainBody(m.body, name)}</Text>;
+  const own = !!me && m.authorId === me;
+  const card = m.kind === "card" && m.data?.type === "task" ? (m.data as { key?: string; taskId?: string; title?: string }) : null;
+  const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : null;
+  const author = own ? "You" : bot ? `${bot} · BOT` : name(m.authorId ?? "");
+  const bubbleIn = { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: c.raised, borderWidth: 1, borderColor: c.border, borderRadius: 14, borderTopLeftRadius: compact ? 14 : 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
+  const bubbleOut = { alignSelf: "flex-end", maxWidth: "100%", backgroundColor: c.brand, borderRadius: 14, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
+  const content = m.deletedAt ? (
+    <View style={own ? { ...bubbleOut, backgroundColor: c.hover } : bubbleIn}><Text style={{ color: c.muted, fontStyle: "italic", fontSize: 14 }}>Message deleted</Text></View>
+  ) : (
+    <>
+      {card ? (
+        <View style={{ alignSelf: own ? "flex-end" : "flex-start" }}>
+          {!!m.body && <Text style={{ color: c.text2, fontSize: 13, marginBottom: 2 }}>created a task</Text>}
+          <TaskCard taskId={card.taskId} taskKey={card.key} fallbackTitle={card.title} />
         </View>
-      )}
-      {m.deletedAt ? (
-        <T tone="muted" style={{ fontStyle: "italic" }}>Message deleted</T>
-      ) : card ? (
-        <Pressable onPress={() => card.key && router.push(`/task/${card.key}`)} style={{ marginTop: 4, borderWidth: 1, borderColor: c.border2, borderRadius: Radius.md, padding: Spacing.three, backgroundColor: c.surface }}>
-          <T tone="muted" size={12}>{card.key} · task</T>
-          <T weight="600">{plainBody(m.body || card.title || "Task", name)}</T>
-          <T tone="brandText" size={13}>Open task</T>
-        </Pressable>
-      ) : (
-        !!m.body && <T selectable={false} style={{ lineHeight: 21 }}>{plainBody(m.body, name)}</T>
-      )}
+      ) : m.body ? (
+        <View style={own ? bubbleOut : bubbleIn}><Body body={m.body} name={name} own={own} /></View>
+      ) : null}
       {m.attachments.map((a) => (
-        <View key={a.id} style={{ marginTop: 6 }}>
-          {a.mime.startsWith("image/") ? <Thumb id={a.id} /> : <T tone="brandText">📎 {a.name} · {Math.max(1, Math.round(a.size / 1024))} KB</T>}
+        <View key={a.id} style={{ marginTop: 4, alignSelf: own ? "flex-end" : "flex-start" }}>
+          {a.mime.startsWith("image/") ? <Thumb id={a.id} /> : (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, width: 250, maxWidth: "100%", padding: 10, borderRadius: 12, backgroundColor: c.raised, borderWidth: 1, borderColor: c.border }}>
+              <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}><Icon name="file" size={18} color={c.brandText} /></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: c.text, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>{a.name}</Text>
+                <Text style={{ color: c.muted, fontSize: 12 }}>{a.mime.split("/")[1]?.toUpperCase() ?? "File"} · {Math.max(1, Math.round(a.size / 1024))} KB</Text>
+              </View>
+            </View>
+          )}
         </View>
       ))}
-      {m.reactions.length > 0 && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-          {m.reactions.map((r) => (
-            <View key={r.emoji} style={{ flexDirection: "row", gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 12, backgroundColor: me && r.userIds.includes(me) ? c.tint : c.well, borderWidth: 1, borderColor: c.border }}>
-              <T size={13}>{r.emoji}</T>
-              <T size={13} tone="text2">{r.userIds.length}</T>
-            </View>
-          ))}
-        </View>
-      )}
-      {onOpenThread && m.replyCount > 0 && (
-        <Pressable onPress={() => onOpenThread(m)} hitSlop={8}>
-          <T tone="brandText" size={13} weight="600" style={{ marginTop: 4 }}>{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</T>
-        </Pressable>
-      )}
+    </>
+  );
+  const reactions = m.reactions.length > 0 && !m.deletedAt && (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6, justifyContent: own ? "flex-end" : "flex-start" }}>
+      {m.reactions.map((r) => {
+        const mine = !!me && r.userIds.includes(me);
+        return (
+          <Pressable key={r.emoji} accessibilityRole="button" accessibilityState={{ selected: mine }} accessibilityLabel={`${r.emoji} ${r.userIds.length} reactions${mine ? ", including you" : ""}`} onPress={() => onReact?.(m, r.emoji)}
+            style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 26, paddingHorizontal: 9, borderRadius: 13, backgroundColor: mine ? c.tint : c.surface, borderWidth: 1, borderColor: mine ? c.brand : c.border }}>
+            <Text style={{ fontSize: 14 }}>{r.emoji}</Text>
+            <Text style={{ fontSize: 12, fontWeight: "600", color: mine ? c.brandText : c.text2 }}>{r.userIds.length}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  const thread = onOpenThread && m.replyCount > 0 && (
+    <Pressable onPress={() => onOpenThread(m)} hitSlop={6} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, alignSelf: own ? "flex-end" : "flex-start" }}>
+      <Icon name="thread" size={14} color={c.brandText} strokeWidth={2} />
+      <Text style={{ color: c.brandText, fontSize: 13, fontWeight: "700" }}>{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</Text>
+      {m.lastReplyAt ? <Text style={{ color: c.muted, fontSize: 12 }}>Last reply {timeOf(m.lastReplyAt)}</Text> : null}
+      <Icon name="right" size={14} color={c.muted} />
+    </Pressable>
+  );
+  const pin = m.pinned && !m.deletedAt ? (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 2, alignSelf: own ? "flex-end" : "flex-start" }}>
+      <Icon name="pin" size={12} color={c.warning} strokeWidth={2} />
+      <Text style={{ color: c.warning, fontSize: 12, fontWeight: "600" }}>Pinned</Text>
+    </View>
+  ) : null;
+
+  if (own) {
+    return (
+      <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint="Long-press for options" style={({ pressed }) => ({ paddingHorizontal: 14, paddingTop: compact ? 2 : 8, paddingBottom: 2, paddingLeft: 56, opacity: pressed ? 0.85 : 1 })}>
+        {pin}
+        {content}
+        {reactions}
+        {thread}
+        {(!compact || receipt) && (
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 4 }}>
+            <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? " · edited" : ""}</Text>
+            {receipt === "read" ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="checks" size={14} color={c.brandText} strokeWidth={2} /><Text style={{ color: c.brandText, fontSize: 12 }}>Read</Text></View>
+            ) : receipt === "sent" ? (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="check" size={14} color={c.muted} strokeWidth={2} /><Text style={{ color: c.muted, fontSize: 12 }}>Sent</Text></View>
+            ) : null}
+          </View>
+        )}
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint="Long-press for options" style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
+      {compact ? <View style={{ width: 36 }} /> : <Avatar id={m.authorId ?? m.id} name={bot ?? name(m.authorId ?? "")} size={36} presence={presence} ring={c.well} />}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        {!compact && (
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 3 }}>
+            <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>{author}</Text>
+            <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? " · edited" : ""}</Text>
+          </View>
+        )}
+        {pin}
+        {content}
+        {reactions}
+        {thread}
+      </View>
     </Pressable>
   );
 });
+
+/** "Yesterday" pill between days (design parts.py → date_divider). */
+export function DateDivider({ label }: { label: string }) {
+  const c = useTheme();
+  return (
+    <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 12, paddingHorizontal: 14 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: c.border }} />
+      <Text style={{ fontSize: 12, fontWeight: "600", color: c.text2, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, overflow: "hidden" }}>{label}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: c.border }} />
+    </View>
+  );
+}
+
+/** Red "New messages" line at the first unread message (design parts.py → new_divider). */
+export function NewDivider() {
+  const c = useTheme();
+  return (
+    <View accessibilityLabel="New messages" style={{ flexDirection: "row", alignItems: "center", gap: 10, marginVertical: 10, paddingHorizontal: 14 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: c.danger }} />
+      <Text style={{ fontSize: 12, fontWeight: "700", color: c.danger }}>New messages</Text>
+    </View>
+  );
+}
+
+/** "Ananya is typing…" with three dots (design parts.py → typing). */
+export function TypingLine({ names }: { names: string[] }) {
+  const c = useTheme();
+  if (!names.length) return null;
+  return (
+    <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 22, paddingHorizontal: 16 }}>
+      <View style={{ flexDirection: "row", gap: 3 }}>{[0, 1, 2].map((i) => <View key={i} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.muted, opacity: 0.5 + i * 0.25 }} />)}</View>
+      <Text style={{ color: c.text2, fontSize: 12 }}><Text style={{ fontWeight: "600" }}>{names.slice(0, 3).join(", ")}</Text> {names.length > 1 ? "are" : "is"} typing…</Text>
+    </View>
+  );
+}
+
+/** Day label for date dividers: Today / Yesterday / Mon, 23 Nov. */
+export function dayLabel(iso: string) {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today";
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+}
