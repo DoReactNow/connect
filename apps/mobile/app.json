@@ -127,7 +127,8 @@
           "photosPermission": "Connect lets you share photos from your library in chat.",
           "cameraPermission": "Connect uses the camera so you can send photos in chat."
         }
-      ]
+      ],
+      "./plugins/withAndroidSigning"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -138,6 +139,18 @@
         "projectId": "a9ce0016-c52e-4d29-a534-1718bcdf64fd"
       }
     },
-    "owner": "doreactnow"
+    "owner": "doreactnow",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/a9ce0016-c52e-4d29-a534-1718bcdf64fd",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
+    }
   }
 }

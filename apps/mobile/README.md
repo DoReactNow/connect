@@ -29,45 +29,55 @@ One-time:
 2. On the iPhone: Settings → Privacy & Security → **Developer Mode** → on (the phone restarts).
 3. Connect the iPhone to the Mac with a cable and tap **Trust**.
 
-Then:
+Then (same scripts as Mr Remind, `../reminder_app/mrremind-mobile/scripts`):
 ```bash
-cd apps/mobile && LANG=en_US.UTF-8 npx expo run:ios --device --configuration Release
+cd apps/mobile && sh scripts/phone-ios.sh
 ```
-Pick your iPhone from the list. If Xcode asks for a team, choose Testorithm (Signing & Capabilities). The release
-build talks to app.jdconnect.in, so sign in with your real email.
+It builds a Release copy, installs it and opens it. The release build talks to app.jdconnect.in, so sign in with
+your real email.
 
-## 3. Push notifications (needs the Testorithm Expo account — one time)
+## 3. Android APK / Play Store file
+
+```bash
+cd apps/mobile && sh scripts/android-apk.sh
+```
+Gives `builds/Connect-<version>-<code>.apk`. Send it to the phone (e.g. Google Drive), open it, allow "Install
+unknown apps" that one time. `sh scripts/android-apk.sh aab` gives the `.aab` file for Google Play.
+
+Signed with the key in **`~/connect-keys`** (outside the project, never in git). Back that folder up: every future
+APK must be signed with the same key, or Android won't install it over the old one; it's also the Play upload key.
+
+## 4. App Store file
+
+```bash
+cd apps/mobile && sh scripts/ios-store.sh
+```
+Bump `version` / `ios.buildNumber` in `app.json` first. Gives `builds/Connect-<version>-<build>.ipa`; upload it with
+Transporter (contact@testorithm.com).
+
+## 5. Updates without a new build (over the air)
+
+```bash
+cd apps/mobile && sh scripts/ota.sh "what changed"
+```
+JS/design changes reach every installed app through EAS Update (project `@doreactnow/connect`, channel "preview").
+The phone downloads it on launch and uses it the next time the app opens. New native packages, permissions or plugins
+need new builds. `runtimeVersion` follows the app `version`, so after a version bump rebuild both apps.
+
+## 6. Push notifications
 
 Push goes through Expo's push service → Apple (APNs) / Google (FCM). Connect's server only stores each phone's
-push token; the Apple/Google keys live in the Expo account.
+push token; the Apple/Google keys live in the Expo project `@doreactnow/connect` (under Amit's own Expo account, same
+as Mr Remind; already linked in `app.json`).
 
 ```bash
-cd apps/mobile && npx eas-cli@latest login
+cd apps/mobile && npx eas-cli@latest credentials
 ```
-```bash
-npx eas-cli@latest init
-```
-`init` adds the project id to `app.json` (commit it). Then:
-```bash
-npx eas-cli@latest credentials
-```
-- iOS: let it create / upload the **Apple Push Notifications key** (Testorithm Apple account).
+- iOS: let it create / upload the **Apple Push Notifications key** (Testorithm Apple account; Amit signs in).
 - Android: upload the **FCM V1 service-account key** from a Firebase project (Project settings → Service accounts).
 
 Rebuild the app afterwards. "You → Notifications on this phone" shows ✓ when the phone is registered.
 Optional: an Expo access token as `EXPO_ACCESS_TOKEN` in `/opt/connect-app/.env` (enables push security).
-
-## 4. Android test file (APK) for a colleague's phone
-
-```bash
-cd apps/mobile && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ANDROID_HOME=$HOME/Library/Android/sdk npx expo prebuild --platform android
-```
-```bash
-cd apps/mobile/android && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-```
-The file is `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`. Send it to the phone (e.g. Google
-Drive), open it, allow "Install unknown apps" for that one time. This test build is signed with a development key —
-the Play Store build will use Testorithm's upload key (step 4.8).
 
 ## Notes
 

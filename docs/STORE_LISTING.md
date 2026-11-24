@@ -55,6 +55,8 @@ quick add, You (dark mode). Android phone (1080 × 1920+): same set. Take them f
 ## Still to do (needs Amit / the Testorithm accounts)
 
 1. App Store Connect → My Apps → **+ New App** (bundle id `in.jdconnect.app`, name above).
-2. Google Play Console → **Create app**; Play App Signing; upload key (`eas credentials` or a keystore kept safe).
-3. Expo: link the app to the Testorithm Expo account (`eas init`) — needed for push.
+2. Google Play Console → **Create app**; Play App Signing; upload key = the key in `~/connect-keys` (made 2026-11-24, back it up).
+3. ~~Expo link~~ done 2026-11-24 (`@doreactnow/connect`, same as Mr Remind). Push keys still to add (`apps/mobile/README.md` → 6).
 4. Reviewer account (above).
+
+Step-by-step submission: `store/SUBMIT-STEPS.md`.

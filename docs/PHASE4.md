@@ -83,12 +83,15 @@ YN5CZT6KW4); Android test APK at `builds/Connect-android-test.apk` (not yet trie
 (id `a9ce0016-c52e-4d29-a534-1718bcdf64fd`, `owner: doreactnow` in `apps/mobile/app.json`), under Amit's own Expo
 account like Mr Remind. The Testorithm team (YN5CZT6KW4) is used only for Apple signing and the store accounts, so no
 Testorithm Expo account is needed. Next (one step at a time, as agreed with Amit):
-2. Mr Remind-style scripts in `apps/mobile/scripts/` (`phone-ios.sh`, `android-apk.sh`, `ios-store.sh`, `ota.sh`)
-   and a real Android release key in `~/connect-keys` (outside the repo; today's APK uses the debug key).
+2. ✅ (2026-11-24) Mr Remind-style scripts in `apps/mobile/scripts/` (`phone-ios.sh`, `android-apk.sh [aab]`,
+   `ios-store.sh`, `ota.sh`), Android release key in `~/connect-keys` (outside the repo, added by
+   `plugins/withAndroidSigning.js`; back the folder up), EAS Update (channel "preview", runtime = app version).
+   First signed APK: `builds/Connect-1.0.0-1.apk`. The older `Connect-android-test.apk` used the debug key, so a phone
+   that has it must uninstall it once before installing the new one.
 3. Push keys in the Expo project: iOS APNs key (`eas credentials`, Amit signs in to Apple himself); Android FCM V1
    key (needs a Firebase project; Mr Remind never needed this because it has no server push).
 4. Rebuild + reinstall the iPhone app, rebuild the APK, send a test notification.
-5. `store/` folder with SUBMIT-STEPS.md + build files, like `../reminder_app/store`.
+5. ✅ `store/SUBMIT-STEPS.md` (like `../reminder_app/store`); build files go to `builds/`.
 Also waiting on Amit: company name + support email for /privacy and /support (`LEGAL_ENTITY_NAME`,
 `SUPPORT_EMAIL` in /opt/connect-app/.env); App Store Connect + Play Console app records (docs/STORE_LISTING.md).
 
