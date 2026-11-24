@@ -8,11 +8,11 @@ import { btn, field } from "../ui";
 import { loadTaskMeta, type TaskMeta } from "./task-meta";
 
 /** Create a task — prefilled from a chat message when `from` is given (design TaskFromMessage). */
-export function CreateTaskModal({ onClose, from, onCreated, projectId: initialProject }: { onClose: () => void; projectId?: string; from?: { messageId: string; text: string; authorId: string | null; where: string; authorName: string }; onCreated?: (key: string) => void }) {
+export function CreateTaskModal({ onClose, from, onCreated, projectId: initialProject, assigneeId }: { onClose: () => void; projectId?: string; assigneeId?: string; from?: { messageId: string; text: string; authorId: string | null; where: string; authorName: string }; onCreated?: (key: string) => void }) {
   const [meta, setMeta] = useState<TaskMeta | null>(null);
   const [title, setTitle] = useState(from ? from.text.replace(/\s+/g, " ").slice(0, 120) : "");
   const [description, setDescription] = useState(from ? from.text : "");
-  const [assignee, setAssignee] = useState(from?.authorId ?? "");
+  const [assignee, setAssignee] = useState(assigneeId ?? from?.authorId ?? "");
   const [due, setDue] = useState("");
   const [allDay, setAllDay] = useState(true);
   const [tz, setTz] = useState("Asia/Kolkata");

@@ -6,6 +6,7 @@ import { deleteMessageAction, editMessageAction, pinAction, reactAction } from "
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { EMOJI } from "./composer";
 import { MessageText, toComposer, toStorage } from "./message-text";
+import { Icon, type IconName } from "../icons";
 import { TaskCard } from "../tasks/task-card";
 import { CreateTaskModal } from "../tasks/create-task-modal";
 
@@ -72,137 +73,179 @@ export function MessageItem({
 
   if (m.kind === "system")
     return (
-      <div id={`m-${m.id}`} className="px-4 py-1 text-center text-[12px] text-muted">
-        {systemText(m, names)} · {timeOf(m.createdAt)}
+      <div id={`m-${m.id}`} className="my-2 flex items-center justify-center gap-2 px-4 text-[13px] text-text2">
+        <Icon name="userplus" size={15} className="text-muted" />
+        <span>{systemText(m, names)}</span>
+        <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt)}</span>
       </div>
     );
 
   const react = (emoji: string) => start(async () => { setPicker(false); const r = await reactAction(m.id, emoji); if (!r.ok) setError(r.error); });
 
-  return (
-    <div id={`m-${m.id}`} className={`group relative flex gap-3 px-4 ${compact ? "py-0.5" : "pt-2 pb-0.5"} hover:bg-hover/60 ${highlight ? "bg-warn-tint/60" : ""} ${pending ? "opacity-60" : ""}`}>
-      <div className="w-9 shrink-0">
-        {!compact ? (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-md bg-well font-mono text-[12px] font-bold text-text2">{"{ }"}</span> : <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />) : (
-          <span className="invisible block pt-0.5 text-right text-[11px] text-muted group-hover:visible tnum">{timeOf(m.createdAt)}</span>
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        {!compact && (
-          <div className="flex items-baseline gap-2">
-            <span className="font-bold">{bot ?? author?.name ?? "Former member"}</span>
-            {bot && <span className="rounded bg-well px-1 text-[10px] font-bold tracking-wide text-muted">BOT</span>}
-            <span className="text-[12px] text-muted tnum">{timeOf(m.createdAt)}</span>
-            {m.pinned && <span className="text-[12px] text-warning">📌 pinned</span>}
-          </div>
-        )}
-        {m.kind === "card" && m.data?.type === "task" && !m.deletedAt ? (
-          <>
-            <p className="text-[13px] text-text2">created a task</p>
-            <TaskCard taskId={String(m.data.taskId)} taskKey={String(m.data.key ?? "")} names={names} />
-          </>
-        ) : m.deletedAt ? (
-          <p className="text-[14px] text-muted italic">This message was deleted.</p>
-        ) : editing ? (
-          <div className="mt-1">
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setEditing(false);
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  const { picked } = toComposer(m.body, names);
-                  start(async () => {
-                    const r = await editMessageAction(m.id, toStorage(draft, picked));
-                    if (!r.ok) setError(r.error);
-                    else setEditing(false);
-                  });
-                }
-              }}
-              rows={Math.min(8, draft.split("\n").length + 1)}
-              className="w-full rounded-md border border-brand bg-surface p-2 text-[14px] outline-none"
-              aria-label="Edit message"
-            />
-            <p className="text-[12px] text-muted">Enter to save · Esc to cancel</p>
-          </div>
-        ) : (
-          <div className="text-[14px] leading-[21px] break-words">
-            {m.body && <MessageText body={m.body} names={names} me={me.id} />}
-            {m.editedAt && <span className="ml-1 text-[11px] text-muted">(edited)</span>}
-          </div>
-        )}
+  const isCard = m.kind === "card" && m.data?.type === "task" && !m.deletedAt;
+  const name = bot ?? author?.name ?? "Former member";
 
-        {!m.deletedAt && m.attachments.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            {m.attachments.map((a) =>
-              a.mime.startsWith("image/") ? (
-                <a key={a.id} href={`/api/chat/files/${a.id}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md border border-border">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/chat/files/${a.id}`} alt={a.name} loading="lazy" className="max-h-[280px] max-w-[min(360px,70vw)] object-contain" width={a.width ?? undefined} height={a.height ?? undefined} />
-                </a>
-              ) : (
-                <a key={a.id} href={`/api/chat/files/${a.id}?download=1`} className="flex w-[260px] items-center gap-3 rounded-md border border-border bg-well p-2.5 hover:bg-hover">
-                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-tint text-[11px] font-bold text-brand-text uppercase">{a.name.split(".").pop()?.slice(0, 4) ?? "file"}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold">{a.name}</span>
-                    <span className="text-[12px] text-muted">{kb(a.size)} · Download</span>
-                  </span>
-                </a>
-              ),
+  // Body: bubble (design: incoming = surface + border, 4/14/14/14 radius; mine = brand, 14/14/4/14)
+  const body = isCard ? (
+    <>
+      <p className="mb-1 text-[13px] text-text2">created a task</p>
+      <TaskCard taskId={String(m.data!.taskId)} taskKey={String(m.data!.key ?? "")} names={names} />
+    </>
+  ) : m.deletedAt ? (
+    <p className="text-[14px] text-muted italic">This message was deleted.</p>
+  ) : editing ? (
+    <div className="mt-1 w-full max-w-[560px]">
+      <textarea
+        autoFocus
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setEditing(false);
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            const { picked } = toComposer(m.body, names);
+            start(async () => {
+              const r = await editMessageAction(m.id, toStorage(draft, picked));
+              if (!r.ok) setError(r.error);
+              else setEditing(false);
+            });
+          }
+        }}
+        rows={Math.min(8, draft.split("\n").length + 1)}
+        className="w-full rounded-[10px] border border-brand bg-surface p-2 text-[14px] text-text outline-none"
+        aria-label="Edit message"
+      />
+      <p className="text-[12px] text-muted">Enter to save · Esc to cancel</p>
+    </div>
+  ) : m.body ? (
+    <div
+      className={`inline-block max-w-[560px] px-3.5 py-2.5 text-[14px] leading-5 break-words ${
+        mine ? "rounded-[14px_14px_4px_14px] bg-brand text-on-brand [&_a]:text-on-brand [&_a]:underline" : "rounded-[4px_14px_14px_14px] border border-border bg-surface text-text dark:bg-raised"
+      }`}
+    >
+      <MessageText body={m.body} names={names} me={me.id} />
+      {m.editedAt && <span className={`ml-1 text-[11px] ${mine ? "opacity-80" : "text-muted"}`}>(edited)</span>}
+    </div>
+  ) : null;
+
+  const attachments = !m.deletedAt && m.attachments.length > 0 && (
+    <div className={`mt-1 flex flex-wrap gap-2 ${mine ? "justify-end" : ""}`}>
+      {m.attachments.map((a) =>
+        a.mime.startsWith("image/") ? (
+          <figure key={a.id} className="m-0 inline-flex flex-col gap-1.5">
+            <a href={`/api/chat/files/${a.id}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-border">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/chat/files/${a.id}`} alt={a.name} loading="lazy" className="max-h-[280px] max-w-[min(360px,70vw)] object-contain" width={a.width ?? undefined} height={a.height ?? undefined} />
+            </a>
+            <figcaption className="flex items-center gap-1.5 text-[12px] text-muted"><Icon name="image" size={13} />{a.name}{a.size ? ` · ${kb(a.size)}` : ""}</figcaption>
+          </figure>
+        ) : (
+          <div key={a.id} className="flex w-[340px] max-w-full items-center gap-3 rounded-xl border border-border bg-surface py-2.5 pr-2.5 pl-3 dark:bg-raised">
+            <span aria-hidden className="flex h-10 w-10 flex-none flex-col items-center justify-center rounded-[10px] bg-danger-tint text-[9px] font-extrabold text-danger uppercase">
+              <Icon name="file" size={16} />{a.name.split(".").pop()?.slice(0, 4) ?? "file"}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate text-[14px] font-semibold text-text">{a.name}</span>
+              <span className="tnum text-[12px] text-muted">{kb(a.size)}</span>
+            </span>
+            <a href={`/api/chat/files/${a.id}?download=1`} aria-label={`Download ${a.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
+              <Icon name="download" size={17} />
+            </a>
+          </div>
+        ),
+      )}
+    </div>
+  );
+
+  const reactions = m.reactions.length > 0 && (
+    <div className={`mt-1.5 flex flex-wrap gap-1.5 ${mine ? "justify-end" : ""}`}>
+      {m.reactions.map((r) => {
+        const on = r.userIds.includes(me.id);
+        return (
+          <button key={r.emoji} type="button" onClick={() => react(r.emoji)} aria-pressed={on} title={r.userIds.map((u) => names.get(u) ?? "?").join(", ")}
+            className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-[9px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text shadow-[inset_0_0_0_1px_var(--c-brand-text)]" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
+            <span className="text-[14px]">{r.emoji}</span><span className="tnum">{r.userIds.length}</span>
+          </button>
+        );
+      })}
+      <button type="button" onClick={() => setPicker((p) => !p)} aria-label="Add reaction" className="inline-flex h-[26px] w-8 items-center justify-center rounded-full bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">
+        <Icon name="smile" size={15} />
+      </button>
+    </div>
+  );
+
+  const threadLink = !inThread && m.replyCount > 0 && onReply && (
+    <button type="button" onClick={() => onReply(m)} className="mt-1.5 -ml-1 inline-flex items-center gap-2 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover">
+      <Icon name="thread" size={16} className="text-brand-text" />
+      <span className="text-[13px] font-bold text-brand-text">{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</span>
+      {m.lastReplyAt && <span className="tnum text-[12px] text-muted">Last reply {ago(m.lastReplyAt)}</span>}
+      <Icon name="right" size={14} className="text-muted" />
+    </button>
+  );
+
+  const toolBtn = (icon: IconName, label: string, onClick: () => void) => (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text">
+      <Icon name={icon} size={16} />
+    </button>
+  );
+
+  return (
+    <div id={`m-${m.id}`} className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""} ${pending ? "opacity-60" : ""}`}>
+      {mine ? null : (
+        <div className="w-9 flex-none">
+          {!compact && (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-surface font-mono text-[12px] font-bold text-text2 ring-1 ring-border">{"{ }"}</span> : <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />)}
+        </div>
+      )}
+      <div className={`min-w-0 flex-1 ${mine ? "flex flex-col items-end" : ""}`}>
+        {!compact && !mine && (
+          <div className="mb-1 flex items-baseline gap-2">
+            <span className="text-[14px] font-bold text-text">{name}</span>
+            {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">BOT</span>}
+            <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt)}</span>
+            {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />Pinned</span>}
+          </div>
+        )}
+        {body}
+        {attachments}
+        {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
+        {reactions}
+        {threadLink}
+        {mine && !compact && (
+          <div className="mt-1 flex items-center justify-end gap-1.5 text-[12px] text-muted">
+            {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />Pinned</span>}
+            <span className="tnum">{timeOf(m.createdAt)}</span>
+            {readLabel && (
+              <>
+                <span aria-hidden>·</span>
+                <span className={`inline-flex items-center gap-1 ${readLabel.startsWith("Seen") ? "text-brand-text" : ""}`}>
+                  <Icon name={readLabel.startsWith("Seen") ? "checks" : "check"} size={14} strokeWidth={2} />{readLabel.replace("Seen", "Read")}
+                </span>
+              </>
             )}
           </div>
         )}
-
-        {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
-
-        {m.reactions.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {m.reactions.map((r) => {
-              const on = r.userIds.includes(me.id);
-              return (
-                <button key={r.emoji} type="button" onClick={() => react(r.emoji)} title={r.userIds.map((u) => names.get(u) ?? "?").join(", ")}
-                  className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-[12px] font-semibold ${on ? "bg-tint text-brand-text shadow-[inset_0_0_0_1px_var(--c-brand-text)]" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]"}`}>
-                  <span>{r.emoji}</span><span className="tnum">{r.userIds.length}</span>
-                </button>
-              );
-            })}
+        {mine && compact && readLabel && <div className="mt-1 text-[12px] text-muted">{readLabel.replace("Seen", "Read")}</div>}
+        {!mine && readLabel && <div className="mt-0.5 text-[11px] text-muted">{readLabel}</div>}
+        {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
+        {picker && (
+          <div className={`absolute z-20 mt-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay ${mine ? "right-4" : "left-14"}`}>
+            {EMOJI.map((e) => <button key={e} type="button" onClick={() => react(e)} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
           </div>
         )}
-
-        {!inThread && m.replyCount > 0 && onReply && (
-          <button type="button" onClick={() => onReply(m)} className="mt-1 flex items-center gap-2 rounded-md px-1 py-0.5 text-[13px] font-semibold text-brand-text hover:bg-tint">
-            {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
-            {m.lastReplyAt && <span className="font-normal text-muted">Last reply {ago(m.lastReplyAt)}</span>}
-          </button>
-        )}
-        {readLabel && <div className="mt-0.5 text-right text-[11px] text-muted">{readLabel}</div>}
-        {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
       </div>
 
       {!m.deletedAt && !pending && !editing && (
-        <div className="absolute -top-3 right-4 hidden items-center gap-0.5 rounded-md border border-border bg-raised p-0.5 shadow-overlay group-focus-within:flex group-hover:flex">
+        <div className={`absolute -top-3 hidden items-center gap-0.5 rounded-[10px] border border-border bg-raised p-0.5 shadow-overlay group-focus-within:flex group-hover:flex ${mine ? "left-4" : "right-4"}`}>
           {QUICK.map((e) => (
-            <button key={e} type="button" onClick={() => react(e)} className="rounded px-1.5 py-0.5 text-[15px] hover:bg-hover" aria-label={`React ${e}`}>{e}</button>
+            <button key={e} type="button" onClick={() => react(e)} className="rounded-md px-1.5 py-0.5 text-[15px] hover:bg-hover" aria-label={`React ${e}`}>{e}</button>
           ))}
-          <div className="relative">
-            <button type="button" onClick={() => setPicker((p) => !p)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" aria-label="More reactions">＋</button>
-            {picker && (
-              <div className="absolute top-full right-0 z-20 mt-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay">
-                {EMOJI.map((e) => <button key={e} type="button" onClick={() => react(e)} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
-              </div>
-            )}
-          </div>
-          {!inThread && onReply && <button type="button" onClick={() => onReply(m)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Reply in thread">💬</button>}
-          {m.kind === "text" && <button type="button" onClick={() => setTaskModal(true)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Create task from this message">☑</button>}
-          <button type="button" onClick={() => start(async () => { await pinAction(m.id, !m.pinned); })} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title={m.pinned ? "Unpin" : "Pin"}>📌</button>
-          <button type="button" onClick={() => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`)} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Copy link">🔗</button>
-          {mine && m.kind === "text" && (
-            <button type="button" onClick={() => { setDraft(toComposer(m.body, names).text); setEditing(true); }} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Edit">✏️</button>
-          )}
-          {(mine || isOrgAdmin) && (
-            <button type="button" onClick={() => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }} className="rounded px-1.5 py-0.5 text-[13px] hover:bg-hover" title="Delete">🗑️</button>
-          )}
+          {toolBtn("smile", "More reactions", () => setPicker((p) => !p))}
+          {!inThread && onReply && toolBtn("thread", "Reply in thread", () => onReply(m))}
+          {m.kind === "text" && toolBtn("newtask", "Create task from this message", () => setTaskModal(true))}
+          {toolBtn("pin", m.pinned ? "Unpin" : "Pin", () => start(async () => { await pinAction(m.id, !m.pinned); }))}
+          {toolBtn("link", "Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`))}
+          {mine && m.kind === "text" && toolBtn("edit", "Edit", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
+          {(mine || isOrgAdmin) && toolBtn("x", "Delete", () => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); })}
         </div>
       )}
       {taskModal && (
@@ -218,7 +261,7 @@ export function MessageItem({
 function LinkPreview({ p }: { p: Record<string, string> }) {
   if (!p.title && !p.description) return null;
   return (
-    <a href={p.url} target="_blank" rel="noreferrer noopener" className="mt-1.5 flex max-w-[480px] gap-3 rounded-md border-l-4 border-brand-200 bg-well p-2.5 hover:bg-hover">
+    <a href={p.url} target="_blank" rel="noreferrer noopener" className="mt-1.5 flex max-w-[440px] gap-3 rounded-xl border border-border bg-surface p-3 text-text no-underline hover:bg-hover dark:bg-raised">
       <div className="min-w-0 flex-1">
         {p.site && <div className="text-[12px] text-muted">{p.site}</div>}
         {p.title && <div className="truncate text-[14px] font-semibold text-brand-text">{p.title}</div>}
@@ -226,7 +269,7 @@ function LinkPreview({ p }: { p: Record<string, string> }) {
       </div>
       {p.image && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-16 w-16 shrink-0 rounded object-cover" />
+        <img src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-[72px] w-[72px] shrink-0 rounded-[10px] object-cover" />
       )}
     </a>
   );

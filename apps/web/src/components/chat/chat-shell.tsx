@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RealtimeEvent, type ChatMessagePayload, type PresenceState } from "@connect/shared";
+import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
 
@@ -215,7 +216,8 @@ export function ChatShell(props: {
         <aside className={`min-h-0 overflow-hidden border-border bg-surface max-md:border-r md:rounded-2xl md:border ${params.id ? "hidden md:block" : ""}`}>
           <Sidebar activeId={params.id ?? null} onOpen={(id) => router.push(`/chat/${id}`)} />
         </aside>
-        <section className={`min-h-0 overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
+        {/* The conversation draws its own cards (main + thread / details), so this column is transparent */}
+        <section className={`min-h-0 ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
       </div>
     </Ctx.Provider>
   );
@@ -236,60 +238,106 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     ["Direct messages", shown.filter((c) => c.kind === "dm")],
     ["Groups", shown.filter((c) => c.kind === "group")],
   ];
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  // Design .chip: 28px pill, tint + brand text when on
   const chip = (f: Filter, label: string, n?: number) => (
-    <button type="button" onClick={() => setFilter(f)} className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${filter === f ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
+    <button type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${filter === f ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
       {label}
-      {n ? <span className="ml-1 tnum">{n}</span> : null}
+      {n ? <span className={`tnum text-[11px] ${filter === f ? "text-brand-text" : "text-muted"}`}>{n}</span> : null}
     </button>
   );
+  const when = (iso: string | null) => {
+    if (!iso) return "";
+    const d = new Date(iso), now = new Date();
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+    const y = new Date(now); y.setDate(now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return "Yesterday";
+    if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  };
+  const preview = (c: ConvRow) => {
+    if (!c.last_body) return c.last_kind === "card" ? "Task card" : c.last_kind === "system" ? "" : "";
+    const txt = c.last_body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? "someone"}`).replace(/[*_~`]/g, "");
+    return c.last_author === me.id ? `You: ${txt}` : txt;
+  };
+  const badge = (c: ConvRow) =>
+    c.mentions > 0 ? (
+      <span className="tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[11px] font-bold text-white">{c.mentions}</span>
+    ) : c.unread > 0 && !c.muted ? (
+      <span className="tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold text-on-brand">{c.unread > 99 ? "99+" : c.unread}</span>
+    ) : null;
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-3 pt-3">
-        <h2 className="text-[16px] font-bold">Chats</h2>
-        <div className="flex gap-1">
-          <button type="button" onClick={() => setDialog("dm")} className="rounded-md px-2 py-1 text-[13px] font-semibold text-text2 hover:bg-hover" title="New direct message">✎ New</button>
-          {canCreateChannels && <button type="button" onClick={() => setDialog("channel")} className="rounded-md px-2 py-1 text-[13px] font-semibold text-text2 hover:bg-hover" title="New channel">＃</button>}
-        </div>
+      <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
+        <h2 className="flex-1 text-[18px] leading-6 font-bold">Chats</h2>
+        {canCreateChannels && (
+          <button type="button" onClick={() => setDialog("channel")} aria-label="New channel" title="New channel" className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="hash" size={18} /></button>
+        )}
+        <button type="button" onClick={() => setDialog("dm")} aria-label="New message" title="New message" className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="compose" size={18} /></button>
       </div>
-      <button
-        type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent("connect:palette"))}
-        className="mx-3 mt-2 flex h-9 items-center justify-between rounded-md border border-border bg-well px-3 text-[13px] text-muted hover:bg-hover"
-      >
-        Search or jump to… <kbd className="rounded border border-border px-1 text-[11px]">⌘K</kbd>
-      </button>
-      <div className="flex gap-1 px-3 pt-2">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}</div>
-      <nav className="mt-1 flex-1 overflow-y-auto px-2 pb-3" aria-label="Conversations">
+      <div className="px-4">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent("connect:palette"))}
+          className="relative flex h-[38px] w-full items-center rounded-[10px] border border-border bg-well pr-[52px] pl-[34px] text-left text-[13px] text-muted hover:bg-hover"
+        >
+          <Icon name="search" size={16} className="absolute left-[11px]" />
+          Search or jump to…
+          <kbd className="absolute right-2 rounded-md border border-border2 bg-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-text2">⌘K</kbd>
+        </button>
+        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}</div>
+      </div>
+      <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label="Conversations">
         {groups.map(([label, list]) =>
           list.length || (label === "Channels" && filter === "all") ? (
-            <div key={label} className="mt-3">
-              <div className="flex items-center justify-between px-2 pb-1 text-[12px] font-semibold text-muted">
-                {label}
-                {label === "Channels" && <Link href="/chat/browse" className="font-semibold text-brand-text hover:underline">Browse</Link>}
+            <div key={label}>
+              <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
+                <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
+                  className="inline-flex items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
+                  <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} />{label}
+                </button>
+                <span className="flex-1" />
+                {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">Browse</Link>}
+                <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={`Add to ${label}`}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
               </div>
-              {list.map((c) => {
+              {!closed[label] && list.map((c) => {
                 const title = convTitle(c, me.id, names);
-                const other = c.kind === "dm" ? c.member_ids.find((u) => u !== me.id) ?? me.id : null;
+                const on = activeId === c.id;
                 const unread = c.unread > 0 && !c.muted;
+                if (c.kind === "channel" || c.kind === "private")
+                  return (
+                    <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+                      className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
+                      {c.kind === "private" ? <span aria-label="Private" className="w-4 text-center text-[12px]">🔒</span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
+                      <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
+                      {badge(c)}
+                    </button>
+                  );
+                const other = c.kind === "dm" ? c.member_ids.find((u) => u !== me.id) ?? me.id : null;
+                const bold = unread || c.mentions > 0;
                 return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onOpen(c.id)}
-                    className={`flex h-[var(--row)] w-full items-center gap-2 rounded-md px-2 text-left text-[14px] ${activeId === c.id ? "bg-tint text-brand-text" : "hover:bg-hover"}`}
-                  >
-                    {c.kind === "dm" ? (
-                      <Avatar person={people.get(other!)} size={22} presence={presenceOf(other!)} />
+                  <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[7px] text-left ${on ? "bg-tint" : "hover:bg-hover"}`}>
+                    {other ? (
+                      <Avatar person={people.get(other)} size={32} presence={presenceOf(other)} />
                     ) : (
-                      <span className="w-[22px] text-center text-muted">{c.kind === "private" ? "🔒" : c.kind === "group" ? "👥" : "#"}</span>
+                      <span className="flex w-8 justify-center -space-x-2">
+                        {c.member_ids.filter((u) => u !== me.id).slice(0, 2).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={22} /></span>)}
+                      </span>
                     )}
-                    <span className={`flex-1 truncate ${unread ? "font-bold text-text" : c.muted ? "text-muted" : "text-text2"}`}>{title}</span>
-                    {c.mentions > 0 ? (
-                      <span className="min-w-[20px] rounded-full bg-danger px-1.5 text-center text-[11px] leading-5 font-bold text-white tnum">{c.mentions}</span>
-                    ) : unread ? (
-                      <span className="min-w-[20px] rounded-full bg-brand px-1.5 text-center text-[11px] leading-5 font-bold text-on-brand tnum">{c.unread > 99 ? "99+" : c.unread}</span>
-                    ) : null}
+                    <span className="flex min-w-0 flex-1 flex-col gap-px">
+                      <span className="flex items-baseline gap-1.5">
+                        <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
+                        <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{when(c.last_message_at)}</span>
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>{preview(c)}</span>
+                        {badge(c)}
+                      </span>
+                    </span>
                   </button>
                 );
               })}

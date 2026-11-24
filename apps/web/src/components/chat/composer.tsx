@@ -5,6 +5,7 @@ import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { sendMessageAction } from "@/app/(app)/chat/actions";
 import { quickAddAction } from "@/app/(app)/tasks/actions";
 import { useRealtime } from "../realtime-provider";
+import { Icon, type IconName } from "../icons";
 import { Avatar, useChat } from "./chat-shell";
 import { toStorage } from "./message-text";
 
@@ -184,9 +185,25 @@ export function Composer({
     }
   }
 
+  /** Wraps the selection in a markdown marker (or inserts text at the cursor) — the formatting the renderer supports. */
+  function wrap(before: string, after = before) {
+    const el = ta.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, a) + before + text.slice(a, b) + after + text.slice(b);
+    onChange(next);
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + before.length, b + before.length); });
+  }
+  const tool = (icon: IconName, label: string, onClick: () => void) => (
+    <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick} aria-label={label} title={label}
+      className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-text">
+      <Icon name={icon} size={16} />
+    </button>
+  );
+  const sep = <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />;
+
   return (
     <div
-      className="relative rounded-lg border border-border2 bg-surface focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint"
+      className="relative rounded-[14px] border border-border2 bg-surface transition-shadow focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint dark:bg-raised"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -217,6 +234,14 @@ export function Composer({
           ))}
         </div>
       )}
+      <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5 px-2 pt-1.5">
+        {tool("bold", "Bold", () => wrap("**"))}
+        {tool("italic", "Italic", () => wrap("_"))}
+        {tool("strike", "Strikethrough", () => wrap("~"))}
+        {sep}
+        {tool("code", "Code", () => wrap("`"))}
+        {tool("list", "Code block", () => wrap("```\n", "\n```"))}
+      </div>
       <textarea
         ref={ta}
         rows={1}
@@ -242,13 +267,13 @@ export function Composer({
             void send();
           }
         }}
-        className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[14px] leading-5 outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none"
+        className="block max-h-[200px] w-full resize-none bg-transparent px-3.5 pt-2 pb-1.5 text-[14px] leading-5 outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none"
       />
-      <div className="flex items-center gap-1 px-2 pb-2">
+      <div className="flex items-center gap-0.5 px-2 pb-2">
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = ""; }} />
-        <button type="button" onClick={() => fileInput.current?.click()} className="rounded-md px-2 py-1 text-[16px] text-text2 hover:bg-hover" aria-label="Attach a file (up to 2 MB)" title="Attach a file (up to 2 MB)">📎</button>
+        {tool("plus", "Attach a file (up to 2 MB)", () => fileInput.current?.click())}
         <div className="relative">
-          <button type="button" onClick={() => setShowEmoji((s) => !s)} className="rounded-md px-2 py-1 text-[16px] text-text2 hover:bg-hover" aria-label="Emoji">🙂</button>
+          {tool("smile", "Emoji", () => setShowEmoji((s) => !s))}
           {showEmoji && (
             <div className="absolute bottom-full left-0 z-20 mb-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay">
               {EMOJI.map((em) => (
@@ -257,9 +282,13 @@ export function Composer({
             </div>
           )}
         </div>
-        <span className="ml-1 hidden text-[11px] text-muted sm:inline">**bold** _italic_ `code` · Shift+Enter new line · /task to create a task</span>
-        <button type="button" onClick={() => void send()} className="ml-auto rounded-md bg-brand px-3 py-1 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
-          Send
+        {tool("at", "Mention someone", () => wrap(text && !/\s$/.test(text) ? " @" : "@", ""))}
+        {tool("slash", "Commands (/task)", () => wrap(text ? "" : "/", ""))}
+        <span className="flex-1" />
+        {tool("newtask", "Create a task from this message (/task)", () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
+        {sep}
+        <button type="button" onClick={() => void send()} className="inline-flex h-8 items-center gap-2 rounded-[10px] bg-brand pr-3 pl-2.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
+          <Icon name="send" size={15} strokeWidth={2} /> Send
         </button>
       </div>
       {error && <p role="alert" className="px-3 pb-2 text-[13px] text-danger">{error}</p>}

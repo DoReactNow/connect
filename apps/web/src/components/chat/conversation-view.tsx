@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { addMembersAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, updateConversationAction } from "@/app/(app)/chat/actions";
+import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { Modal } from "../modal";
 import { btn, field } from "../ui";
@@ -16,6 +17,7 @@ import { TaskMetaProvider } from "../tasks/task-meta";
 import { QuickAdd } from "../tasks/quick-add";
 import { TaskGroup } from "../tasks/task-list";
 import { TaskDrawer } from "../tasks/task-drawer";
+import { CreateTaskModal } from "../tasks/create-task-modal";
 import { useTaskList } from "../tasks/task-ui";
 
 export interface ConversationInfo {
@@ -214,13 +216,15 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     for (const m of messages) {
       if (!prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString())
         out.push(
-          <div key={`d-${m.id}`} className="my-3 flex items-center gap-3 px-4 text-[12px] font-semibold text-muted">
-            <span className="h-px flex-1 bg-border" />{dayLabel(m.createdAt)}<span className="h-px flex-1 bg-border" />
+          <div key={`d-${m.id}`} role="separator" className="my-3.5 flex items-center gap-3">
+            <span className="h-px flex-1 bg-border" />
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-text2">{dayLabel(m.createdAt)}</span>
+            <span className="h-px flex-1 bg-border" />
           </div>,
         );
       if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
         dividerShown = true;
-        out.push(<div key={`n-${m.id}`} className="my-1 flex items-center gap-3 px-4 text-[12px] font-semibold text-danger"><span className="h-px flex-1 bg-danger/40" />New messages</div>);
+        out.push(<div key={`n-${m.id}`} role="separator" aria-label="New messages" className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />New messages</div>);
       }
       const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString());
       out.push(<MessageItem key={m.clientId ?? m.id} m={m} compact={compact} onReply={(x) => setThread(x.id)} highlight={focusId === m.id} readLabel={myLast?.id === m.id ? readLabel : null} />);
@@ -229,29 +233,45 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     return out;
   }, [messages, me.id, focusId, myLast?.id, readLabel]);
 
-  const tabCls = (t: typeof tab) => `border-b-2 px-1 pb-2 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
+  const tabCls = (t: typeof tab) => `inline-flex h-10 items-center gap-1.5 border-b-2 px-0.5 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
+  const ib = "inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text";
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-b border-border bg-surface px-4 pt-3">
-          <div className="flex items-center gap-2">
-            <Link href="/chat" className="mr-1 text-[13px] font-semibold text-brand-text md:hidden">←</Link>
-            {dmOther ? <Avatar person={people.get(dmOther)} size={28} presence={presenceOf(dmOther)} /> : <span className="text-[18px] text-muted">{info.kind === "private" ? "🔒" : info.kind === "group" ? "👥" : "#"}</span>}
-            <h1 className="truncate text-[17px] font-bold">{title}</h1>
-            {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] text-muted">Archived</span>}
-            {conv?.muted && <span className="text-[12px] text-muted" title="Muted">🔕</span>}
-            <button type="button" onClick={() => setDetails((d) => !d)} className="ml-auto rounded-md px-2 py-1 text-[13px] font-semibold text-text2 hover:bg-hover" aria-expanded={details}>
-              👤 {info.memberIds.length}
+    // Design: the conversation is one card; thread / details open as their own cards beside it (12px gap)
+    <div className="flex h-full min-h-0 md:gap-3">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border">
+        <header className="border-b border-border bg-surface px-5 pt-3.5">
+          <div className="flex items-center gap-3">
+            <Link href="/chat" aria-label="Back to chats" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover md:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+            {dmOther && <Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} />}
+            <div className="min-w-0 flex-1">
+              <h1 className="flex items-center gap-1.5 text-[18px] leading-6 font-bold">
+                {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span aria-label="Private" className="text-[15px]">🔒</span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
+                <span className="truncate">{title}</span>
+                {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
+                {conv?.muted && <span className="text-[12px] font-normal text-muted" title="Muted">🔕</span>}
+              </h1>
+              {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
+              {dmOther && !info.topic && <DmStatus userId={dmOther} />}
+            </div>
+            <button type="button" onClick={() => setDetails((d) => !d)} aria-label={`${info.memberIds.length} members`} className="hidden items-center gap-1.5 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover sm:inline-flex">
+              <span className="flex -space-x-1.5">
+                {info.memberIds.slice(0, 3).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={26} /></span>)}
+              </span>
+              <span className="tnum text-[13px] font-semibold text-text2">{info.memberIds.length}</span>
             </button>
+            <span className="flex gap-0.5">
+              <Link href={`/search?in=${info.id}`} aria-label="Search in this conversation" title="Search in this conversation" className={ib}><Icon name="search" size={18} /></Link>
+              <button type="button" onClick={() => setTab("pins")} aria-label="Pinned messages" title="Pinned" className={ib}><Icon name="pin" size={18} /></button>
+              {info.kind !== "dm" && <button type="button" onClick={() => setDetails(true)} aria-label="Add people" title="Add people" className={ib}><Icon name="userplus" size={18} /></button>}
+              <button type="button" onClick={() => setDetails((d) => !d)} aria-label={details ? "Hide details panel" : "Show details panel"} aria-pressed={details} title="Details" className={`${ib} ${details ? "bg-tint text-brand-text hover:bg-tint hover:text-brand-text" : ""}`}><Icon name="panel" size={18} /></button>
+            </span>
           </div>
-          {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
-          {dmOther && <DmStatus userId={dmOther} />}
-          <div className="mt-2 flex gap-4">
-            <button type="button" className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
-            <button type="button" className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
-            <button type="button" className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum text-muted">{pins.length}</span> : null}</button>
-            <button type="button" className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks</button>
+          <div role="tablist" aria-label="Conversation views" className="mt-2 flex gap-[22px]">
+            <button type="button" role="tab" aria-selected={tab === "messages"} className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
+            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks</button>
+            <button type="button" role="tab" aria-selected={tab === "files"} className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
+            <button type="button" role="tab" aria-selected={tab === "pins"} className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{pins.length}</span> : null}</button>
           </div>
         </header>
 
@@ -259,7 +279,9 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
           <>
             <div
               ref={scroller}
-              className="flex-1 overflow-y-auto pb-2"
+              role="log"
+              aria-label={`Messages in ${title}`}
+              className="flex-1 overflow-y-auto bg-well px-4 pt-2 pb-3 sm:px-6"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -269,15 +291,22 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
               {hasMore ? (
                 <div className="py-3 text-center"><button type="button" onClick={() => void loadOlder()} className={`${btn.secondary} h-8 px-3 text-[13px]`}>Load earlier messages</button></div>
               ) : (
-                <div className="px-4 pt-6 pb-2">
+                <div className="pt-6 pb-2">
                   <h2 className="text-[18px] font-bold">{info.kind === "dm" ? `Your conversation with ${title}` : info.kind === "group" ? "This is the start of your group" : `This is the start of #${info.name}`}</h2>
                   <p className="text-[13px] text-text2">{info.topic ?? (info.kind === "channel" ? "Everyone in the organisation can find and join this channel." : "Only the people here can see these messages.")}</p>
                 </div>
               )}
               {rendered}
             </div>
-            <div className="px-4 pb-3">
-              <div className="h-5 text-[12px] text-muted">{typingNames.length ? `${typingNames.slice(0, 3).join(", ")} ${typingNames.length > 1 ? "are" : "is"} typing…` : ""}</div>
+            <div className="bg-well px-3 pb-4 sm:px-5">
+              <div className="flex h-5 items-center gap-2 px-1 text-[12px] text-text2">
+                {typingNames.length ? (
+                  <>
+                    <span aria-hidden className="flex gap-0.5">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: `${i * 120}ms` }} />)}</span>
+                    <span><strong className="font-semibold">{typingNames.slice(0, 3).join(", ")}</strong> {typingNames.length > 1 ? "are" : "is"} typing…</span>
+                  </>
+                ) : null}
+              </div>
               {info.archived ? (
                 <p className="rounded-md bg-well p-3 text-center text-[13px] text-muted">This channel is archived. You can read it, but not post.</p>
               ) : info.isMember ? (
@@ -370,19 +399,19 @@ function ThreadPanel({ rootId, info, onClose }: { rootId: string; info: Conversa
     end.current?.scrollIntoView({ block: "end" });
   }, [replies.length]);
   return (
-    <aside className="flex w-full max-w-[400px] min-w-[300px] flex-col border-l border-border bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none" aria-label="Thread">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 className="font-bold">Thread</h2>
-        <button type="button" onClick={onClose} aria-label="Close thread" className="rounded-md px-2 py-1 text-text2 hover:bg-hover">✕</button>
+    <aside className="flex w-full max-w-[400px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Thread">
+      <div className="flex items-center justify-between border-b border-border py-3 pr-3 pl-5">
+        <h2 className="text-[15px] font-bold">Thread</h2>
+        <button type="button" onClick={onClose} aria-label="Close thread" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
       </div>
-      <div className="flex-1 overflow-y-auto py-2">
+      <div className="flex-1 overflow-y-auto bg-well px-4 py-2">
         {root ? <MessageItem m={root} compact={false} inThread /> : <p className="p-4 text-[13px] text-muted">Loading…</p>}
-        {replies.length > 0 && <div className="my-2 flex items-center gap-3 px-4 text-[12px] text-muted"><span className="h-px flex-1 bg-border" />{replies.length} {replies.length === 1 ? "reply" : "replies"}<span className="h-px flex-1 bg-border" /></div>}
+        {replies.length > 0 && <div className="my-3 flex items-center gap-3 text-[12px] font-semibold text-text2"><span className="h-px flex-1 bg-border" /><span className="rounded-full border border-border bg-surface px-3 py-1">{replies.length} {replies.length === 1 ? "reply" : "replies"}</span><span className="h-px flex-1 bg-border" /></div>}
         {replies.map((m, i) => <MessageItem key={m.clientId ?? m.id} m={m} inThread compact={Boolean(i && replies[i - 1]!.authorId === m.authorId)} />)}
         <div ref={end} />
       </div>
       {info.isMember && !info.archived && (
-        <div className="p-3">
+        <div className="bg-well p-3">
           <Composer
             conversationId={info.id}
             threadRootId={rootId}
@@ -426,8 +455,9 @@ function FilesTab({ conversationId }: { conversationId: string }) {
 
 function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClose: () => void; muted: boolean }) {
   const router = useRouter();
-  const { me, people, isOrgAdmin, refresh } = useChat();
+  const { me, people, isOrgAdmin, refresh, statuses } = useChat();
   const presenceOf = usePresenceOf();
+  const [assignTo, setAssignTo] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -447,11 +477,45 @@ function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClos
       }
     });
   return (
-    <aside className="w-full max-w-[320px] min-w-[260px] overflow-y-auto border-l border-border bg-surface p-4 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none" aria-label="Details">
+    <aside className="w-full max-w-[340px] min-w-[280px] overflow-y-auto bg-surface p-5 pt-3 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Details">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-bold">Details</h2>
-        <button type="button" onClick={onClose} aria-label="Close details" className="rounded-md px-2 py-1 text-text2 hover:bg-hover">✕</button>
+        <h2 className="text-[15px] font-bold">{info.kind === "dm" ? "Profile" : "Details"}</h2>
+        <button type="button" onClick={onClose} aria-label="Close details" className="-mr-2 inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
       </div>
+      {info.kind === "dm" && (() => {
+        // Design: profile card — banner, 72px avatar, name, role, status chips, Message / Assign / Email
+        const otherId = info.memberIds.find((u) => u !== me.id) ?? me.id;
+        const p = people.get(otherId);
+        const pres = presenceOf(otherId);
+        const st = statuses[otherId];
+        const label = pres === "dnd" ? "Do not disturb" : pres === "online" ? "Available" : pres === "idle" ? "Away" : "Offline";
+        return (
+          <div className="-mx-5 mb-4 border-b border-border px-5 pb-4">
+            <div className="-mx-2 h-[88px] rounded-[14px] bg-[linear-gradient(120deg,var(--brand-100),var(--brand-200))] dark:bg-[linear-gradient(120deg,var(--brand-900),var(--brand-800))]" />
+            <div className="-mt-9">
+              <span className="inline-flex rounded-full ring-4 ring-surface"><Avatar person={p} size={72} presence={pres} /></span>
+              <div className="mt-2.5 text-[20px] leading-[26px] font-bold">{p?.name ?? "Former member"}</div>
+              <div className="mt-0.5 text-[13px] text-text2 capitalize">{p?.role ?? ""}</div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <span className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold ${pres === "online" ? "bg-success-tint text-success" : "bg-hover text-text2"}`}>
+                  <span className={`h-[7px] w-[7px] rounded-full ${pres === "online" ? "bg-online" : pres === "idle" ? "bg-away" : pres === "dnd" ? "bg-busy" : "bg-offline"}`} />{label}
+                </span>
+                {st?.text && <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-hover px-2.5 text-[12px] font-semibold text-text">{st.emoji} {st.text}</span>}
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setAssignTo(otherId)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />Assign</button>
+                {p?.email && <a href={`mailto:${p.email}`} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="mail" size={15} />Email</a>}
+              </div>
+              {p?.email && (
+                <div className="mt-4">
+                  <h3 className="mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Contact</h3>
+                  <div className="flex items-center gap-2.5 py-1 text-[13px]"><Icon name="mail" size={16} className="text-muted" /><span className="w-[84px] text-text2">Email</span><a href={`mailto:${p.email}`} className="min-w-0 flex-1 truncate font-medium text-brand-text">{p.email}</a></div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
       {canAdmin && (
         <div className="mb-4 flex flex-col gap-2">
           {info.kind !== "group" && (
@@ -501,6 +565,7 @@ function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClos
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
+      {assignTo && <CreateTaskModal onClose={() => setAssignTo(null)} assigneeId={assignTo} />}
       {adding && (
         <Modal title="Add people" onClose={() => setAdding(false)}>
           <PeoplePicker selected={picked} onChange={setPicked} exclude={info.memberIds} />
