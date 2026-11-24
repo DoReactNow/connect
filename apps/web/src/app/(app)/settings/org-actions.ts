@@ -64,9 +64,10 @@ export async function saveLocation(form: FormData): Promise<R> {
 }
 
 export async function deleteLocation(id: string): Promise<R> {
-  const { org } = await requireAdmin();
+  const { org, user } = await requireAdmin();
   await withOrg(org.id, (tx) => tx.delete(schema.locations).where(eq(schema.locations.id, id)));
   invalidateIpCache(org.id);
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "org.location_deleted", targetId: id });
   revalidatePath("/settings/teams");
   return { ok: true };
 }
@@ -95,8 +96,9 @@ export async function saveTeam(input: { id?: string; name: string; description?:
 }
 
 export async function deleteTeam(id: string): Promise<R> {
-  const { org } = await requireAdmin();
+  const { org, user } = await requireAdmin();
   await withOrg(org.id, (tx) => tx.delete(schema.teams).where(eq(schema.teams.id, id)));
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "org.team_deleted", targetId: id });
   revalidatePath("/settings/teams");
   return { ok: true };
 }
@@ -164,9 +166,10 @@ export async function deleteIpRule(id: string): Promise<R> {
 }
 
 export async function toggleIpRule(id: string, enabled: boolean): Promise<R> {
-  const { org } = await requireAdmin();
+  const { org, user } = await requireAdmin();
   await withOrg(org.id, (tx) => tx.update(schema.ipRules).set({ enabled }).where(eq(schema.ipRules.id, id)));
   invalidateIpCache(org.id);
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "access.ip_rule_toggled", targetId: id, data: { enabled } });
   revalidatePath("/settings/access");
   return { ok: true };
 }

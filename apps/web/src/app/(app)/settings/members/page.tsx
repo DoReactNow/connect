@@ -1,0 +1,51 @@
+import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { can, getDb, schema, withOrg } from "@connect/db";
+import { inviteStatus, listInvites, listMembers } from "@connect/db/people";
+import { appUrl } from "@/lib/mail";
+import { requireOrg } from "@/lib/session";
+import { MembersAdmin } from "./members-admin";
+
+export const dynamic = "force-dynamic";
+
+export default async function MembersPage() {
+  const { org, role, user } = await requireOrg();
+  if (!can(role, "members.manage")) redirect("/settings/profile");
+  const db = getDb();
+  const [members, invites, teams, teamRows] = await Promise.all([
+    listMembers(db, org.id),
+    listInvites(db, org.id),
+    withOrg(org.id, (tx) => tx.select({ id: schema.teams.id, name: schema.teams.name }).from(schema.teams).where(eq(schema.teams.organizationId, org.id))),
+    withOrg(org.id, (tx) => tx.select({ userId: schema.teamMembers.userId, teamId: schema.teamMembers.teamId }).from(schema.teamMembers).where(eq(schema.teamMembers.organizationId, org.id))),
+  ]);
+  const teamName = new Map(teams.map((t) => [t.id, t.name]));
+  return (
+    <MembersAdmin
+      orgName={org.name}
+      meId={user.id}
+      myRole={role}
+      teams={teams}
+      members={members.map((m) => ({
+        userId: m.userId,
+        name: m.name || m.email,
+        email: m.email,
+        role: m.role,
+        joinedAt: m.joinedAt.toISOString(),
+        lastActiveAt: (m.lastActiveAt ?? m.lastSession)?.toISOString() ?? null,
+        deactivated: Boolean(m.deactivatedAt),
+        twoFactor: Boolean(m.twoFactor),
+        teams: teamRows.filter((t) => t.userId === m.userId).map((t) => teamName.get(t.teamId) ?? "").filter(Boolean),
+      }))}
+      invites={invites.map(({ inv, inviter }) => ({
+        id: inv.id,
+        email: inv.email,
+        role: inv.role ?? "member",
+        status: inviteStatus(inv),
+        expiresAt: inv.expiresAt.toISOString(),
+        inviter: inviter ?? "",
+        team: inv.teamId ? (teamName.get(inv.teamId) ?? null) : null,
+        url: appUrl(`/invite/${inv.id}`),
+      }))}
+    />
+  );
+}

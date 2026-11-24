@@ -16,8 +16,8 @@ export function ResetPasswordPage({ email }: { email: string }) {
       <PasswordResetForm
         initialEmail={email}
         onDone={async (e, password) => {
-          const { error } = await authClient.signIn.email({ email: e, password });
-          router.push(error ? `/sign-in?email=${encodeURIComponent(e)}&reset=1` : "/");
+          const { data, error } = await authClient.signIn.email({ email: e, password });
+          router.push(error ? `/sign-in?email=${encodeURIComponent(e)}&reset=1` : data && "twoFactorRedirect" in data ? "/sign-in/two-factor" : "/");
           router.refresh();
         }}
       />

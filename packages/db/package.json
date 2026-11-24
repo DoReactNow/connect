@@ -11,7 +11,10 @@
     "./access": "./src/access/index.ts",
     "./tasks": "./src/tasks/index.ts",
     "./quickadd": "./src/tasks/quickadd.ts",
-    "./people": "./src/people/index.ts"
+    "./people": "./src/people/index.ts",
+    "./roles": "./src/roles.ts",
+    "./csv": "./src/people/csv.ts",
+    "./org-templates": "./src/people/templates.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

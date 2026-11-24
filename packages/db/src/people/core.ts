@@ -9,6 +9,7 @@ import { audit, schema, withOrg, type Db } from "../index";
 import { can, isRole, type Role } from "../roles";
 import { createChannel, ensureDefaultChannels, newChatEffects } from "../chat/index";
 import { EMAIL_RE } from "./csv";
+import { ORG_TEMPLATES, slugProblem, type OrgTemplate } from "./templates";
 
 export class PeopleError extends Error {
   constructor(message: string, public status = 400) {
@@ -284,35 +285,6 @@ export async function listInvites(db: Db, orgId: string) {
 }
 
 // ---------- create organisation ----------
-
-export const ORG_TEMPLATES = {
-  sales: { label: "Sales", channels: ["general", "sales-pipeline", "deals-won", "leads"], projects: ["Pipeline follow-ups"] },
-  support: { label: "Support", channels: ["general", "support-escalations", "customer-feedback"], projects: ["Ticket queue"] },
-  engineering: { label: "Engineering", channels: ["general", "frontend", "backend", "incidents", "releases"], projects: ["Sprint board", "Bugs"] },
-  hr: { label: "HR", channels: ["general", "announcements", "hiring", "people-ops"], projects: ["Hiring pipeline", "Onboarding"] },
-  general: { label: "General", channels: ["general", "random", "announcements"], projects: ["Team to-dos"] },
-  empty: { label: "Start empty", channels: ["general"], projects: [] },
-} as const satisfies Record<string, { label: string; channels: readonly string[]; projects: readonly string[] }>;
-export type OrgTemplate = keyof typeof ORG_TEMPLATES;
-
-const RESERVED_SLUGS = new Set(["admin", "api", "app", "www", "hrm", "join", "invite", "sign-in", "settings", "chat", "tasks", "leads", "help", "support", "connect", "static", "_next"]);
-
-export function slugify(name: string) {
-  return name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^\w\s-]/g, "")
-    .replace(/[\s_]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 40);
-}
-
-export function slugProblem(slug: string): string | null {
-  if (!/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/.test(slug)) return "Use 3–40 lower-case letters, numbers or dashes";
-  if (RESERVED_SLUGS.has(slug)) return "That address is reserved";
-  return null;
-}
 
 export async function slugAvailable(db: Db, slug: string) {
   if (slugProblem(slug)) return false;

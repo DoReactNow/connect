@@ -12,7 +12,11 @@ export default async function SettingsLayout({ children }: { children: React.Rea
       <nav aria-label="Settings" className="flex flex-wrap gap-1">
         <Link href="/settings/profile" className={tab}>My profile</Link>
         <Link href="/settings/notifications" className={tab}>Notifications</Link>
+        <Link href="/settings/security" className={tab}>Security</Link>
         {admin && <Link href="/settings" className={tab}>General</Link>}
+        {admin && <Link href="/settings/members" className={tab}>Members</Link>}
+        {admin && <Link href="/settings/roles" className={tab}>Roles</Link>}
+        {admin && <Link href="/settings/audit" className={tab}>Audit log</Link>}
         {admin && <Link href="/settings/chat" className={tab}>Chat</Link>}
         {admin && <Link href="/settings/teams" className={tab}>Teams &amp; locations</Link>}
         {admin && <Link href="/settings/tasks" className={tab}>Tasks</Link>}

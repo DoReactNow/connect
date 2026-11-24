@@ -23,6 +23,20 @@ async function logBlocked(orgId: string, userId: string, ip: string | null, reas
   await audit(getDb(), { organizationId: orgId, actorUserId: userId, action: "access.ip_blocked", ipAddress: ip, data: { reason } }).catch(() => {});
 }
 
+/** "Last active" in Members admin: written at most every 5 minutes per person + org. */
+const touched = new Map<string, number>();
+export async function touchLastActive(orgId: string, userId: string) {
+  const key = `${orgId}:${userId}`;
+  const now = Date.now();
+  if ((touched.get(key) ?? 0) > now - 5 * 60_000) return;
+  touched.set(key, now);
+  await getDb()
+    .update(schema.members)
+    .set({ lastActiveAt: new Date(now) })
+    .where(and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, userId)))
+    .catch(() => {});
+}
+
 /** For pages and server actions: redirect to /blocked when this network isn't allowed. */
 export async function enforceIp(orgId: string, userId: string, role: string) {
   const ip = await clientIp();
@@ -39,11 +53,17 @@ export async function apiAuth() {
   if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
   const m = await getDb().query.members.findFirst({ where: and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, s.user.id)) });
   if (!m) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (m.deactivatedAt) return Response.json({ error: "Your access to this organisation is switched off. Ask an admin to reactivate you." }, { status: 403 });
+  if (!s.user.twoFactorEnabled) {
+    const st = await getDb().query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, orgId), columns: { require2fa: true } });
+    if (st?.require2fa) return Response.json({ error: "Your organisation requires two-step sign-in. Set it up at Settings → Security on the web, then sign in again.", code: "2fa_required" }, { status: 403 });
+  }
   const ip = await clientIp();
   const d = await checkIpAccess(getDb(), orgId, s.user.id, m.role, ip);
   if (!d.allowed) {
     await logBlocked(orgId, s.user.id, ip, d.reason);
     return Response.json({ error: "Connect isn't available on this network" }, { status: 403 });
   }
+  void touchLastActive(orgId, s.user.id);
   return { s, orgId, role: m.role };
 }

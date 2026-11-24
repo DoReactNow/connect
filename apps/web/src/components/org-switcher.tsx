@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -28,7 +29,7 @@ export function OrgSwitcher({ current }: { current: { id: string; name: string }
     router.refresh();
   }
 
-  const many = (orgs?.length ?? 0) > 1;
+  const many = true; // always opens: switch organisation or create a new one (Phase 6)
 
   return (
     <div ref={ref} className="relative">
@@ -61,6 +62,13 @@ export function OrgSwitcher({ current }: { current: { id: string; name: string }
               </button>
             </li>
           ))}
+          <li role="separator" className="my-1 h-px bg-border" />
+          <li>
+            <Link href="/create-organisation" onClick={() => setOpen(false)} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] hover:bg-hover">
+              <span aria-hidden className="inline-flex h-6 w-6 items-center justify-center rounded bg-well text-[14px] font-bold text-text2">+</span>
+              <span className="flex-1">Create organisation</span>
+            </Link>
+          </li>
         </ul>
       )}
     </div>

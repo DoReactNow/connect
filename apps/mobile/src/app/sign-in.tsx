@@ -7,7 +7,10 @@ import { Button, Field, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { authClient } from "@/lib/auth-client";
 
-type Mode = "password" | "code" | "verify" | "reset";
+type Mode = "password" | "code" | "verify" | "reset" | "twofa";
+
+/** Better Auth answers { twoFactorRedirect: true } when the person has two-step sign-in on (Phase 6). */
+const needs2fa = (d: unknown) => Boolean(d && typeof d === "object" && "twoFactorRedirect" in d);
 
 /** Sign in with email + password, or an email code (no password needed), or set / reset a password. */
 export default function SignIn() {
@@ -15,6 +18,8 @@ export default function SignIn() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [totp, setTotp] = useState("");
+  const [backup, setBackup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const clean = () => email.trim().toLowerCase();
@@ -27,7 +32,8 @@ export default function SignIn() {
     setError(null);
     const r = await authClient.signIn.email({ email: clean(), password });
     setBusy(false);
-    if (r.error) setError(r.error.status === 429 ? "Too many attempts — wait a minute." : "Wrong email or password. No password yet? Tap “Forgot password” to set one.");
+    if (r.error) return setError(r.error.status === 429 ? "Too many attempts — wait a minute." : "Wrong email or password. No password yet? Tap “Forgot password” to set one.");
+    if (needs2fa(r.data)) go("twofa");
   };
   const sendCode = async () => {
     if (!validEmail()) return setError("Enter your work email");
@@ -44,7 +50,16 @@ export default function SignIn() {
     setError(null);
     const r = await authClient.signIn.emailOtp({ email, otp: code.trim() });
     setBusy(false);
-    if (r.error) setError(r.error.message ?? "That code didn't work");
+    if (r.error) return setError(r.error.message ?? "That code didn't work");
+    if (needs2fa(r.data)) go("twofa");
+  };
+  const verify2fa = async () => {
+    setBusy(true);
+    setError(null);
+    const c = totp.trim();
+    const r = backup ? await authClient.twoFactor.verifyBackupCode({ code: c, trustDevice: true }) : await authClient.twoFactor.verifyTotp({ code: c, trustDevice: true });
+    setBusy(false);
+    if (r.error) setError(r.error.status === 429 ? "Too many tries — wait a few seconds." : backup ? "That backup code didn't work (each works once)." : "That code isn't right — try the newest one from your app.");
   };
   const go = (m: Mode) => {
     setError(null);
@@ -84,6 +99,15 @@ export default function SignIn() {
                 <Button kind="secondary" label="Use a different email" onPress={() => { setCode(""); go("code"); }} />
               </>
             )}
+            {mode === "twofa" && (
+              <>
+                <T tone="text2">{backup ? "Enter one of the backup codes you saved." : "Two-step sign-in is on. Enter the 6-digit code from your authenticator app."}</T>
+                <Field accessibilityLabel={backup ? "Backup code" : "Authenticator code"} placeholder={backup ? "Backup code" : "123456"} keyboardType={backup ? "default" : "number-pad"} autoCapitalize="none" textContentType="oneTimeCode" autoComplete="one-time-code" maxLength={backup ? 20 : 6} value={totp} onChangeText={setTotp} onSubmitEditing={() => void verify2fa()} style={{ letterSpacing: 6, fontSize: 22 }} />
+                <Button label="Sign in" onPress={() => void verify2fa()} busy={busy} disabled={totp.trim().length < 6} />
+                <Button kind="secondary" label={backup ? "Use my authenticator app" : "Lost your phone? Use a backup code"} onPress={() => { setTotp(""); setBackup((b) => !b); setError(null); }} />
+                <Button kind="secondary" label="Start again" onPress={() => { setTotp(""); setBackup(false); go("password"); }} />
+              </>
+            )}
             {mode === "reset" && (
               <>
                 <T tone="text2">We’ll email you a code, then you choose a new password. Use this the first time too.</T>
@@ -95,7 +119,7 @@ export default function SignIn() {
                     if (r.error) {
                       setEmail(e);
                       go("password");
-                    }
+                    } else if (needs2fa(r.data)) go("twofa");
                   }}
                 />
               </>

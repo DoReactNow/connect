@@ -1,5 +1,5 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { isAdminRole, schema, withOrg, type Tx } from "@connect/db";
 import { TaskError, newTaskEffects, viewerFor, type TaskEffects, type Viewer } from "@connect/db/tasks";
 import { ChatError } from "@connect/db/chat";
@@ -39,7 +39,7 @@ export async function teamsAndPeople(tx: Tx, orgId: string) {
       .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.members.role })
       .from(schema.members)
       .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
-      .where(eq(schema.members.organizationId, orgId))
+      .where(and(eq(schema.members.organizationId, orgId), isNull(schema.members.deactivatedAt))) // deactivated people can't be picked
       .orderBy(asc(schema.users.name)),
     tx.select().from(schema.teams).where(eq(schema.teams.organizationId, orgId)).orderBy(asc(schema.teams.name)),
     tx.select().from(schema.projects).where(eq(schema.projects.organizationId, orgId)).orderBy(asc(schema.projects.name)),

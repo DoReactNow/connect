@@ -1,4 +1,8 @@
+import Link from "next/link";
+import { getDb, ROLE_LABELS, type Role } from "@connect/db";
+import { pendingInvitesFor } from "@connect/db/people";
 import { Logo } from "@/components/logo";
+import { btn } from "@/components/ui";
 import { requireSession } from "@/lib/session";
 import { SignOutButton } from "./sign-out";
 
@@ -6,15 +10,37 @@ export const dynamic = "force-dynamic";
 
 export default async function NoOrg() {
   const { user } = await requireSession();
+  const invites = await pendingInvitesFor(getDb(), user.email);
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-[440px] max-w-full rounded-[20px] border border-border bg-surface p-9">
         <Logo size={36} />
-        <h1 className="mt-7 mb-1.5 text-[22px] font-bold">You’re not in an organisation yet</h1>
-        <p className="text-[13px] text-text2">
-          You signed in as <strong className="text-text">{user.email}</strong>, but this email isn’t part of any organisation on Connect.
-          Ask your admin to invite you, or sign in with your work email.
-        </p>
+        {invites.length > 0 ? (
+          <>
+            <h1 className="mt-7 mb-1.5 text-[22px] font-bold">You’ve been invited</h1>
+            <p className="text-[13px] text-text2">Signed in as <strong className="text-text">{user.email}</strong>.</p>
+            <ul className="mt-4 flex flex-col gap-2">
+              {invites.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{i.orgName}</div>
+                    <div className="text-[12px] text-text2">as {ROLE_LABELS[(i.role ?? "member") as Role] ?? "Member"}</div>
+                  </div>
+                  <Link href={`/invite/${i.id}`} className={`${btn.primary} h-9 px-3 text-[13px]`}>View invite</Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <h1 className="mt-7 mb-1.5 text-[22px] font-bold">You’re not in an organisation yet</h1>
+            <p className="text-[13px] text-text2">
+              You signed in as <strong className="text-text">{user.email}</strong>, but this email isn’t part of any organisation on Connect.
+              Ask your admin to invite you, sign in with your work email, or set up a new organisation for your team.
+            </p>
+          </>
+        )}
+        <Link href="/create-organisation" className={`${btn.secondary} mt-6 h-11 w-full text-sm`}>Create an organisation</Link>
         <SignOutButton />
       </div>
     </div>
