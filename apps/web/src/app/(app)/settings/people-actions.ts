@@ -5,7 +5,7 @@ import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
 import {
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
-  revokeInvite, signOutEverywhere, type Actor, type CsvUserRow,
+  revokeInvite, signOutEverywhere, updateInviteLink, type Actor, type CsvUserRow, type InviteLink,
 } from "@connect/db/people";
 import { logError } from "@connect/shared";
 import { clientIp } from "@/lib/access";
@@ -309,3 +309,27 @@ export async function setSessionTimeout(days: number): Promise<R> {
   return { ok: true, message: days === 1 ? "People are signed out after a day without using a device." : `People are signed out after ${days} days without using a device.` };
 }
 const db = () => getDb();
+
+// ---------- invite link (/join/<token>) ----------
+
+export type InviteLinkState = { url: string | null; domains: string[] };
+type InviteLinkOp = "enable" | "disable" | "reset" | { domains: string };
+const linkState = (l: InviteLink): InviteLinkState => ({ url: l.token ? appUrl(`/join/${l.token}`) : null, domains: l.domains });
+
+/** Members → Invite people → Invite link, and the wizard's "Or share a link": turn on / off, reset, allowed domains. */
+export async function inviteLinkAction(op: InviteLinkOp): Promise<{ ok: true; link: InviteLinkState; message: string } | { ok: false; error: string }> {
+  const { ctx, actor } = await ctxFor("members.invite");
+  const isDomains = typeof op === "object" && op !== null && typeof op.domains === "string";
+  if (!isDomains && op !== "enable" && op !== "disable" && op !== "reset") return { ok: false, error: "Unknown change" };
+  try {
+    const l = await updateInviteLink(getDb(), ctx.org.id, actor, isDomains ? { kind: "domains", domains: (op as { domains: string }).domains } : { kind: op as "enable" | "disable" | "reset" });
+    revalidatePath("/settings/members");
+    const message = isDomains
+      ? l.domains.length ? `Only ${l.domains.map((d) => `@${d}`).join(", ")} emails can join with the link.` : "Anyone with the link can join."
+      : { enable: "Invite link is on — anyone with it can join as Member.", disable: "Invite link is off — it no longer works.", reset: "New link made — the old one no longer works." }[op as "enable" | "disable" | "reset"];
+    return { ok: true, link: linkState(l), message };
+  } catch (e) {
+    if (e instanceof PeopleError) return { ok: false, error: e.message };
+    throw e;
+  }
+}

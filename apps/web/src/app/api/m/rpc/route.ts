@@ -11,6 +11,7 @@ import * as tasks from "@/app/(app)/tasks/actions";
 import * as org from "@/app/(app)/settings/org-actions";
 import * as notif from "@/app/(app)/settings/notification-actions";
 import * as home from "@/app/(app)/home-actions";
+import * as pins from "@/app/(app)/pin-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.remind": chat.setReminderAction, // (messageId, "20m" | "1h" | "3h" | "tomorrow" | ISO time)
   "chat.cancelReminder": chat.cancelReminderAction,
   "chat.reminders": chat.myRemindersAction,
+  "chat.pinConversation": pins.pinConversationAction,
   // leads
   "lead.update": leads.updateLeadAction,
   "lead.logReply": leads.logReplyAction,

@@ -2,54 +2,65 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { importLocalPinsAction, setPinAction } from "@/app/(app)/pin-actions";
 import { NewProjectDialog } from "./project-dialog";
 import { NewTaskButton } from "./new-task-button";
 import { Icon, type IconName } from "../icons";
 import { useTaskList, useTasks } from "./task-ui";
 
-// ★ Favourite projects: kept in this browser (per person, per device) and listed first in the Tasks menu
+// ★ Favourite projects: saved to the person's account (user_pins) and listed first in the Tasks menu.
+// Older versions kept them in this browser — moved up once on first load (if the account has none), then cleared.
 const FAV_KEY = "connect:fav-projects";
-const FAV_EVENT = "connect:fav-projects";
-function readFavs(): string[] {
-  try {
-    return JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]") as string[];
-  } catch {
-    return [];
-  }
-}
-export function useFavouriteProjects() {
-  const [favs, setFavs] = useState<string[]>([]);
+const FavCtx = createContext<{ favs: string[]; toggle: (id: string) => void }>({ favs: [], toggle: () => {} });
+export const useFavouriteProjects = () => useContext(FavCtx);
+
+function FavouritesProvider({ initial, children }: { initial: string[]; children: React.ReactNode }) {
+  const [favs, setFavs] = useState(initial);
+  const ref = useRef(favs);
+  ref.current = favs;
   useEffect(() => {
-    const sync = () => setFavs(readFavs());
-    sync();
-    window.addEventListener(FAV_EVENT, sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener(FAV_EVENT, sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
-  const toggle = (id: string) => {
-    const next = readFavs().includes(id) ? readFavs().filter((x) => x !== id) : [...readFavs(), id];
+    let local: string[] = [];
     try {
-      localStorage.setItem(FAV_KEY, JSON.stringify(next));
-    } catch {
-      /* private mode */
-    }
-    window.dispatchEvent(new Event(FAV_EVENT));
-  };
-  return { favs, toggle };
+      local = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]") as string[];
+    } catch {}
+    if (!Array.isArray(local) || !local.length) return;
+    const forget = () => {
+      try {
+        localStorage.removeItem(FAV_KEY);
+      } catch {}
+    };
+    if (initial.length) return forget();
+    void importLocalPinsAction("project", local).then((r) => {
+      if (r.ok) {
+        setFavs(r.data);
+        forget();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const toggle = useCallback((id: string) => {
+    const on = !ref.current.includes(id);
+    setFavs((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
+    void setPinAction("project", id, on).then((r) => {
+      if (r.ok) setFavs(r.data);
+      else setFavs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+    });
+  }, []);
+  const value = useMemo(() => ({ favs, toggle }), [favs, toggle]);
+  return <FavCtx.Provider value={value}>{children}</FavCtx.Provider>;
 }
 
 /** Tasks pages: the 240px menu + the page; the manager dashboard uses the full width (design board). */
-export function TasksShell({ canManage, children }: { canManage: boolean; children: React.ReactNode }) {
+export function TasksShell({ canManage, favourites = [], children }: { canManage: boolean; favourites?: string[]; children: React.ReactNode }) {
   const path = usePathname();
   const wide = path.startsWith("/tasks/dashboard");
   return (
     <div className={`fixed inset-x-0 top-14 bottom-0 z-0 grid grid-cols-1 bg-bg md:top-0 md:left-16 md:gap-3 md:p-3 ${wide ? "" : "md:grid-cols-[240px_1fr]"}`}>
-      {!wide && <TasksNav canManage={canManage} />}
-      <div className="min-h-0 overflow-y-auto bg-surface p-4 sm:p-6 md:rounded-2xl md:border md:border-border">{children}</div>
+      <FavouritesProvider initial={favourites}>
+        {!wide && <TasksNav canManage={canManage} />}
+        <div className="min-h-0 overflow-y-auto bg-surface p-4 sm:p-6 md:rounded-2xl md:border md:border-border">{children}</div>
+      </FavouritesProvider>
     </div>
   );
 }

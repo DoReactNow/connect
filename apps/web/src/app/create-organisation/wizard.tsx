@@ -13,6 +13,7 @@ import { Logo } from "@/components/logo";
 import { Pill } from "@/components/settings-ui";
 import { btn, field, fieldBase } from "@/components/ui";
 import { CsvImport } from "../(app)/settings/members/csv-import";
+import { InviteLinkPanel } from "../(app)/settings/members/invite-link";
 import { inviteEmails } from "../(app)/settings/people-actions";
 import { checkSlug, createOrgAction } from "./actions";
 
@@ -331,13 +332,19 @@ function InviteStep({ orgName, onBack, onNext }: { orgName: string; onBack: () =
             {bad.filter((e) => !emailTypoHint(e)).map((e) => <span key={e} className="text-[12px] text-danger">“{e}” isn’t an email address.</span>)}
             <span className="text-[12px] text-text2">They’ll get an email with a link and sign in with a code — no password needed.</span>
           </div>
-          <div className="mt-4 flex flex-col gap-1.5 sm:w-[220px]">
-            <label htmlFor="inv-role" className="text-[13px] font-semibold">Invite as</label>
-            <select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${fieldBase} h-10 text-sm`}>
-              {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-            </select>
+          <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:gap-2.5">
+            <div className="flex flex-col gap-1.5 sm:w-[200px] sm:shrink-0">
+              <label htmlFor="inv-role" className="text-[13px] font-semibold">Invite as</label>
+              <select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${fieldBase} h-10 text-sm`}>
+                {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+              </select>
+              <p className="text-[12px] text-text2">{ROLE_DESCRIPTIONS[role]}</p>
+            </div>
+            {/* Design OrgWizard3: "Or share a link" — off until the owner switches it on */}
+            <div className="min-w-0 flex-1">
+              <InviteLinkPanel initial={{ url: null, domains: [] }} compact />
+            </div>
           </div>
-          <p className="mt-1 text-[12px] text-text2">{ROLE_DESCRIPTIONS[role]}</p>
           <div className="mt-[18px] flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border2 p-3.5">
             <Icon name="users" size={20} className="text-text2" />
             <span className="min-w-0 flex-1 text-[13px] text-text2">Adding a whole team? Upload a CSV with name, email, role and team.</span>

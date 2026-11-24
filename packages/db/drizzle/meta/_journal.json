@@ -148,6 +148,13 @@
       "when": 1795556007809,
       "tag": "0020_reminders_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795556541904,
+      "tag": "0021_pins_invite_link",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { RealtimeEvent } from "@connect/shared";
 import { router } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View, type TextInputInstance } from "react-native";
+import { Alert, Platform, Pressable, RefreshControl, ScrollView, TextInput, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { Avatar, Chip, CountBadge, Fab, IconButton, OrgBadge, SectionLabel } from "@/components/kit";
@@ -45,7 +45,7 @@ export default function Chats() {
   const { me } = useMe();
   const people = usePeople();
   const presenceOf = usePresence();
-  const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[] }>("/api/chat/conversations");
+  const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[]; pinned?: string[] }>("/api/chat/conversations");
   useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
   useRealtime(RealtimeEvent.ChatConversation, () => void refresh());
   useRealtime(RealtimeEvent.ChatRead, () => void refresh());
@@ -64,8 +64,15 @@ export default function Chats() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [all, filter, q, uid, people.list.length],
   );
-  const channels = kind === "dms" ? [] : shown.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-  const dms = kind === "channels" ? [] : shown.filter((cv) => cv.kind === "dm" || cv.kind === "group");
+  // Pinned (saved to the account, same as the website) sit above Channels, in the order they were pinned
+  const pinnedIds = data?.pinned ?? [];
+  const isDm = (cv: Conv) => cv.kind === "dm" || cv.kind === "group";
+  const pinned = pinnedIds
+    .map((id) => shown.find((cv) => cv.id === id))
+    .filter((cv): cv is Conv => !!cv && (kind === "all" || (kind === "dms" ? isDm(cv) : !isDm(cv))));
+  const unpinned = shown.filter((cv) => !pinnedIds.includes(cv.id));
+  const channels = kind === "dms" ? [] : unpinned.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const dms = kind === "channels" ? [] : unpinned.filter((cv) => cv.kind === "dm" || cv.kind === "group");
   const unreadN = all.filter((cv) => cv.unread > 0).length;
   const mentionN = all.reduce((n, cv) => n + (cv.mentions ?? 0), 0);
   const open = (cv: Conv) => {
@@ -95,12 +102,23 @@ export default function Chats() {
     return `${who}${body}`;
   };
 
+  const pinMenu = (cv: Conv) => {
+    const on = !pinnedIds.includes(cv.id);
+    showSheet(title(cv), [
+      {
+        label: on ? "Pin chat" : "Unpin chat",
+        icon: "pin",
+        onPress: () => void rpc("chat.pinConversation", cv.id, on).then(() => refresh()).catch((e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again")),
+      },
+    ]);
+  };
+
   const row = (cv: Conv) => {
     const isChannel = cv.kind === "channel" || cv.kind === "private";
     const bold = cv.unread > 0 && !cv.muted;
     const other = cv.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : null;
     return (
-      <Pressable key={cv.id} onPress={() => open(cv)} accessibilityRole="button" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
+      <Pressable key={cv.id} onPress={() => open(cv)} onLongPress={() => pinMenu(cv)} accessibilityRole="button" accessibilityHint="Long-press to pin or unpin" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.hover : "transparent" })}>
         {isChannel ? (
           <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
@@ -162,11 +180,13 @@ export default function Chats() {
         </View>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
+          {pinned.length > 0 && <SectionLabel>Pinned</SectionLabel>}
+          {pinned.map(row)}
           {channels.length > 0 && <SectionLabel>Channels</SectionLabel>}
           {channels.map(row)}
           {dms.length > 0 && <SectionLabel>Direct messages</SectionLabel>}
           {dms.map(row)}
-          {!loading && !channels.length && !dms.length && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
+          {!loading && !pinned.length && !channels.length && !dms.length && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
         </ScrollView>
         <Fab icon="compose" label={ANDROID ? "New chat" : "New message"} extended={ANDROID} onPress={newDm} />
       </SafeAreaView>
