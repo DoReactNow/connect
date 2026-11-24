@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getDb, ROLE_LABELS, type Role } from "@connect/db";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { getDb, ROLE_LABELS, schema, type Role } from "@connect/db";
 import { pendingInvitesFor } from "@connect/db/people";
 import { Logo } from "@/components/logo";
 import { btn } from "@/components/ui";
@@ -11,6 +12,12 @@ export const dynamic = "force-dynamic";
 export default async function NoOrg() {
   const { user } = await requireSession();
   const invites = await pendingInvitesFor(getDb(), user.email);
+  // Deactivated in Settings → Members: say so instead of "not in an organisation"
+  const off = await getDb()
+    .select({ name: schema.organizations.name })
+    .from(schema.members)
+    .innerJoin(schema.organizations, eq(schema.organizations.id, schema.members.organizationId))
+    .where(and(eq(schema.members.userId, user.id), isNotNull(schema.members.deactivatedAt)));
   return (
     <div className="flex min-h-screen items-center justify-center p-4">
       <div className="w-[440px] max-w-full rounded-[20px] border border-border bg-surface p-9">
@@ -30,6 +37,13 @@ export default async function NoOrg() {
                 </li>
               ))}
             </ul>
+          </>
+        ) : off.length > 0 ? (
+          <>
+            <h1 className="mt-7 mb-1.5 text-[22px] font-bold">Your access is switched off</h1>
+            <p className="text-[13px] text-text2">
+              An admin of <strong className="text-text">{off.map((o) => o.name).join(", ")}</strong> deactivated your account there ({user.email}). Ask them to reactivate you.
+            </p>
           </>
         ) : (
           <>

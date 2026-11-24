@@ -40,7 +40,7 @@ export default async function InvitePage({ params }: { params: Promise<{ id: str
       <p className="text-[13px] text-text2">
         This invite is for <strong className="text-text">{inv.email}</strong>, but you’re signed in as <strong className="text-text">{s.user.email}</strong>. Sign out and use the invited email.
       </p>
-      <SignOutButton />
+      <SignOutButton to={`/invite/${id}`} />
     </>
   );
   else body = <AcceptButton id={id} />;
