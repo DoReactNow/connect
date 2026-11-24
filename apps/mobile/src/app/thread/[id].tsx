@@ -1,9 +1,11 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, View } from "react-native";
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { MessageRow, TypingLine } from "@/components/chat/message";
+import { Icon } from "@/components/icon";
+import { Chip } from "@/components/kit";
 import { messageMenu } from "@/components/chat/message-actions";
 import { Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
@@ -14,8 +16,8 @@ import { rpc } from "@/lib/rpc";
 
 /**
  * Thread (design MThread): header "Thread" with the #channel under it, the first message on white, "N replies",
- * then the replies as bubbles; typing line; compact "Reply…" composer.
- * (The board's Following toggle and "Also send to #channel" aren't built: Connect has no API for them yet.)
+ * then the replies as bubbles; typing line; "Also send to #channel" checkbox and a compact "Reply…" composer.
+ * Header "Following" chip = the web thread panel's Follow toggle (thread_follows): new replies notify you.
  */
 export default function Thread() {
   const { id, channel } = useLocalSearchParams<{ id: string; channel?: string }>();
@@ -28,11 +30,14 @@ export default function Thread() {
   const [replies, setReplies] = useState<ChatMessagePayload[]>([]);
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
   const [where, setWhere] = useState<string | null>(channel ?? null);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const [alsoSend, setAlsoSend] = useState(false);
   const { typingIds, ping } = useTyping(root?.conversationId, uid, id);
   useEffect(() => {
-    void api<{ root: ChatMessagePayload; replies: ChatMessagePayload[] }>(`/api/chat/threads/${id}`).then((r) => {
+    void api<{ root: ChatMessagePayload; replies: ChatMessagePayload[]; following?: boolean }>(`/api/chat/threads/${id}`).then((r) => {
       setRoot(r.root);
       setReplies(r.replies);
+      setFollowing(r.following ?? null);
     });
   }, [id]);
   // Opened from a notification: look up the channel name for the subtitle.
@@ -59,6 +64,14 @@ export default function Thread() {
   const isChannel = (where ?? "").startsWith("#");
   const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing });
   const react = (m: ChatMessagePayload, e: string) => void rpc("chat.react", m.id, e).catch(() => {});
+  const toggleFollow = () => {
+    if (following === null) return;
+    const next = !following;
+    setFollowing(next);
+    rpc("chat.followThread", id, next).catch(() => setFollowing(!next));
+  };
+  // Same wording as the web: the channel's name, or "the conversation" in a DM / group
+  const alsoLabel = where ? (isChannel ? where.replace(/^# /, "#") : "the conversation") : null;
   return (
     <Screen style={{ backgroundColor: c.well }}>
       <Stack.Screen
@@ -71,6 +84,7 @@ export default function Thread() {
               {where ? <T size={12} tone="text2" numberOfLines={1}>{where.replace(/^# /, "#")}</T> : null}
             </View>
           ),
+          headerRight: following === null ? undefined : () => <Chip label={following ? "Following" : "Follow"} icon="bell" on={following} onPress={toggleFollow} />,
         }}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
@@ -93,6 +107,15 @@ export default function Thread() {
             return <MessageRow m={item} me={uid} name={people.name} compact={compact} presence={item.authorId ? presenceOf(item.authorId) : null} onReact={react} onLongPress={menu} />;
           }}
         />
+        {root && !editing && alsoLabel ? (
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: alsoSend }} onPress={() => setAlsoSend((v) => !v)}
+            style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8, backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.border }}>
+            <View style={{ width: 16, height: 16, borderRadius: 4, borderWidth: alsoSend ? 0 : 1.5, borderColor: c.border2, backgroundColor: alsoSend ? c.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
+              {alsoSend ? <Icon name="check" size={12} color={c.onBrand} strokeWidth={2.6} /> : null}
+            </View>
+            <T size={13} tone="text2">Also send to <T size={13} weight="600">{alsoLabel}</T></T>
+          </Pressable>
+        ) : null}
         {root && (
           <Composer
             key={editing?.id ?? "new"}
@@ -106,7 +129,12 @@ export default function Thread() {
               if (editing) {
                 await rpc("chat.edit", editing.id, body);
                 setEditing(null);
-              } else await rpc("chat.send", { conversationId: root.conversationId, body, attachmentIds, threadRootId: root.id, clientId: `t${Date.now()}` });
+              } else {
+                const also = alsoSend && !!alsoLabel;
+                await rpc("chat.send", { conversationId: root.conversationId, body, attachmentIds, threadRootId: root.id, clientId: `t${Date.now()}`, alsoToChannel: also });
+                setAlsoSend(false);
+                if (following === false) setFollowing(true); // replying follows the thread (as on the web)
+              }
             }}
           />
         )}

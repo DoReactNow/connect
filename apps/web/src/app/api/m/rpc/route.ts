@@ -60,6 +60,8 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.theme": org.saveTheme,
   "me.taskAlerts": { form: org.saveTaskNotificationPrefs },
   "me.chatAlerts": { form: notif.saveNotificationPrefs },
+  // thread screen: Following toggle (thread_follows); "Also send to #channel" goes through chat.send's alsoToChannel
+  "chat.followThread": chat.followThreadAction,
 };
 
 export async function POST(req: Request) {
