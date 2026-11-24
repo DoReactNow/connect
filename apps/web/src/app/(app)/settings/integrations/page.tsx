@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, asc, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
@@ -6,7 +5,10 @@ import { OUTGOING_EVENTS } from "@connect/db/schema";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { SecretReveal } from "@/components/secret-reveal";
 import { card, field } from "@/components/ui";
+import { PageHead, Pill } from "@/components/settings-ui";
 import { requireOrg } from "@/lib/session";
+import { Directory, type AppCard } from "./directory";
+import { IntegrationTabs } from "./tabs";
 import { createOutgoing, deleteOutgoing, pingOutgoing, revealOutgoingSecret, toggleOutgoing } from "../integration-actions";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +29,9 @@ function ago(d: Date | null) {
   return `${Math.round(m / 1440)} days ago`;
 }
 
-type AppCard = { mark: string; name: string; blurb: string; category: string; state: "installed" | "add" | "soon"; href?: string };
 
-export default async function IntegrationsPage() {
+export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const tab = (await searchParams).tab === "installed" ? "installed" : "directory";
   const { org, role } = await requireOrg();
   if (!isAdminRole(role)) redirect("/settings/profile");
   const leadsOn = await isFeatureOn(getDb(), org.id, "leads");
@@ -50,28 +52,27 @@ export default async function IntegrationsPage() {
   const attention = outgoing.filter((o) => o.enabled && o.lastErrorAt && (!o.lastOkAt || o.lastErrorAt > o.lastOkAt));
 
   const apps: AppCard[] = [
-    { mark: "{ }", name: "Webhooks", blurb: "Send and receive events to connect anything.", category: "Developer", state: incoming + outgoing.length > 0 ? "installed" : "add", href: "/settings/api" },
-    { mark: "API", name: "REST API", blurb: "Organisation keys for scripts, CRMs and Zapier-style tools.", category: "Developer", state: keys > 0 ? "installed" : "add", href: "/settings/api" },
-    ...(leadsOn ? [{ mark: "LD", name: "Lead sources", blurb: "Websites that send leads into Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
-    { mark: "@", name: "Email to channel", blurb: "Forward emails to a channel address.", category: "Files", state: "soon" },
-    { mark: "G", name: "Google Drive", blurb: "Share files with live previews and access checks.", category: "Files", state: "soon" },
-    { mark: "GH", name: "GitHub", blurb: "PR, issue and build updates in channels; create tasks from issues.", category: "Developer", state: "soon" },
-    { mark: "R", name: "Razorpay alerts", blurb: "Payment, refund and settlement alerts to #finance.", category: "Finance", state: "soon" },
-    { mark: "RSS", name: "RSS", blurb: "Post new items from any feed into a channel.", category: "Files", state: "soon" },
-    { mark: "JD", name: "JD CRM", blurb: "Lead and order updates; create follow-up tasks from deals.", category: "Sales", state: "soon" },
+    { mark: "{ }", tone: "bg-text text-surface", name: "Webhooks", blurb: "Send and receive events to connect anything.", category: "Developer", state: incoming + outgoing.length > 0 ? "installed" : "add", href: "/settings/api" },
+    { mark: "API", tone: "bg-brand text-on-brand", name: "REST API", blurb: "Organisation keys for scripts, CRMs and Zapier-style tools.", category: "Developer", state: keys > 0 ? "installed" : "add", href: "/settings/api" },
+    ...(leadsOn ? [{ mark: "LD", tone: "bg-warning text-on-brand", name: "Lead sources", blurb: "Websites that send leads into Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
+    { mark: "@", tone: "bg-success text-on-brand", name: "Email to channel", blurb: "Forward emails to a channel address.", category: "Files", state: "soon" },
+    { mark: "G", tone: "bg-info text-on-brand", name: "Google Drive", blurb: "Share files with live previews and access checks.", category: "Files", state: "soon" },
+    { mark: "GH", tone: "bg-text text-surface", name: "GitHub", blurb: "PR, issue and build updates in channels; create tasks from issues.", category: "Developer", state: "soon" },
+    { mark: "R", tone: "bg-info text-on-brand", name: "Razorpay alerts", blurb: "Payment, refund and settlement alerts to #finance.", category: "Finance", state: "soon" },
+    { mark: "RSS", tone: "bg-warning text-on-brand", name: "RSS", blurb: "Post new items from any feed into a channel.", category: "Files", state: "soon" },
+    { mark: "JD", tone: "bg-brand text-on-brand", name: "JD CRM", blurb: "Lead and order updates; create follow-up tasks from deals.", category: "Sales", state: "soon" },
   ];
+  const installedApps = apps.filter((a) => a.state === "installed");
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-[20px] font-bold">Apps &amp; integrations</h1>
-        <p className="text-[13px] text-text2">Connect your tools to channels and tasks.</p>
-      </div>
+      <PageHead title="Apps & integrations" subtitle="Connect your tools to channels and tasks" />
+      <IntegrationTabs active={tab} installed={installedApps.length} />
 
-      <section className={`${card} p-5`}>
+      <section className={`${card} rounded-2xl p-[22px]`}>
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="mr-auto text-[16px] font-bold">Integration health</h2>
-          <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${attention.length ? "bg-danger-tint text-danger" : "bg-success-tint text-success"}`}>{attention.length ? `${attention.length} need${attention.length === 1 ? "s" : ""} attention` : "All healthy"}</span>
+          <Pill tone={attention.length ? "danger" : "success"}>{attention.length ? `${attention.length} need${attention.length === 1 ? "s" : ""} attention` : "All healthy"}</Pill>
         </div>
         <ul className="mt-3 flex flex-col divide-y divide-border">
           {outgoing.length === 0 && <li className="py-2 text-[14px] text-muted">No outgoing webhooks yet.</li>}
@@ -81,37 +82,26 @@ export default async function IntegrationsPage() {
               <li key={o.id} className="flex flex-wrap items-center gap-2 py-2 text-[14px]">
                 <span className="mr-auto"><span className="font-semibold">Webhook · {o.name}</span> <span className="text-text2">→ {new URL(o.url).host}</span><br />
                   <span className="text-[12px] text-muted">{failMap.get(o.id) ? `${failMap.get(o.id)} failures in 24 h · last error ${o.lastError}` : `Last delivered ${ago(o.lastOkAt)}`}</span></span>
-                <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${!o.enabled ? "bg-well text-muted" : failing ? "bg-danger-tint text-danger" : "bg-success-tint text-success"}`}>{!o.enabled ? "Paused" : failing ? "Failing" : "Healthy"}</span>
+                <Pill tone={!o.enabled ? "neutral" : failing ? "danger" : "success"}>{!o.enabled ? "Paused" : failing ? "Failing" : "Healthy"}</Pill>
               </li>
             );
           })}
         </ul>
       </section>
 
-      <section className={`${card} p-5`}>
-        <h2 className="text-[16px] font-bold">Directory</h2>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {apps.map((a) => (
-            <div key={a.name} className="flex flex-col gap-2 rounded-md border border-border p-4">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-9 min-w-9 items-center justify-center rounded-md bg-well px-1.5 font-mono text-[12px] font-bold">{a.mark}</span>
-                <span className="mr-auto text-[15px] font-bold">{a.name}</span>
-                <span className="text-[11px] font-semibold text-muted">{a.category}</span>
-              </div>
-              <p className="text-[13px] text-text2">{a.blurb}</p>
-              <div className="mt-auto">
-                {a.state === "soon" ? (
-                  <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Coming soon</span>
-                ) : (
-                  <Link href={a.href!} className={`text-[13px] font-semibold ${a.state === "installed" ? "text-success" : "text-brand-text"}`}>{a.state === "installed" ? "Installed · Manage" : "Add"}</Link>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {tab === "directory" ? (
+        <section className={`${card} rounded-2xl p-[18px]`}>
+          <Directory apps={apps} />
+        </section>
+      ) : (
+        <section className={`${card} rounded-2xl p-[18px]`}>
+          <h2 className="mb-3 text-[16px] font-bold">Installed ({installedApps.length})</h2>
+          <Directory apps={installedApps} />
+        </section>
+      )}
 
-      <section className={`${card} p-5`}>
+      {tab === "installed" && (
+      <section className={`${card} rounded-2xl p-[22px]`}>
         <h2 className="text-[16px] font-bold">Outgoing webhooks</h2>
         <p className="text-[13px] text-text2">Connect sends signed JSON to your URL when something happens — for a CRM, a sheet or Zapier/Make. Retries for about 2 hours if your server is down. Format and signature check: docs/API.md.</p>
         <div className="mt-4 flex flex-col gap-4">
@@ -165,6 +155,7 @@ export default async function IntegrationsPage() {
           </label>
         </ActionForm>
       </section>
+      )}
     </div>
   );
 }
