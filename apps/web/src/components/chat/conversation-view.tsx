@@ -221,6 +221,26 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     const el = scroller.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
+  // Pictures and link previews finish loading after the first scroll and push the newest messages out of view.
+  // While the person is at the bottom, stay at the bottom whenever the content grows.
+  useEffect(() => {
+    const el = scroller.current;
+    const inner = el?.firstElementChild?.parentElement === el ? el : null;
+    if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    let last = el.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      const grew = el.scrollHeight > last;
+      last = el.scrollHeight;
+      if (grew && atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    for (const child of Array.from(el.children)) ro.observe(child);
+    const mo = new MutationObserver(() => { for (const child of Array.from(el.children)) ro.observe(child); });
+    mo.observe(el, { childList: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [info.id]);
 
   async function loadOlder() {
     const first = messages.find((m) => !m.id.startsWith("pending-"));

@@ -261,6 +261,7 @@ export function Composer({
 
   const box = (
     <div
+      data-composer
       className="relative rounded-[14px] border border-border2 bg-surface transition-shadow focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint dark:bg-raised"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {

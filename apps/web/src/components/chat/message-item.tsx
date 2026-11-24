@@ -100,6 +100,9 @@ export function MessageItem({
   const [picker, setPicker] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
   const [more, setMore] = useState(false);
+  // Open the More menu upward when there isn't room below (messages near the message box).
+  const [moreUp, setMoreUp] = useState(false);
+  const moreAnchor = useRef<HTMLSpanElement | null>(null);
   // "Remind me" in the More menu: the choices, plus my pending reminder for this message (loaded when it opens)
   const [remindView, setRemindView] = useState(false);
   const [myReminder, setMyReminder] = useState<{ id: string; label: string } | null | undefined>(undefined);
@@ -378,9 +381,18 @@ export function MessageItem({
               Create task <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
             </span>
           ))}
-          {toolBtn("more", "More", () => setMore((o) => !o))}
+          {toolBtn("more", "More", () => {
+            if (!more) {
+              const bar = moreAnchor.current?.parentElement?.getBoundingClientRect();
+              const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
+              const floor = box ? box.top : window.innerHeight;
+              setMoreUp(Boolean(bar) && floor - bar!.bottom < 300);
+            }
+            setMore((o) => !o);
+          })}
+          <span ref={moreAnchor} hidden />
           {more && (
-            <div role="menu" className={`absolute top-full z-30 mt-1 ${remindView ? "w-[240px]" : "w-[200px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
+            <div role="menu" className={`absolute ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 ${remindView ? "w-[240px]" : "w-[200px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
               {remindView ? (
                 <>
                   <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">Remind me</div>
