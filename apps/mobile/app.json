@@ -23,7 +23,8 @@
       },
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true
-      }
+      },
+      "appleTeamId": "YN5CZT6KW4"
     },
     "android": {
       "adaptiveIcon": {
