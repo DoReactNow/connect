@@ -1,11 +1,12 @@
 import { Image } from "expo-image";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView } from "react-native";
+import { Pressable, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PasswordReset } from "@/components/password-reset";
 import { Button, Field, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { authClient } from "@/lib/auth-client";
+import { KeyboardLift } from "@/components/keyboard-lift";
 
 type Mode = "password" | "code" | "verify" | "reset" | "twofa";
 
@@ -69,7 +70,7 @@ export default function SignIn() {
   return (
     <Screen>
       <SafeAreaView style={{ flex: 1 }}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <KeyboardLift>
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: Spacing.five, gap: Spacing.four }} keyboardShouldPersistTaps="handled">
             <Image source={require("@/../assets/images/icon.png")} style={{ width: 56, height: 56, borderRadius: 16 }} accessibilityLabel="Connect" />
             <T size={28} weight="700">{mode === "reset" ? "Forgot or set your password" : "Sign in to Connect"}</T>
@@ -126,7 +127,7 @@ export default function SignIn() {
             )}
             {error ? <T tone="danger" accessibilityRole="alert">{error}</T> : null}
           </ScrollView>
-        </KeyboardAvoidingView>
+        </KeyboardLift>
       </SafeAreaView>
     </Screen>
   );

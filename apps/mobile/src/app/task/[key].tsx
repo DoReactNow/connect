@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { Avatar, BottomBar, Btn, IconButton, KeyValue, Person, Pill, PriorityBadge, ProjectChip, StatusPill } from "@/components/kit";
@@ -16,6 +16,7 @@ import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
+import { KeyboardLift } from "@/components/keyboard-lift";
 
 type Detail = {
   task: { id: string; key: string; title: string; status: string; priority: string; dueAt: string | null; dueAllDay: boolean; dueTz: string | null; projectName: string | null; projectColor?: string | null; assigneeIds: string[]; reviewerId: string | null; creatorId: string | null; requiresReview: boolean; labels: string[] };
@@ -117,7 +118,7 @@ export default function TaskDetail() {
           ),
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+      <KeyboardLift iosOffset={100} insetInside>
         <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 24 }}>
           {data.parent && <Pressable onPress={() => router.push(`/task/${data.parent!.key}`)}><T tone="brandText" size={13} style={{ marginBottom: 4 }}>↑ {data.parent.key} {data.parent.title}</T></Pressable>}
           <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }}>{t.title}</Text>
@@ -214,7 +215,7 @@ export default function TaskDetail() {
             )}
           </BottomBar>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

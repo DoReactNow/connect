@@ -1,7 +1,7 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
+import { KeyboardLift } from "@/components/keyboard-lift";
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
 type Item = { k: string; type: "date"; label: string } | { k: string; type: "new" } | { k: string; type: "msg"; m: ChatMessagePayload; compact: boolean };
@@ -152,9 +153,13 @@ export default function Conversation() {
           ),
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+      <KeyboardLift iosOffset={100} insetInside>
         <FlatList
           ref={listRef}
+          onLayout={() => {
+            // The list gets shorter when the keyboard opens: keep the newest message in view.
+            if (nearBottom.current) listRef.current?.scrollToEnd({ animated: false });
+          }}
           data={items}
           keyExtractor={(x) => x.k}
           onScroll={onScroll}
@@ -188,7 +193,7 @@ export default function Conversation() {
           }}
         />
         <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping} />
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

@@ -1,7 +1,7 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
+import { FlatList, Platform, Pressable, View } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { MessageRow, TypingLine } from "@/components/chat/message";
 import { Icon } from "@/components/icon";
@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
+import { KeyboardLift } from "@/components/keyboard-lift";
 
 /**
  * Thread (design MThread): header "Thread" with the #channel under it, the first message on white, "N replies",
@@ -87,7 +88,7 @@ export default function Thread() {
           headerRight: following === null ? undefined : () => <Chip label={following ? "Following" : "Follow"} icon="bell" on={following} onPress={toggleFollow} />,
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+      <KeyboardLift iosOffset={100} insetInside>
         <FlatList
           data={replies}
           keyExtractor={(m) => m.id}
@@ -138,7 +139,7 @@ export default function Thread() {
             }}
           />
         )}
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

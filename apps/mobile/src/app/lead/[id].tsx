@@ -1,7 +1,7 @@
 import { RealtimeEvent } from "@connect/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
 import { LeadTimerPill } from "@/components/lead-timer";
 import { Screen, T } from "@/components/ui";
@@ -14,6 +14,7 @@ import { showSheet } from "@/lib/sheet";
 import { customerTime } from "@/lib/us-time";
 import { useApi } from "@/lib/use-api";
 import { fmtDateTime, fmtTime } from "@/lib/dates";
+import { KeyboardLift } from "@/components/keyboard-lift";
 
 type Detail = {
   lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
@@ -116,7 +117,7 @@ export default function LeadDetail() {
           headerRight: () => <IconButton icon="more" label="More" onPress={more} />,
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+      <KeyboardLift iosOffset={100}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <SiteBadge short={data.source.short} size={44} />
@@ -172,7 +173,7 @@ export default function LeadDetail() {
             <Btn label="Save update" kind="p" icon="check" height={48} size={15} flex={1.6} busy={busy} disabled={!changed} onPress={save} />
           </BottomBar>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Screen>
   );
 }

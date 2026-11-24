@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, Keyboard, PanResponder, Platform, Pressable, Text, View } from "react-native";
+import { Animated, Keyboard, PanResponder, Platform, Pressable, Text, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAndroidKeyboardLift } from "@/components/keyboard-lift";
 import { useTheme } from "@/hooks/use-theme";
 
 /**
@@ -26,6 +27,9 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
       hide.remove();
     };
   }, [keyboard, insets.bottom]);
+  // Android: measured against the full-screen frame below, so the lift is exact whether or not Android resizes the screen.
+  const frameRef = useRef<ViewInstance>(null);
+  const androidLift = useAndroidKeyboardLift(frameRef, { insetInside: true, enabled: !!keyboard });
   const [y] = useState(() => new Animated.Value(0));
   const [pan] = useState(() =>
     PanResponder.create({
@@ -38,7 +42,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
     }),
   );
   const panel = (
-    <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, marginBottom: keyboard && Platform.OS === "ios" ? kb : 0, maxHeight, transform: [{ translateY: y }] }}>
+    <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, marginBottom: !keyboard ? 0 : Platform.OS === "ios" ? kb : androidLift, maxHeight, transform: [{ translateY: y }] }}>
       <View {...pan.panHandlers} style={{ paddingBottom: 12 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
         {title ? (
@@ -52,7 +56,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
     </Animated.View>
   );
   return (
-    <View style={{ flex: 1, justifyContent: "flex-end" }}>
+    <View ref={frameRef} collapsable={false} style={{ flex: 1, justifyContent: "flex-end" }}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
       {panel}
     </View>
