@@ -107,8 +107,13 @@ Nothing is deployed. JD Fusion's existing behaviour is unchanged unless an admin
   copy key, backup codes with Share). If the org requires 2FA, the phone shows a set-up screen instead of an error
   (`/api/m/security`, `apps/mobile/src/app/setup-2fa.tsx`).
 - The org switcher lists organisations where you're deactivated (choosing one falls back to an active one).
-- Not built from the boards: SSO, session timeout / "stay signed in" policy, file-download rules, "Remind them"
-  (2FA nag), Department / Reports-to in Members (we use Teams), custom/Client roles, bulk select actions.
+- Built 2026-11-25: **bulk select** in Members (change role, add to team, deactivate / reactivate — same rules as one
+  person), **Remind them** on Security (in-app + push + email to everyone active without 2FA, once per 24 h, audit
+  `security.2fa_reminded`), **Session timeout** on Security (1 / 7 / 14 / 30 days unused; migration 0016
+  `org_settings.session_timeout_days`, checked in `lib/session-timeout.ts` before Better Auth refreshes the session;
+  Better Auth's updateAge is now 1 hour so "last used" is accurate).
+- Still not built from the boards: SSO, "stay signed in on trusted devices" switch, file-download rules,
+  Department / Reports-to in Members (we use Teams), custom/Client roles.
 - Billing / "only pay for active people" (Part B) is not wired to "last active" yet — the column is there for it.
 - Merge note: migration is numbered 0013 (others use 0012 and 0014); the journal entry is `idx 13`.
 

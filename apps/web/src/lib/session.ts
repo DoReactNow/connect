@@ -5,10 +5,13 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { getDb, schema, type Role } from "@connect/db";
 import { enforceIp, touchLastActive } from "./access";
 import { auth } from "./auth";
+import { expireIfIdle } from "./session-timeout";
 
 /** Signed-in user or redirect to /sign-in. */
 export async function requireSession() {
-  const s = await auth.api.getSession({ headers: await headers() });
+  const h = await headers();
+  await expireIfIdle(h); // org's session timeout (Settings → Security)
+  const s = await auth.api.getSession({ headers: h });
   if (!s) redirect("/sign-in");
   return s;
 }

@@ -6,7 +6,7 @@ import { TwoFactorSetup } from "@/components/two-factor-setup";
 import { card } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { revokeMyOtherSessions, revokeMySession } from "../people-actions";
-import { RequireTwoFactorToggle } from "./require-toggle";
+import { RequireTwoFactorToggle, SessionTimeout } from "./require-toggle";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export default async function SecurityPage() {
   const [sessions, pw, settings, missing] = await Promise.all([
     db.select().from(schema.sessions).where(eq(schema.sessions.userId, user.id)).orderBy(desc(schema.sessions.updatedAt)),
     db.query.accounts.findFirst({ where: and(eq(schema.accounts.userId, user.id), eq(schema.accounts.providerId, "credential"), isNotNull(schema.accounts.password)), columns: { id: true } }),
-    db.query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, org.id), columns: { require2fa: true } }),
+    db.query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, org.id), columns: { require2fa: true, sessionTimeoutDays: true } }),
     admin
       ? db
           .select({ n: sql<number>`count(*)::int` })
@@ -77,6 +77,9 @@ export default async function SecurityPage() {
         <section className={`${card} p-4`}>
           <h2 className="pb-1 text-[18px] font-bold">Organisation · admins only</h2>
           <RequireTwoFactorToggle on={Boolean(settings?.require2fa)} missing={missing[0]?.n ?? 0} meReady={Boolean(user.twoFactorEnabled)} />
+          <div className="mt-2 border-t border-border pt-2">
+            <SessionTimeout days={settings?.sessionTimeoutDays ?? 30} />
+          </div>
           <p className="mt-4 text-[13px] text-text2">
             IP ranges are in <Link href="/settings/access" className="font-semibold text-brand-text">Access (IP)</Link>. Every admin and security action is in the <Link href="/settings/audit" className="font-semibold text-brand-text">Audit log</Link>. Single sign-on (SAML / OIDC) is planned for later.
           </p>

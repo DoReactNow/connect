@@ -3,7 +3,7 @@
  * IP access rules, org-wide settings.
  */
 import { sql } from "drizzle-orm";
-import { boolean, index, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { organizations, users } from "./auth";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -91,6 +91,7 @@ export const orgSettings = pgTable("org_settings", {
   ipExemptUserIds: text("ip_exempt_user_ids").array().notNull().default(sql`'{}'::text[]`),
   appLock: text("app_lock").$type<"allowed" | "off">().notNull().default("allowed"), // phone app fingerprint/face/PIN lock
   require2fa: boolean("require_2fa").notNull().default(false), // Phase 6: everyone must set up two-step sign-in
+  sessionTimeoutDays: integer("session_timeout_days"), // sign out after this many days unused (null = 30, Better Auth's limit)
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });

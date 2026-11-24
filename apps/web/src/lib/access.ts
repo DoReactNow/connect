@@ -6,6 +6,7 @@ import { audit, getDb, schema } from "@connect/db";
 import { checkIpAccess, normalizeIp } from "@connect/db/access";
 import { touchActivity } from "@connect/db/billing";
 import { auth } from "./auth";
+import { expireIfIdle } from "./session-timeout";
 
 /** The visitor's IP. Behind Traefik it is X-Real-Ip (Traefik overwrites it; clients can't spoof it). */
 export async function clientIp(): Promise<string | null> {
@@ -50,7 +51,9 @@ export async function enforceIp(orgId: string, userId: string, role: string) {
 
 /** For API routes: the session + org, or a 401/403 response. */
 export async function apiAuth(opts: { allowMissing2fa?: boolean } = {}) {
-  const s = await auth.api.getSession({ headers: await headers() });
+  const h = await headers();
+  await expireIfIdle(h); // org's session timeout (Settings → Security)
+  const s = await auth.api.getSession({ headers: h });
   const orgId = s?.session.activeOrganizationId;
   if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
   const m = await getDb().query.members.findFirst({ where: and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, s.user.id)) });

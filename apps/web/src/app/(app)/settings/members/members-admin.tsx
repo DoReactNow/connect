@@ -6,7 +6,7 @@ import { ROLE_LABELS, ROLES, type Role } from "@connect/db/roles";
 import { Modal } from "@/components/modal";
 import { btn, card, fieldBase } from "@/components/ui";
 import {
-  changeRoleAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
+  bulkMembersAction, changeRoleAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
 } from "../people-actions";
 import { CsvImport } from "./csv-import";
 import { InviteForm } from "./invite-form";
@@ -39,6 +39,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
   const [open, setOpen] = useState<Member | null>(null);
   const [modal, setModal] = useState<"invite" | "csv" | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const run = (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => {
     if (confirmText && !window.confirm(confirmText)) return;
@@ -66,6 +67,12 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
   const activeMonth = members.filter((m) => !m.deactivated && m.lastActiveAt && Date.now() - new Date(m.lastActiveAt).getTime() < 30 * 864e5).length;
   const canTouch = (m: Member) => m.userId !== meId && (m.role !== "owner" || myRole === "owner");
   const assignable = ROLES.filter((r) => r !== "owner" || myRole === "owner");
+  const pickable = list.filter((m) => canTouch(m));
+  const chosen = members.filter((m) => picked.has(m.userId));
+  const allPicked = pickable.length > 0 && pickable.every((m) => picked.has(m.userId));
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const bulk = (op: Parameters<typeof bulkMembersAction>[1], confirmText?: string) =>
+    run(() => bulkMembersAction([...picked], op), confirmText, () => setPicked(new Set()));
   const th = "px-4 py-2 text-left text-[12px] font-semibold text-muted whitespace-nowrap";
   const td = "px-4 py-2.5 border-t border-border align-middle";
   const select = `${fieldBase} h-9 text-[13px]`;
@@ -116,14 +123,41 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
           </select>
           <span className="ml-auto text-[13px] text-text2">{members.length} members · {activeMonth} active this month</span>
         </div>
+        {chosen.length > 0 && (
+          // Design: Members board → bulk bar ("1 selected · Change role · … · Deactivate")
+          <div role="toolbar" aria-label="Bulk actions" className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-[10px] bg-tint px-3 py-2 text-[13px] font-semibold text-brand-text">
+            {chosen.length} selected
+            <span className="flex-1" />
+            <select aria-label="Change role for selected" value="" disabled={pending} onChange={(e) => e.target.value && bulk({ kind: "role", role: e.target.value }, `Change ${chosen.length} ${chosen.length === 1 ? "person" : "people"} to ${roleLabel(e.target.value)}?`)} className={`${select} h-8 font-normal text-text`}>
+              <option value="">Change role…</option>
+              {assignable.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+            </select>
+            {teams.length > 0 && (
+              <select aria-label="Add selected to team" value="" disabled={pending} onChange={(e) => e.target.value && bulk({ kind: "team", teamId: e.target.value })} className={`${select} h-8 font-normal text-text`}>
+                <option value="">Add to team…</option>
+                {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            )}
+            {chosen.some((m) => m.deactivated) && (
+              <button type="button" disabled={pending} onClick={() => bulk({ kind: "reactivate" })} className={`${btn.secondary} h-8 px-3 text-[12px]`}>Reactivate</button>
+            )}
+            {chosen.some((m) => !m.deactivated) && (
+              <button type="button" disabled={pending} onClick={() => bulk({ kind: "deactivate" }, `Deactivate ${chosen.filter((m) => !m.deactivated).length} ${chosen.length === 1 ? "person" : "people"}? They won’t be able to open ${orgName}. Their messages and tasks stay, and you can reactivate them later.`)} className={`${btn.secondary} h-8 px-3 text-[12px] text-danger`}>Deactivate</button>
+            )}
+            <button type="button" onClick={() => setPicked(new Set())} className={`${btn.ghost} h-8 px-2 text-[12px]`}>Clear</button>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-[14px]">
             <thead>
-              <tr><th className={th}>Name</th><th className={th}>Role</th><th className={`${th} hidden md:table-cell`}>Team</th><th className={th}>Last active</th><th className={th}>Status</th><th className={th}><span className="sr-only">Actions</span></th></tr>
+              <tr><th className={`${th} w-8 pr-0`}><input type="checkbox" aria-label="Select everyone shown" checked={allPicked} disabled={!pickable.length} onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((m) => m.userId)))} className="h-4 w-4 accent-brand" /></th><th className={th}>Name</th><th className={th}>Role</th><th className={`${th} hidden md:table-cell`}>Team</th><th className={th}>Last active</th><th className={th}>Status</th><th className={th}><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody>
               {list.map((m) => (
-                <tr key={m.userId} className={m.deactivated ? "opacity-70" : ""}>
+                <tr key={m.userId} className={`${m.deactivated ? "opacity-70" : ""} ${picked.has(m.userId) ? "bg-tint/50" : ""}`}>
+                  <td className={`${td} w-8 pr-0`}>
+                    {canTouch(m) && <input type="checkbox" aria-label={`Select ${m.name}`} checked={picked.has(m.userId)} onChange={() => toggle(m.userId)} className="h-4 w-4 accent-brand" />}
+                  </td>
                   <td className={td}>
                     <button type="button" onClick={() => setOpen(m)} className="flex items-center gap-2.5 text-left">
                       <span aria-hidden className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">{initials(m.name)}</span>
@@ -152,7 +186,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
                   </td>
                 </tr>
               ))}
-              {list.length === 0 && <tr><td className={`${td} text-muted`} colSpan={6}>No one matches these filters.</td></tr>}
+              {list.length === 0 && <tr><td className={`${td} text-muted`} colSpan={7}>No one matches these filters.</td></tr>}
             </tbody>
           </table>
         </div>

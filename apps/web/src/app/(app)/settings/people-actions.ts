@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
 import {
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
@@ -10,6 +10,7 @@ import {
 import { logError } from "@connect/shared";
 import { clientIp } from "@/lib/access";
 import { appUrl, inviteEmail, sendMail } from "@/lib/mail";
+import { notificationsQueue } from "@/lib/queue";
 import { requireOrg } from "@/lib/session";
 
 type R = { ok: true; message?: string } | { ok: false; error: string };
@@ -210,3 +211,101 @@ export async function revokeMyOtherSessions(): Promise<R> {
   revalidatePath("/settings/security");
   return { ok: true, message: gone.length ? `Signed out of ${gone.length} other device(s).` : "No other devices were signed in." };
 }
+
+// ---------- bulk (Members → select several) ----------
+
+type BulkOp = { kind: "role"; role: string } | { kind: "team"; teamId: string } | { kind: "deactivate" } | { kind: "reactivate" };
+
+/** Same rules as the one-person actions (owners only by owners, never yourself), applied to each selected person. */
+export async function bulkMembersAction(userIds: string[], op: BulkOp): Promise<R> {
+  const { ctx, actor } = await ctxFor("members.manage");
+  const ids = [...new Set(userIds)].filter((id) => id !== ctx.user.id).slice(0, 500);
+  if (!ids.length) return { ok: false, error: "Select at least one person other than yourself." };
+  const db = getDb();
+  let done = 0;
+  const problems: string[] = [];
+  if (op.kind === "team") {
+    const team = await db.query.teams.findFirst({ where: and(eq(schema.teams.id, op.teamId), eq(schema.teams.organizationId, ctx.org.id)), columns: { id: true, name: true } });
+    if (!team) return { ok: false, error: "That team doesn’t exist any more." };
+    const members = await db.select({ userId: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, ctx.org.id), inArray(schema.members.userId, ids)));
+    const rows = await withOrg(ctx.org.id, (tx) =>
+      tx.insert(schema.teamMembers).values(members.map((m) => ({ organizationId: ctx.org.id, teamId: team.id, userId: m.userId, role: "member" as const }))).onConflictDoNothing().returning({ userId: schema.teamMembers.userId }),
+    );
+    await audit(db, { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "team.members_added", targetType: "team", targetId: team.id, data: { userIds: rows.map((r) => r.userId) }, ipAddress: actor.ip });
+    revalidatePath("/settings/members");
+    revalidatePath("/settings/teams");
+    return { ok: true, message: `Added ${rows.length} ${rows.length === 1 ? "person" : "people"} to ${team.name}${members.length > rows.length ? ` (${members.length - rows.length} already there)` : ""}.` };
+  }
+  for (const id of ids) {
+    try {
+      if (op.kind === "role") await changeRole(db, ctx.org.id, actor, id, op.role);
+      else if (op.kind === "deactivate") await deactivateMember(db, ctx.org.id, actor, id);
+      else await reactivateMember(db, ctx.org.id, actor, id);
+      done++;
+    } catch (e) {
+      if (e instanceof PeopleError) problems.push(e.message);
+      else throw e;
+    }
+  }
+  revalidatePath("/settings/members");
+  const what = op.kind === "role" ? `Changed ${done} to ${ROLE_LABELS[op.role as Role] ?? op.role}` : op.kind === "deactivate" ? `Deactivated ${done}` : `Reactivated ${done}`;
+  const skipped = problems.length ? ` Skipped ${problems.length}: ${[...new Set(problems)].join("; ")}` : "";
+  return done ? { ok: true, message: `${what}.${skipped}` } : { ok: false, error: `Nothing changed.${skipped}` };
+}
+
+// ---------- security: remind people to set up 2FA, session timeout ----------
+
+/** Security → "Remind them": in-app + push + email to everyone active who hasn't set up two-step sign-in. Once a day. */
+export async function remindTwoFactorAction(): Promise<R> {
+  const { ctx, actor } = await ctxFor("security.manage");
+  const db = getDb();
+  const recent = await db.query.auditLog.findFirst({
+    where: and(eq(schema.auditLog.organizationId, ctx.org.id), eq(schema.auditLog.action, "security.2fa_reminded"), gt(schema.auditLog.createdAt, new Date(Date.now() - 864e5))),
+    columns: { id: true },
+  });
+  if (recent) return { ok: false, error: "A reminder already went out in the last 24 hours." };
+  const people = await db
+    .select({ userId: schema.users.id, email: schema.users.email, name: schema.users.name })
+    .from(schema.members)
+    .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
+    .where(and(eq(schema.members.organizationId, ctx.org.id), isNull(schema.members.deactivatedAt), sql`coalesce(${schema.users.twoFactorEnabled}, false) = false`));
+  if (!people.length) return { ok: true, message: "Everyone has already set it up." };
+  const settings = await db.query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, ctx.org.id), columns: { require2fa: true } });
+  const title = settings?.require2fa ? `${ctx.org.name} requires two-step sign-in` : "Please turn on two-step sign-in";
+  const body = "It takes about a minute with an authenticator app: Settings → Security on the web, or You → Two-step sign-in in the phone app.";
+  const rows = await withOrg(ctx.org.id, (tx) =>
+    tx.insert(schema.notifications).values(people.map((p) => ({ organizationId: ctx.org.id, userId: p.userId, kind: "system.2fa_reminder", priority: "normal" as const, title, body, url: "/settings/security" }))).returning({ id: schema.notifications.id }),
+  );
+  try {
+    await notificationsQueue().addBulk(rows.map((r) => ({ name: "deliver", data: { notificationId: r.id } })));
+  } catch (err) {
+    logError("web", "2fa reminder push failed", err);
+  }
+  let emailed = 0;
+  for (const p of people) {
+    try {
+      await sendMail({ to: p.email, subject: title, text: `Hi ${p.name?.split(" ")[0] || "there"},\n\n${ctx.user.name || "An admin"} asked everyone in ${ctx.org.name} to turn on two-step sign-in on Connect.\n\n${body}\n\n${appUrl("/settings/security")}\n` });
+      emailed++;
+    } catch (err) {
+      logError("web", "2fa reminder email failed", err, { to: p.email });
+    }
+  }
+  await audit(db, { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "security.2fa_reminded", targetType: "organization", targetId: ctx.org.id, data: { people: people.length, emailed }, ipAddress: actor.ip });
+  return { ok: true, message: `Reminded ${people.length} ${people.length === 1 ? "person" : "people"} (in the app${emailed ? ` and by email` : ""}).` };
+}
+
+const SESSION_TIMEOUTS = [1, 7, 14, 30] as const;
+
+/** Security → Session timeout: sign people out after this many days without using that device. */
+export async function setSessionTimeout(days: number): Promise<R> {
+  const { ctx, actor } = await ctxFor("security.manage");
+  if (!(SESSION_TIMEOUTS as readonly number[]).includes(days)) return { ok: false, error: "Pick 1, 7, 14 or 30 days." };
+  const value = days === 30 ? null : days; // 30 = the normal limit
+  await withOrg(ctx.org.id, (tx) =>
+    tx.insert(schema.orgSettings).values({ organizationId: ctx.org.id, sessionTimeoutDays: value, updatedBy: ctx.user.id }).onConflictDoUpdate({ target: schema.orgSettings.organizationId, set: { sessionTimeoutDays: value, updatedAt: new Date(), updatedBy: ctx.user.id } }),
+  );
+  await audit(db(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "security.session_timeout", targetType: "organization", targetId: ctx.org.id, data: { days }, ipAddress: actor.ip });
+  revalidatePath("/settings/security");
+  return { ok: true, message: days === 1 ? "People are signed out after a day without using a device." : `People are signed out after ${days} days without using a device.` };
+}
+const db = () => getDb();

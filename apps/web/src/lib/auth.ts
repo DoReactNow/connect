@@ -91,7 +91,7 @@ export const auth = betterAuth({
       twoFactor: schema.twoFactors,
     },
   }),
-  session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }, // 30 days, refreshed daily
+  session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 }, // 30 days unused; "last used" refreshed hourly (Settings → Security → Session timeout reads it)
   // Password sign-in (2026-11-24, Amit): for people who don't want a code every time. No sign-up with a password —
   // people still join by invite / company domain with an email code; anyone can then set a password with
   // "Forgot / set password" (email code → new password).

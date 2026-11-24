@@ -1,0 +1,1 @@
+ALTER TABLE "org_settings" ADD COLUMN "session_timeout_days" integer;

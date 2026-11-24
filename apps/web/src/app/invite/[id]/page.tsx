@@ -7,6 +7,7 @@ import { btn } from "@/components/ui";
 import { auth } from "@/lib/auth";
 import { SignOutButton } from "../../no-organisation/sign-out";
 import { AcceptButton } from "./accept-button";
+import { expireIfIdle } from "@/lib/session-timeout";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Invitation · Connect", robots: { index: false } };
@@ -15,7 +16,9 @@ export const metadata = { title: "Invitation · Connect", robots: { index: false
 export default async function InvitePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const inv = await describeInvite(getDb(), id);
-  const s = await auth.api.getSession({ headers: await headers() });
+  const h = await headers();
+  await expireIfIdle(h);
+  const s = await auth.api.getSession({ headers: h });
   const role = inv ? (ROLE_LABELS[inv.role as Role] ?? "Member") : "";
   const signInHref = inv ? `/sign-in?email=${encodeURIComponent(inv.email)}&next=${encodeURIComponent(`/invite/${id}`)}` : "/sign-in";
 

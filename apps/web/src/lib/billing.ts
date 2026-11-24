@@ -3,11 +3,14 @@ import { headers } from "next/headers";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { auth } from "./auth";
+import { expireIfIdle } from "@/lib/session-timeout";
 
 /** Signed-in owner (or admin, for reading) of the invoice's organisation, or null. */
 export async function invoiceForViewer(invoiceId: string, opts: { ownerOnly?: boolean } = {}) {
   if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return null;
-  const s = await auth.api.getSession({ headers: await headers() });
+  const h = await headers();
+  await expireIfIdle(h);
+  const s = await auth.api.getSession({ headers: h });
   if (!s) return null;
   const db = getDb();
   const inv = await db.query.invoices.findFirst({ where: eq(schema.invoices.id, invoiceId) });
