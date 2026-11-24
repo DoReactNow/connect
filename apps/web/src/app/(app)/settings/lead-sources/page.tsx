@@ -3,7 +3,9 @@ import { count, eq, gte, and } from "drizzle-orm";
 import { isAdminRole, schema, withOrg } from "@connect/db";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { SecretReveal } from "@/components/secret-reveal";
-import { card, field } from "@/components/ui";
+import { field } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { SiteBadge } from "@/components/leads/leads-head";
 import { assignableMembers, fmtTime, requireLeads } from "@/lib/leads";
 import { regenerateSecret, revealSecret, saveSource, sendTestLead } from "../lead-actions";
 
@@ -34,21 +36,58 @@ export default async function LeadSourcesPage() {
     <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${ok === null ? "bg-well text-muted" : ok ? "bg-success-tint text-success" : "bg-danger-tint text-danger"}`}>{text}</span>
   );
 
+  const pill = (tone: "success" | "warning" | "danger" | "neutral", text: string) => (
+    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${tone === "success" ? "bg-success-tint text-success" : tone === "warning" ? "bg-warn-tint text-warning" : tone === "danger" ? "bg-danger-tint text-danger" : "bg-hover text-text2"}`}>{text}</span>
+  );
+  const ini = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
   return (
+    // Design board "Settings · Lead sources": a summary card per website, then each site's intake + assignment settings
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-[20px] font-bold">Lead sources</h1>
-        <p className="text-[13px] text-text2">Websites that send leads into Connect. Lead sources is switched on for {org.name} only.</p>
+        <h1 className="text-[24px] leading-[30px] font-bold">Lead sources</h1>
+        <p className="mt-0.5 text-[13px] text-text2">Websites that send leads into Connect</p>
+      </div>
+      <div className="flex items-center gap-2 rounded-xl bg-tint px-4 py-2.5 text-[13px] font-medium text-brand-text">
+        <Icon name="info" size={16} />Lead sources is switched on for {org.name} only. Other organisations on Connect don’t see it.
+      </div>
+      <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+        {sources.map((s) => {
+          const syncBad = s.syncEnabled && s.lastSyncErrorAt && (!s.lastSyncOkAt || s.lastSyncErrorAt > s.lastSyncOkAt);
+          const pool = members.filter((m) => rotation.some((r) => r.sourceId === s.id && r.userId === m.userId));
+          return (
+            <article key={s.id} className="flex flex-col gap-3 rounded-[14px] border border-border bg-surface p-4">
+              <div className="flex items-center gap-3">
+                <SiteBadge short={s.short} name={s.name} size={40} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[15px] font-bold">{s.name}</div>
+                  <div className="truncate text-[12px] text-text2">{s.domain}</div>
+                </div>
+                {pill(s.enabled ? "success" : "neutral", s.enabled ? "Active" : "Paused")}
+              </div>
+              <div className="flex flex-col gap-1.5 text-[13px]">
+                <div className="flex items-center gap-2"><Icon name="zap" size={14} strokeWidth={2} className={s.lastReceivedAt ? "text-success" : "text-muted"} /><span className="flex-1">Website form</span>{pill(s.lastReceivedAt ? "success" : "neutral", s.lastReceivedAt ? `Receiving · ${ago(s.lastReceivedAt)}` : "Nothing yet")}</div>
+                <div className="flex items-center gap-2"><Icon name="mail" size={14} strokeWidth={2} className="text-muted" /><span className="flex-1">Email backup</span>{pill("neutral", "Not set up")}</div>
+                <div className="flex items-center gap-2"><Icon name="reply" size={14} strokeWidth={2} className="text-text2" /><span className="flex-1">Sync to site dashboard</span>{pill(!s.syncEnabled ? "neutral" : syncBad ? "danger" : s.lastSyncOkAt ? "success" : "neutral", !s.syncEnabled ? "Off" : syncBad ? "Failing · retrying" : s.lastSyncOkAt ? `Synced ${ago(s.lastSyncOkAt)}` : "On")}</div>
+              </div>
+              <div className="flex items-center gap-2 border-t border-border pt-2.5">
+                <span className="flex -space-x-1.5">{pool.slice(0, 4).map((m) => <span key={m.userId} title={m.name || m.email} className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-tint text-[9px] font-bold text-brand-text ring-2 ring-surface">{ini(m.name || m.email)}</span>)}</span>
+                <span className="flex-1 text-[12px] text-text2">{s.assignmentMode === "round_robin" ? `${pool.length} in rotation` : "Manual assignment"}</span>
+                <span className="tnum text-[12px] font-bold">{today.find((t) => t.sourceId === s.id)?.n ?? 0} today</span>
+              </div>
+            </article>
+          );
+        })}
       </div>
       {sources.map((s) => {
         const syncOk = s.syncEnabled ? (s.lastSyncErrorAt && (!s.lastSyncOkAt || s.lastSyncErrorAt > s.lastSyncOkAt) ? false : s.lastSyncOkAt ? true : null) : null;
         const inRotation = new Set(rotation.filter((r) => r.sourceId === s.id).map((r) => r.userId));
         return (
-          <section key={s.id} className={`${card} p-5`}>
+          <section key={s.id} className="rounded-2xl border border-border bg-surface p-5">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-well text-[13px] font-bold">{s.short}</span>
+              <SiteBadge short={s.short} name={s.name} size={36} />
               <div className="mr-auto">
-                <h2 className="text-[16px] font-bold">{s.name}</h2>
+                <h2 className="text-[15px] font-bold">Intake · {s.name}</h2>
                 <div className="text-[13px] text-text2">{s.domain} · {today.find((t) => t.sourceId === s.id)?.n ?? 0} leads in the last 24 h</div>
               </div>
               {chip(s.lastReceivedAt ? true : null, s.lastReceivedAt ? `Receiving · last ${ago(s.lastReceivedAt)}` : "No leads received yet")}

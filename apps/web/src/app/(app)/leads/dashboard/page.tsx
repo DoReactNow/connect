@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { withOrg } from "@connect/db";
 import { getLeadSettings } from "@connect/db/leads";
-import { card } from "@/components/ui";
+import { btn } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { fmtTime, requireLeads } from "@/lib/leads";
 import { fmtDuration, leadStats, RANGES, type Range } from "@/lib/lead-stats";
 
@@ -23,104 +25,139 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
   const { org, canManage } = await requireLeads();
   if (!canManage) redirect("/leads");
   const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
-  const stats = await withOrg(org.id, async (tx) => leadStats(tx, range, await getLeadSettings(tx, org.id), sp.source));
+  const { stats, limit } = await withOrg(org.id, async (tx) => {
+    const settings = await getLeadSettings(tx, org.id);
+    return { stats: await leadStats(tx, range, settings, sp.source), limit: settings.replyLimitMinutes };
+  });
   const t = stats.totals;
-  const pill = (on: boolean) => `rounded-md px-3 py-1.5 text-[13px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`;
-  const th = "px-3 py-2 text-left text-[12px] font-semibold text-muted";
-  const td = "border-t border-border px-3 py-2 tnum";
+  const th = "px-3 py-2 text-left text-[12px] font-semibold text-text2";
+  const td = "border-t border-border px-3 py-2.5 tnum";
   const exportHref = `/leads/export?range=${range}${sp.source ? `&source=${sp.source}` : ""}`;
+  const cardCls = "rounded-2xl border border-border bg-surface";
+  const seg = (on: boolean) => `inline-flex h-8 items-center rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`;
+  const subPill = (tone: "neutral" | "danger" | "success", text: string) =>
+    text ? <span className={`tnum inline-flex h-[22px] items-center rounded-full px-2 text-[11px] font-bold ${tone === "danger" ? "bg-danger-tint text-danger" : tone === "success" ? "bg-success-tint text-success" : "bg-hover text-text2"}`}>{text}</span> : null;
+  const max = Math.max(1, ...stats.bySource.map((b) => b.total));
+  const late = (due: Date) => { const m = Math.max(0, Math.round((Date.now() - due.getTime()) / 60000)); return m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d`; };
 
   return (
+    // Design board "Lead dashboard"
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-1">
-        {(Object.keys(RANGES) as Range[]).map((r) => (
-          <Link key={r} href={`/leads/dashboard?range=${r}${sp.source ? `&source=${sp.source}` : ""}`} className={pill(range === r)}>{RANGES[r]}</Link>
-        ))}
-        <span className="ml-2 text-[12px] text-muted">{fmtTime(stats.window.start, TZ, true)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true)} IST</span>
-        {canManage && <a href={exportHref} className="ml-auto rounded-md px-3 py-1.5 text-[13px] font-semibold text-brand-text shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">Export CSV</a>}
-      </div>
-      <div className="flex flex-wrap items-center gap-1">
-        <Link href={`/leads/dashboard?range=${range}`} className={pill(!sp.source)}>All websites</Link>
-        {stats.sources.map((s) => <Link key={s.id} href={`/leads/dashboard?range=${range}&source=${s.id}`} className={pill(sp.source === s.id)}>{s.name}</Link>)}
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1">
+          <h1 className="text-[24px] leading-[30px] font-bold">Lead dashboard</h1>
+          <p className="tnum mt-0.5 text-[13px] text-text2">{fmtTime(stats.window.start, TZ, true)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true)} IST{range === "shift" ? " · live" : ""}</p>
+        </div>
+        <LeadsTabs active="dashboard" canManage={canManage} />
+        <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
+          {(Object.keys(RANGES) as Range[]).map((r) => (
+            <Link key={r} href={`/leads/dashboard?range=${r}${sp.source ? `&source=${sp.source}` : ""}`} aria-current={range === r ? "true" : undefined} className={seg(range === r)}>{RANGES[r]}</Link>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <Link href={`/leads/dashboard?range=${range}`} className={seg(!sp.source) + " shadow-[inset_0_0_0_1px_var(--c-border)]"}>All websites</Link>
+          {stats.sources.map((s) => <Link key={s.id} href={`/leads/dashboard?range=${range}&source=${s.id}`} className={`${seg(sp.source === s.id)} gap-1.5 pl-1.5 shadow-[inset_0_0_0_1px_var(--c-border)]`}><SiteBadge short={s.short} name={s.name} size={18} />{s.short}</Link>)}
+        </div>
+        <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {[
-          ["New leads", String(t.total), stats.bySource.map((b) => `${b.total} ${b.short}`).join(" · ")],
-          ["Unanswered past limit", String(stats.pastLimit.length), stats.pastLimit.length ? "Needs action now" : "All clear"],
-          ["Median first reply", fmtDuration(t.median), "timed leads"],
-          ["Quoted", String(t.quoted), t.total ? `${Math.round((t.quoted / t.total) * 100)}% of leads` : ""],
-          ["Won", String(t.won), t.total ? `Lead to sale ${Math.round((t.won / t.total) * 100)}%` : ""],
-        ].map(([k, v, sub], i) => (
-          <div key={k} className={`${card} p-4`}>
-            <dt className="text-[12px] font-semibold text-muted">{k}</dt>
-            <dd className={`text-[26px] leading-8 font-bold tnum ${i === 1 && stats.pastLimit.length ? "text-danger" : ""}`}>{v}</dd>
-            <dd className="text-[12px] text-text2">{sub}</dd>
+        {([
+          ["New leads", String(t.total), subPill("neutral", stats.bySource.map((b) => `${b.total} ${b.short}`).join(" · "))],
+          ["Unanswered past limit", String(stats.pastLimit.length), subPill(stats.pastLimit.length ? "danger" : "success", stats.pastLimit.length ? "Needs action now" : "All clear")],
+          ["Median first reply", fmtDuration(t.median), subPill("success", `Limit ${limit} min`)],
+          ["Quoted", String(t.quoted), subPill("neutral", t.total ? `${Math.round((t.quoted / t.total) * 100)}% of leads` : "")],
+          ["Won", String(t.won), subPill("success", t.total ? `Lead to sale ${Math.round((t.won / t.total) * 100)}%` : "")],
+        ] as const).map(([k, v, sub], i) => (
+          <div key={k} className={`${cardCls} p-4`}>
+            <dt className="text-[13px] font-semibold text-text2">{k}</dt>
+            <dd className={`tnum my-1.5 text-[28px] leading-8 font-bold ${i === 1 && stats.pastLimit.length ? "text-danger" : ""}`}>{v}</dd>
+            <dd>{sub}</dd>
           </div>
         ))}
       </dl>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className={`${card} overflow-hidden`}>
-          <h2 className="px-4 pt-4 pb-2 text-[16px] font-bold">By website</h2>
-          <table className="w-full text-[14px]">
-            <thead><tr><th className={th}>Website</th><th className={th}>Leads</th><th className={th}>Answered</th><th className={th}>Past limit</th><th className={th}>Median reply</th></tr></thead>
-            <tbody>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+          <section className={`${cardCls} p-5`}>
+            <div className="mb-3.5 flex items-center gap-4">
+              <h2 className="flex-1 text-[15px] font-bold">Leads by website</h2>
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-text2"><span className="h-2.5 w-2.5 rounded-[3px] bg-brand" />In time</span>
+              <span className="inline-flex items-center gap-1.5 text-[12px] text-text2"><span className="h-2.5 w-2.5 rounded-[3px] bg-danger" />Past limit</span>
+            </div>
+            <ul className="flex flex-col gap-3">
               {stats.bySource.map((b) => (
-                <tr key={b.sourceId}><td className={td}>{b.name}</td><td className={td}>{b.total}</td><td className={td}>{b.answered}</td><td className={`${td} ${b.late ? "text-danger" : ""}`}>{b.late}</td><td className={td}>{fmtDuration(b.median)}</td></tr>
-              ))}
-              {!stats.bySource.length && <tr><td className={`${td} text-muted`} colSpan={5}>No leads in this period.</td></tr>}
-            </tbody>
-          </table>
-        </section>
-
-        <section className={`${card} overflow-hidden`}>
-          <h2 className="px-4 pt-4 pb-2 text-[16px] font-bold">By salesperson</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-[14px]">
-              <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th></tr></thead>
-              <tbody>
-                {stats.byPerson.map((p) => (
-                  <tr key={p.userId ?? "none"}><td className={td}>{p.userId ? p.name : <span className="text-warning">Unassigned</span>}</td><td className={td}>{p.assigned}</td><td className={td}>{fmtDuration(p.median)}</td><td className={`${td} ${p.missed ? "text-danger" : ""}`}>{p.missed}</td><td className={td}>{p.quoted}</td><td className={td}>{p.won}</td></tr>
-                ))}
-                {!stats.byPerson.length && <tr><td className={`${td} text-muted`} colSpan={6}>No leads in this period.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className={`${card} overflow-hidden`}>
-          <h2 className="px-4 pt-4 pb-2 text-[16px] font-bold">Past the time limit <span className="text-danger tnum">{stats.pastLimit.length}</span></h2>
-          <ul>
-            {stats.pastLimit.map((l) => (
-              <li key={l.id} className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-[14px]">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-well text-[11px] font-bold">{l.short}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{l.name || "Customer"} · {[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ")}</div>
-                  <div className="text-[12px] text-text2">{l.assignee ? `With ${l.assignee}` : "Unassigned"} · overdue {Math.round((Date.now() - l.replyDueAt!.getTime()) / 60000)}m</div>
-                </div>
-                <Link href={`/leads?id=${l.id}`} className="text-[13px] font-semibold text-brand-text">Open</Link>
-              </li>
-            ))}
-            {!stats.pastLimit.length && <li className="border-t border-border px-4 py-6 text-center text-[13px] text-muted">Nothing past the limit.</li>}
-          </ul>
-        </section>
-
-        <section className={`${card} overflow-hidden`}>
-          <h2 className="px-4 pt-4 pb-2 text-[16px] font-bold">Source health</h2>
-          <ul>
-            {stats.sources.map((s) => {
-              const h = health(s);
-              return (
-                <li key={s.id} className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-[14px]">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-well text-[11px] font-bold">{s.short}</span>
-                  <span className="flex-1">{s.name}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${h.ok === null ? "bg-well text-muted" : h.ok ? "bg-success-tint text-success" : "bg-danger-tint text-danger"}`}>{h.text}</span>
+                <li key={b.sourceId} className="flex items-center gap-3 text-[13px]">
+                  <span className="flex w-[180px] flex-none items-center gap-2 font-semibold"><SiteBadge short={b.short} name={b.name} size={20} /><span className="truncate">{b.name}</span></span>
+                  <span className="flex h-3 flex-1 overflow-hidden rounded-full bg-hover" aria-label={`${b.total} leads, ${b.answered} answered, ${b.late} past limit`}>
+                    <span className="h-full bg-brand" style={{ width: `${(Math.max(0, b.total - b.late) / max) * 100}%` }} />
+                    <span className="h-full bg-danger" style={{ width: `${(b.late / max) * 100}%` }} />
+                  </span>
+                  <span className="tnum w-[90px] flex-none text-right text-text2">{b.total}{b.late ? ` · ${b.late} late` : ""}</span>
                 </li>
-              );
-            })}
-          </ul>
-        </section>
+              ))}
+              {!stats.bySource.length && <li className="text-[13px] text-muted">No leads in this period.</li>}
+            </ul>
+          </section>
+
+          <section className={`${cardCls} overflow-hidden`}>
+            <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">By salesperson</h2>
+            <div className="overflow-x-auto px-2 pb-2">
+              <table className="w-full text-[14px]">
+                <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th></tr></thead>
+                <tbody>
+                  {stats.byPerson.map((p) => (
+                    <tr key={p.userId ?? "none"}>
+                      <td className={`${td} font-semibold`}>{p.userId ? p.name : <span className="text-danger">Unassigned</span>}</td>
+                      <td className={td}>{p.assigned}</td>
+                      <td className={td}>{fmtDuration(p.median)}</td>
+                      <td className={td}><span className={`inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold ${p.missed ? "bg-danger-tint text-danger" : "bg-success-tint text-success"}`}>{p.missed}</span></td>
+                      <td className={td}>{p.quoted}</td>
+                      <td className={td}>{p.won}</td>
+                    </tr>
+                  ))}
+                  {!stats.byPerson.length && <tr><td className={`${td} text-muted`} colSpan={6}>No leads in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <div className="flex w-full min-w-0 flex-[1_1_320px] flex-col gap-4 lg:max-w-[380px]">
+          <section className={`${cardCls} overflow-hidden`}>
+            <h2 className="flex items-center gap-2 px-5 pt-[18px] pb-2 text-[15px] font-bold">Past the time limit {stats.pastLimit.length > 0 && <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[11px] font-bold text-white">{stats.pastLimit.length}</span>}</h2>
+            <ul className="px-2 pb-2">
+              {stats.pastLimit.map((l) => (
+                <li key={l.id} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-hover">
+                  <SiteBadge short={l.short} size={28} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold">{l.name || "Customer"} · {[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ")}</div>
+                    <div className="text-[12px] text-text2">{l.assignee ? `With ${l.assignee}` : "Unassigned"}</div>
+                  </div>
+                  <span className="tnum inline-flex h-[22px] flex-none items-center gap-1 rounded-full bg-danger-tint px-2 text-[12px] font-semibold text-danger"><Icon name="clock" size={12} strokeWidth={2} />{late(l.replyDueAt!)}</span>
+                  <Link href={`/leads?id=${l.id}`} className={`${btn.secondary} h-[30px] flex-none px-2.5 text-[12px]`}>Assign</Link>
+                </li>
+              ))}
+              {!stats.pastLimit.length && <li className="px-3 py-5 text-center text-[13px] text-muted">Nothing past the limit.</li>}
+            </ul>
+          </section>
+
+          <section className={`${cardCls} overflow-hidden`}>
+            <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">Source health</h2>
+            <ul className="px-2 pb-2">
+              {stats.sources.map((s) => {
+                const h = health(s);
+                return (
+                  <li key={s.id} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[13px]">
+                    <SiteBadge short={s.short} name={s.name} size={24} />
+                    <span className="min-w-0 flex-1 truncate">{s.name} · {h.text}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${h.ok === null ? "bg-hover text-muted" : h.ok ? "bg-success-tint text-success" : "bg-danger-tint text-danger"}`}>{h.ok === null ? "Waiting" : h.ok ? "Healthy" : "Check"}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   );

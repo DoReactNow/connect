@@ -3,7 +3,9 @@ import { withOrg } from "@connect/db";
 import { TZ_LABEL, leadLabel } from "@connect/db/leads";
 import { AssignControl, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
 import { ReplyTimer } from "@/components/leads/timer";
-import { card } from "@/components/ui";
+import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
+import { Icon } from "@/components/icons";
+import { btn } from "@/components/ui";
 import {
   assignableMembers,
   fmtTime,
@@ -90,52 +92,81 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
   const lead = detail?.lead;
   const canEdit = Boolean(lead && (canManage || lead.assignedTo === user.id));
 
+  const statusTone: Record<string, string> = { new: "bg-tint text-brand-text", contacted: "bg-info-tint text-info", quoted: "bg-warn-tint text-warning", won: "bg-success-tint text-success", lost: "bg-danger-tint text-danger" };
+  const StatusPill = ({ s }: { s: string }) => <span className={`inline-flex h-[22px] items-center rounded-full px-2 text-[12px] font-semibold ${statusTone[s] ?? "bg-hover text-text2"}`}>{STATUS_LABEL[s] ?? s}</span>;
+  const lab = "mt-[18px] mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase";
+  const kv = (k: string, v: React.ReactNode) => (
+    <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none text-text2">{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
+  );
+  const assignee = lead ? members.find((m) => m.userId === lead.assignedTo) : undefined;
+  const chip = (on: boolean) => `inline-flex h-[30px] items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`;
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(320px,420px)_1fr]">
+    // Design board "Leads inbox": a 500px list card + the lead card, full height beside the rail (like Chat)
+    <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
       {/* List */}
-      <section className={`${card} flex min-h-[60vh] flex-col overflow-hidden ${lead ? "hidden lg:flex" : ""}`}>
-        <div className="flex flex-wrap gap-1 border-b border-border p-2" role="tablist" aria-label="Lead views">
-          {(canManage ? (["open", "unassigned", "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
-            <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })}
-              className={`rounded-md px-2.5 py-1 text-[13px] font-semibold ${view === v ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
-              {!canManage && v === "open" ? "My open leads" : VIEW_LABEL[v]} <span className={`tnum ${v === "late" && counts.late ? "text-danger" : ""}`}>{counts[v]}</span>
-            </Link>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1 border-b border-border p-2">
-          <Link href={qs(base, { source: undefined, id: undefined })} className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${!sp.source ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]"}`}>All sites</Link>
-          {sources.map((s) => (
-            <Link key={s.id} href={qs(base, { source: s.id, id: undefined })} title={s.name}
-              className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${sp.source === s.id ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]"}`}>
-              {s.short}
-            </Link>
-          ))}
-          <form action="/leads" className="ml-auto">
+      <section aria-label="Leads" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:w-[500px] md:flex-none md:rounded-2xl md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
+        <div className="border-b border-border px-4 pt-4 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-[18px] leading-6 font-bold">Leads</h1>
+            <LeadsShift orgId={org.id} userId={user.id} />
+            <span className="flex-1" />
+            <LeadsTabs active="inbox" canManage={canManage} />
+            {canManage && <Link href="/settings/lead-sources" aria-label="Lead sources" title="Lead sources" className={`${btn.secondary} h-8 w-8 px-0`}><Icon name="settings" size={15} /></Link>}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Lead views">
+            {(canManage ? (["open", "unassigned", "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
+              <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={chip(view === v)}>
+                {!canManage && v === "open" ? "My open leads" : VIEW_LABEL[v]}
+                {counts[v] ? <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span> : null}
+              </Link>
+            ))}
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <Link href={qs(base, { source: undefined, id: undefined })} className={`${chip(!sp.source)} h-7`}>All sites</Link>
+            {sources.map((s) => (
+              <Link key={s.id} href={qs(base, { source: s.id, id: undefined })} title={s.name} className={`${chip(sp.source === s.id)} h-7 pr-2.5 pl-1`}>
+                <SiteBadge short={s.short} name={s.name} size={18} />{s.name}
+              </Link>
+            ))}
+          </div>
+          <form action="/leads" className="relative mt-2.5">
             {sp.view && <input type="hidden" name="view" value={sp.view} />}
             {sp.source && <input type="hidden" name="source" value={sp.source} />}
             <label htmlFor="q" className="sr-only">Search leads</label>
-            <input id="q" name="q" defaultValue={sp.q} placeholder="Search name, phone, vehicle" className="h-8 w-[170px] rounded-md border border-border2 bg-surface px-2 text-[13px]" />
+            <Icon name="search" size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+            <input id="q" name="q" defaultValue={sp.q} placeholder="Search name, phone, vehicle" className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
           </form>
         </div>
-        <ul className="flex-1 overflow-y-auto">
+        <ul className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
           {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{canManage ? "No leads here." : "No leads assigned to you here. New leads appear once an admin assigns them to you."}</li>}
           {rows.map((r) => (
             <li key={r.id}>
-              <Link href={qs(base, { id: r.id })} className={`flex gap-3 border-b border-border px-3 py-2.5 hover:bg-hover ${sp.id === r.id ? "bg-tint" : ""}`}>
-                <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-well text-[11px] font-bold text-text2">{r.sourceShort}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-semibold">{r.name || "Customer"}{r.state ? <span className="font-normal text-muted"> · {r.state}</span> : null}</span>
-                    <span className="shrink-0 text-[12px] text-muted tnum">{fmtTime(r.receivedAt, TZ)}</span>
-                  </div>
-                  <div className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || KIND_LABEL[r.kind]}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[12px] text-text2">{r.assigneeId ? r.assignee : <span className="font-semibold text-warning">Unassigned</span>}</span>
+              <Link href={qs(base, { id: r.id })} aria-current={sp.id === r.id ? "true" : undefined} className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${sp.id === r.id ? "bg-tint" : "hover:bg-hover"}`}>
+                <SiteBadge short={r.sourceShort} size={30} />
+                <span className="flex min-w-0 flex-1 flex-col gap-px">
+                  <span className="flex items-baseline gap-2">
+                    <strong className="truncate text-[14px]">{r.name || "Customer"}</strong>
+                    {r.state && <span className="text-[12px] text-muted">{r.state}</span>}
+                    {r.test && <span className="text-[11px] font-semibold text-muted">test</span>}
+                    <span className="flex-1" />
+                    <span className="tnum shrink-0 text-[12px] text-muted">{fmtTime(r.receivedAt, TZ)}</span>
+                  </span>
+                  <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || KIND_LABEL[r.kind]}</span>
+                  <span className="mt-[5px] flex items-center gap-2">
+                    {r.assigneeId ? (
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-text">
+                        <span className="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-tint text-[9px] font-bold text-brand-text">{initials(r.assignee)}</span>
+                        <span className="truncate">{r.assignee}</span>
+                      </span>
+                    ) : (
+                      <span className="text-[12px] font-bold text-danger">Unassigned</span>
+                    )}
+                    <span className="flex-1" />
                     <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />
-                    <span className="rounded-full px-2 py-0.5 text-[12px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]">{STATUS_LABEL[r.status]}</span>
-                    {r.test && <span className="text-[12px] text-muted">test</span>}
-                  </div>
-                </div>
+                    <StatusPill s={r.status} />
+                  </span>
+                </span>
               </Link>
             </li>
           ))}
@@ -143,86 +174,93 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       </section>
 
       {/* Detail */}
-      <section className={`${card} p-5 ${lead ? "" : "hidden lg:block"}`}>
+      <main className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${lead ? "flex" : "hidden lg:flex"}`}>
         {!detail || !lead ? (
-          <div className="flex h-full min-h-[40vh] items-center justify-center text-[14px] text-muted">{sp.id ? "Lead not found." : "Select a lead to see it here."}</div>
+          <div className="flex h-full items-center justify-center text-[14px] text-muted">{sp.id ? "Lead not found." : "Select a lead to see it here."}</div>
         ) : (
-          <div className="flex flex-col gap-5">
-            <Link href={qs(base, { id: undefined })} className="text-[13px] font-semibold text-brand-text lg:hidden">← All leads</Link>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-[20px] leading-7 font-bold">{lead.name || "Customer"}</h2>
-                <p className="text-[13px] text-text2">
+          <>
+            <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
+              <Link href={qs(base, { id: undefined })} aria-label="All leads" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+              <SiteBadge short={detail.source.short} name={detail.source.name} size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="truncate text-[18px] font-bold">{lead.name || "Customer"}</h2>
+                  <StatusPill s={lead.status} />
+                </div>
+                <div className="tnum truncate text-[13px] text-text2">
                   {leadLabel(lead)}{lead.ref ? ` · ${lead.ref}` : ""} · {KIND_LABEL[lead.kind]} from {detail.source.name} · {fmtTime(lead.receivedAt, TZ, true)} IST
                   {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
+                </div>
+              </div>
+              <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
+              {lead.adminUrl && <a href={lead.adminUrl} target="_blank" rel="noreferrer" title={`Open on ${detail.source.name}`} aria-label={`Open on ${detail.source.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="link" size={18} /></a>}
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
+              <div className={lab}>Request</div>
+              {kv("Part", lead.partType || "—")}
+              {kv("Vehicle", lead.vehicle || "—")}
+              {lead.vin && kv("VIN", <span className="font-mono text-[13px]">{lead.vin}</span>)}
+              {lead.message && kv("Customer note", <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
+
+              <div className={lab}>Contact</div>
+              {kv("Phone", lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
+              {kv("Email", lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
+              {kv("Location", <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {TZ_LABEL[lead.customerTimezone]} time ({fmtTime(new Date(), lead.customerTimezone)} now)</span> : null}</>)}
+
+              <div className={lab}>Assignment</div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee?.name || assignee?.email)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] font-semibold">{assignee ? assignee.name || assignee.email : "Unassigned"}</span>
+                  {lead.timed && <span className="block text-[12px] text-text2">Round-robin · reassigned automatically if there’s no reply in time</span>}
+                </span>
+                {canManage && <AssignControl leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
+              </div>
+              {canEdit && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
+
+              {detail.related.length > 0 && (
+                <p className="mt-3 text-[13px] text-text2">
+                  Same customer:{" "}
+                  {detail.related.map((r, i) => (
+                    <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({STATUS_LABEL[r.status]})</span>
+                  ))}
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
-                <span className="rounded-full bg-well px-2.5 py-1 text-[13px] font-semibold">{STATUS_LABEL[lead.status]}</span>
-              </div>
-            </div>
+              )}
 
-            <dl className="grid gap-x-6 gap-y-3 text-[14px] sm:grid-cols-2">
-              <div><dt className="text-[12px] font-semibold text-muted">Part</dt><dd>{lead.partType || "—"}</dd></div>
-              <div><dt className="text-[12px] font-semibold text-muted">Vehicle</dt><dd>{lead.vehicle || "—"}</dd></div>
-              {lead.vin && <div><dt className="text-[12px] font-semibold text-muted">VIN</dt><dd className="font-mono text-[13px]">{lead.vin}</dd></div>}
-              <div><dt className="text-[12px] font-semibold text-muted">Phone</dt><dd>{lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—"}</dd></div>
-              <div><dt className="text-[12px] font-semibold text-muted">Email</dt><dd>{lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—"}</dd></div>
-              <div>
-                <dt className="text-[12px] font-semibold text-muted">Location</dt>
-                <dd>
-                  {[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}
-                  {lead.customerTimezone ? <span className="text-text2"> · {TZ_LABEL[lead.customerTimezone]} time, now {fmtTime(new Date(), lead.customerTimezone)}</span> : null}
-                </dd>
-              </div>
-              {lead.message && <div className="sm:col-span-2"><dt className="text-[12px] font-semibold text-muted">Customer note</dt><dd className="whitespace-pre-wrap">“{lead.message}”</dd></div>}
-            </dl>
-
-            <div className="flex flex-wrap items-center gap-3 rounded-md bg-well p-3">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">{initials(members.find((m) => m.userId === lead.assignedTo)?.name || members.find((m) => m.userId === lead.assignedTo)?.email)}</span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[12px] font-semibold text-muted">Assigned to</div>
-                {canManage ? (
-                  <AssignControl leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />
-                ) : (
-                  <div className="font-semibold">{(() => { const m = members.find((x) => x.userId === lead.assignedTo); return m ? m.name || m.email : "Unassigned"; })()}</div>
-                )}
-              </div>
-              {lead.adminUrl && <a href={lead.adminUrl} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-brand-text hover:underline">Open on {detail.source.short} ↗</a>}
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <h3 className="text-[15px] font-bold">Update</h3>
-              <LogReplyButtons leadId={lead.id} canEdit={canEdit} />
-              <UpdateForm key={lead.id + lead.status} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
-            </div>
-
-            {detail.related.length > 0 && (
-              <p className="text-[13px] text-text2">
-                Same customer:{" "}
-                {detail.related.map((r, i) => (
-                  <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({STATUS_LABEL[r.status]})</span>
-                ))}
-              </p>
-            )}
-
-            <div>
-              <h3 className="mb-2 text-[15px] font-bold">Timeline</h3>
-              <ol className="flex flex-col gap-2 border-l-2 border-border pl-4">
-                {detail.events.map((e) => (
-                  <li key={e.id} className="text-[13px]">
-                    <span className="text-muted tnum">{fmtTime(e.at, TZ)}</span> <span className={e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}>{describe(e)}</span>
-                  </li>
-                ))}
+              <div className={lab}>Timeline</div>
+              <ol>
+                {detail.events.map((e) => {
+                  const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
+                  const tone = e.type === "missed" || e.type === "sync_failed" ? "text-danger" : e.type === "received" ? "text-brand-text" : "text-muted";
+                  return (
+                    <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">
+                      <Icon name={icon} size={15} className={`mt-0.5 ${tone}`} />
+                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e)}</span>
+                      <span className="tnum shrink-0 text-muted">{fmtTime(e.at, TZ)}</span>
+                    </li>
+                  );
+                })}
                 {lead.timed && !lead.firstReplyAt && lead.status === "new" && lead.replyDueAt && (
-                  <li className="text-[13px] text-muted">Reply due by {fmtTime(lead.replyDueAt, TZ)} IST</li>
+                  <li className="flex gap-2.5 py-1.5 text-[13px] text-text2">
+                    <Icon name="clock" size={15} className="mt-0.5 text-warning" />
+                    <span className="flex-1">Reassigns to the next person at {fmtTime(lead.replyDueAt, TZ)} IST if there’s no reply</span>
+                    <span className="text-muted">pending</span>
+                  </li>
                 )}
               </ol>
             </div>
-          </div>
+
+            <div className="border-t border-border bg-well px-5 pt-3.5 pb-4">
+              {canEdit ? (
+                <UpdateForm key={lead.id + lead.status} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
+              ) : (
+                <p className="text-[13px] text-muted">Only the assigned person or a manager can update this lead.</p>
+              )}
+            </div>
+          </>
         )}
-      </section>
+      </main>
     </div>
   );
 }
