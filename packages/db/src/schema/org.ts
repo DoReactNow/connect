@@ -90,6 +90,7 @@ export const orgSettings = pgTable("org_settings", {
   ipExemptRoles: text("ip_exempt_roles").array().notNull().default(sql`'{owner}'::text[]`),
   ipExemptUserIds: text("ip_exempt_user_ids").array().notNull().default(sql`'{}'::text[]`),
   appLock: text("app_lock").$type<"allowed" | "off">().notNull().default("allowed"), // phone app fingerprint/face/PIN lock
+  require2fa: boolean("require_2fa").notNull().default(false), // Phase 6: everyone must set up two-step sign-in
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });

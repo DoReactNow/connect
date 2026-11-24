@@ -6,10 +6,12 @@ import { useState } from "react";
 import { Logo } from "@/components/logo";
 import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { safeNext } from "@/lib/next-path";
 
 export function SignInForm({ providers }: { providers: { google: boolean; microsoft: boolean } }) {
   const router = useRouter();
   const sp = useSearchParams();
+  const next = safeNext(sp.get("next")); // e.g. back to an invite link
   const [email, setEmail] = useState(sp.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,10 +24,11 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return setError("Enter a valid work email.");
     if (!password) return sendCode();
     setBusy(true);
-    const { error } = await authClient.signIn.email({ email: clean, password });
+    const { data, error } = await authClient.signIn.email({ email: clean, password });
     setBusy(false);
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : "Wrong email or password. No password yet? Use “Forgot password” to set one, or sign in with a code.");
-    router.push("/");
+    if (data && "twoFactorRedirect" in data) return router.push(`/sign-in/two-factor?next=${encodeURIComponent(next)}`); // two-step sign-in
+    router.push(next);
     router.refresh();
   }
 
@@ -38,7 +41,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     const { error } = await authClient.emailOtp.sendVerificationOtp({ email: clean, type: "sign-in" });
     setBusy(false);
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : (error.message ?? "Could not send the code."));
-    router.push(`/sign-in/verify?email=${encodeURIComponent(clean)}`);
+    router.push(`/sign-in/verify?email=${encodeURIComponent(clean)}${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`);
   }
 
   async function social(provider: "google" | "microsoft") {

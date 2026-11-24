@@ -50,3 +50,22 @@ export function passwordResetCodeEmail(code: string) {
   return { subject: `${code} is your Connect password code`, text, html, devNote: `CODE: ${code}` };
 }
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Public address of the web app, for links in emails. */
+export function appUrl(path: string) {
+  return `${(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").replace(/\/$/, "")}${path}`;
+}
+
+/** Invite to an organisation (Phase 6). The link is /invite/<id>; they sign in with an email code to accept. */
+export function inviteEmail(p: { orgName: string; inviter: string; role: string; url: string; expiresAt: Date }) {
+  const until = p.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+  const text = `${p.inviter} invited you to join ${p.orgName} on Connect as ${p.role}.\n\nAccept the invite: ${p.url}\n\nThe link works until ${until}. You'll sign in with a code we email you — no password needed.`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#141824">
+  <p><strong>${esc(p.inviter)}</strong> invited you to join <strong>${esc(p.orgName)}</strong> on Connect as ${esc(p.role)}.</p>
+  <p style="margin:20px 0"><a href="${esc(p.url)}" style="background:#5B4FE9;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">Accept invite</a></p>
+  <p style="color:#5A6275">The link works until ${until}. You’ll sign in with a code we email you — no password needed.</p>
+</div>`;
+  return { subject: `${p.inviter} invited you to ${p.orgName} on Connect`, text, html, devNote: `INVITE LINK: ${p.url}` };
+}
+

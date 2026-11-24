@@ -8,7 +8,7 @@ import { authClient } from "@/lib/auth-client";
 
 const RESEND_AFTER = 45;
 
-export function VerifyForm({ email }: { email: string }) {
+export function VerifyForm({ email, next = "/" }: { email: string; next?: string }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,12 +27,13 @@ export function VerifyForm({ email }: { email: string }) {
     setError(null);
     if (!/^\d{6}$/.test(code)) return setError("Enter the 6-digit code from the email.");
     setBusy(true);
-    const { error } = await authClient.signIn.emailOtp({ email, otp: code });
+    const { data, error } = await authClient.signIn.emailOtp({ email, otp: code });
     if (error) {
       setBusy(false);
       return setError(error.message?.toLowerCase().includes("expired") ? "That code has expired. Send a new one." : "That code is not right. Check the email and try again.");
     }
-    router.replace("/");
+    if (data && "twoFactorRedirect" in data) return router.replace(`/sign-in/two-factor?next=${encodeURIComponent(next)}`); // two-step sign-in
+    router.replace(next);
     router.refresh();
   }
 

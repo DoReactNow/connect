@@ -132,7 +132,7 @@ export async function assignableMembers(tx: Tx, orgId: string) {
     .from(schema.members)
     .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
     .leftJoin(schema.memberStatus, and(eq(schema.memberStatus.userId, schema.members.userId), eq(schema.memberStatus.organizationId, schema.members.organizationId)))
-    .where(and(eq(schema.members.organizationId, orgId), ne(schema.members.role, "guest")))
+    .where(and(eq(schema.members.organizationId, orgId), ne(schema.members.role, "guest"), isNull(schema.members.deactivatedAt)))
     .orderBy(asc(schema.users.name));
 }
 

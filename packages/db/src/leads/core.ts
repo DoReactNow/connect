@@ -3,7 +3,7 @@
  * They only touch the database; side effects (push delivery, sync to the site, live refresh) are collected in
  * `Effects` and run by the caller.
  */
-import { and, asc, eq, inArray, max, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import { isOnShift } from "./shift";
@@ -81,7 +81,7 @@ async function idsWithRoles(db: DbLike, organizationId: string, roles: string[])
   const rows = await db
     .select({ userId: schema.members.userId })
     .from(schema.members)
-    .where(and(eq(schema.members.organizationId, organizationId), inArray(schema.members.role, roles)));
+    .where(and(eq(schema.members.organizationId, organizationId), inArray(schema.members.role, roles), isNull(schema.members.deactivatedAt)));
   return rows.map((r) => r.userId);
 }
 export const ownerIds = (db: DbLike, orgId: string) => idsWithRoles(db, orgId, ["owner"]);
@@ -107,7 +107,7 @@ export async function availableRotation(db: DbLike, source: LeadSource, settings
       schema.members,
       and(eq(schema.members.userId, schema.leadSourceMembers.userId), eq(schema.members.organizationId, schema.leadSourceMembers.organizationId)),
     )
-    .where(and(eq(schema.leadSourceMembers.sourceId, source.id), ne(schema.members.role, "guest")))
+    .where(and(eq(schema.leadSourceMembers.sourceId, source.id), ne(schema.members.role, "guest"), isNull(schema.members.deactivatedAt))) // deactivated people get no leads
     .orderBy(asc(schema.leadSourceMembers.userId));
   return rows.filter((r) => r.status !== "away").map((r) => r.userId);
 }

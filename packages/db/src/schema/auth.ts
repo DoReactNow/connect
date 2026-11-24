@@ -2,7 +2,7 @@
  * Sign-in and organisation tables used by Better Auth (email code, Google, Microsoft, organisations).
  * Field names (the JS keys) must match what Better Auth expects; column names are snake_case.
  */
-import { boolean, index, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
@@ -17,6 +17,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  twoFactorEnabled: boolean("two_factor_enabled").default(false), // Better Auth two-factor plugin (Phase 6)
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -97,6 +98,10 @@ export const members = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text("role").notNull().default("member"),
     createdAt: createdAt(),
+    // Phase 6: an admin can switch someone off without deleting their messages/tasks. Deactivated = no access.
+    deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
+    deactivatedBy: text("deactivated_by"),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }), // updated at most every few minutes
   },
   (t) => [
     index("members_organization_id_idx").on(t.organizationId),
@@ -120,6 +125,30 @@ export const invitations = pgTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    // Phase 6: invite links (status: pending | accepted | revoked; "expired" = pending past expiresAt)
+    name: text("name"), // from the CSV import, used as their display name if they have none yet
+    teamId: text("team_id"), // team (org.ts teams.id) to add them to when they accept
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    sendCount: integer("send_count").notNull().default(0),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedUserId: text("accepted_user_id"),
   },
   (t) => [index("invitations_organization_id_idx").on(t.organizationId), index("invitations_email_idx").on(t.email)],
+);
+
+/** TOTP secret + hashed backup codes for two-step sign-in (Better Auth two-factor plugin). */
+export const twoFactors = pgTable(
+  "two_factors",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    verified: boolean("verified").default(true),
+    failedVerificationCount: integer("failed_verification_count").default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  },
+  (t) => [index("two_factors_user_id_idx").on(t.userId), index("two_factors_secret_idx").on(t.secret)],
 );

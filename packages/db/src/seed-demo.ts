@@ -3,12 +3,13 @@
  * teams + locations, time zones, projects of every kind, tasks in every state, review, dependencies, repeats,
  * custom fields, automations, templates, lead follow-up tasks, task cards in chat, a private channel,
  * reactions, pins, notifications and a (switched-off) IP rule.
+ * Phase 6: pending + expired invites, a deactivated member and some audit entries (Settings → Members / Audit log).
  *
  * Everything demo is recognisable so `seed --remove-demo` can delete it:
  *   people @connect.test · leads with external id "seed-…" · names ending in "(demo)" · org "org_demo".
  */
 import { and, eq, inArray, like, or, sql } from "drizzle-orm";
-import { schema, withOrg, type Db } from "./index";
+import { audit, schema, withOrg, type Db } from "./index";
 import { createChannel, ensureDefaultChannels, newChatEffects, openDirect, postCard, sendMessage, setPinned, toggleReaction } from "./chat/index";
 import { addComment, checklistOp, createTask, newTaskEffects, setBlockedBy, setStatus, syncLeadFollowUpTask, taskKey, taskPrefix } from "./tasks/index";
 
@@ -18,7 +19,41 @@ export const DEMO_MARK = "(demo)";
 
 type Ids = Record<string, string>;
 
+/** Phase 6 people admin: invites (pending, expired), a deactivated member, audit entries. Safe to run again. */
+export async function seedDemoPeople(db: Db, orgId: string, ids: Ids) {
+  const admin = ids.priya!;
+  const now = Date.now();
+  const invites = [
+    { id: "demo_invite_pending_sneha", email: "sneha@connect.test", role: "member", name: "Sneha Patel", expiresAt: new Date(now + 5 * D) },
+    { id: "demo_invite_pending_vikram", email: "vikram@connect.test", role: "guest", name: "Vikram Rao", expiresAt: new Date(now + 6 * D) },
+    { id: "demo_invite_expired_meera", email: "meera@connect.test", role: "manager", name: "Meera Joshi", expiresAt: new Date(now - 2 * D) },
+  ];
+  for (const i of invites)
+    await db.insert(schema.invitations).values({ ...i, organizationId: orgId, status: "pending", inviterId: admin, lastSentAt: new Date(i.expiresAt.getTime() - 7 * D), sendCount: 1 }).onConflictDoNothing();
+
+  // A former contractor whose access was switched off (shows as "Deactivated" in Members)
+  const oldId = "seed_old_contractor";
+  await db.insert(schema.users).values({ id: oldId, name: "Old Contractor", email: "old.contractor@connect.test", emailVerified: true }).onConflictDoNothing();
+  await db
+    .insert(schema.members)
+    .values({ id: "seed_member_old_contractor", organizationId: orgId, userId: oldId, role: "member", createdAt: new Date(now - 60 * D), deactivatedAt: new Date(now - 3 * D), deactivatedBy: admin, lastActiveAt: new Date(now - 12 * D) })
+    .onConflictDoNothing();
+  // Last-active times so the Members list has something to show
+  for (const [k, mins] of [["priya", 2], ["ravi", 40], ["ananya", 60 * 26], ["karan", 60 * 24 * 9]] as const)
+    if (ids[k]) await db.update(schema.members).set({ lastActiveAt: new Date(now - mins * 60_000) }).where(and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, ids[k]!)));
+
+  const has = await db.query.auditLog.findFirst({ where: and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, "member.deactivated"), eq(schema.auditLog.targetId, oldId)) });
+  if (!has) {
+    const ip = "103.21.58.12";
+    await audit(db, { organizationId: orgId, actorUserId: admin, action: "invite.created", targetType: "invite", targetId: invites[0]!.id, ipAddress: ip, data: { email: invites[0]!.email, role: "member" } });
+    await audit(db, { organizationId: orgId, actorUserId: admin, action: "invite.created", targetType: "invite", targetId: invites[1]!.id, ipAddress: ip, data: { email: invites[1]!.email, role: "guest" } });
+    if (ids.ravi) await audit(db, { organizationId: orgId, actorUserId: admin, action: "member.role_changed", targetType: "user", targetId: ids.ravi, ipAddress: ip, data: { from: "member", to: "manager" } });
+    await audit(db, { organizationId: orgId, actorUserId: admin, action: "member.deactivated", targetType: "user", targetId: oldId, ipAddress: ip });
+  }
+}
+
 export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: string | null) {
+  await seedDemoPeople(db, orgId, ids);
   // People's time zones: night-shift sales on US Eastern, everyone else IST
   for (const [k, tz] of [["ananya", "America/New_York"], ["karan", "America/Chicago"], ["ravi", "Asia/Kolkata"], ["priya", "Asia/Kolkata"]] as const)
     await db.insert(schema.userPrefs).values({ userId: ids[k]!, timezone: tz }).onConflictDoNothing();
@@ -248,6 +283,7 @@ export async function removeDemo(db: Db, orgId: string) {
       await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.kind, ["dm", "group"]), sql`not exists (select 1 from conversation_members m where m.conversation_id = ${schema.conversations.id} and m.user_id not in (${sql.join(demoUsers.map((u) => sql`${u}`), sql`, `)}))`));
     }
   });
+  await db.delete(schema.invitations).where(and(eq(schema.invitations.organizationId, orgId), like(schema.invitations.email, "%@connect.test")));
   if (demoUsers.length) await db.delete(schema.users).where(inArray(schema.users.id, demoUsers)); // memberships etc. cascade
   await db.delete(schema.organizations).where(eq(schema.organizations.id, "org_demo"));
   console.log(`[seed] removed demo data (${demoUsers.length} test people)`);

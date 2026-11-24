@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { expo } from "@better-auth/expo";
-import { emailOTP, organization } from "better-auth/plugins";
+import { emailOTP, organization, twoFactor } from "better-auth/plugins";
 import { and, asc, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { logError } from "@connect/shared";
@@ -54,6 +54,19 @@ async function autoJoinByDomain(user: { id: string; email: string }) {
   await audit(db, { organizationId: d.organizationId, actorUserId: user.id, action: "member.joined", data: { via: "email-domain", domain } });
 }
 
+/**
+ * Two-step sign-in (Phase 6): authenticator app (TOTP) + 10 backup codes. Better Auth asks for the code after a
+ * password sign-in; we also ask after an email-code sign-in (same hook, one more path). Google / Microsoft sign-ins
+ * rely on that provider's own 2-step check. People without a password can turn it on too (allowPasswordless).
+ */
+function twoStep() {
+  const tf = twoFactor({ issuer: "Connect", allowPasswordless: true });
+  const hook = tf.hooks.after[0]!;
+  const base = hook.matcher;
+  hook.matcher = (ctx) => base(ctx) || ctx.path === "/sign-in/email-otp";
+  return tf;
+}
+
 export const auth = betterAuth({
   appName: "Connect",
   baseURL: process.env.BETTER_AUTH_URL,
@@ -75,6 +88,7 @@ export const auth = betterAuth({
       organization: schema.organizations,
       member: schema.members,
       invitation: schema.invitations,
+      twoFactor: schema.twoFactors,
     },
   }),
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }, // 30 days, refreshed daily
@@ -95,6 +109,7 @@ export const auth = betterAuth({
     },
   },
   plugins: [
+    twoStep(),
     expo(), // phone app: session cookie kept in the device's secure storage
     emailOTP({
       otpLength: 6,

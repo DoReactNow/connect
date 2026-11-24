@@ -45,7 +45,7 @@ export const auditLog = pgTable(
     ipAddress: text("ip_address"),
     createdAt: createdAt(),
   },
-  (t) => [index("audit_log_org_created_idx").on(t.organizationId, t.createdAt.desc())],
+  (t) => [index("audit_log_org_created_idx").on(t.organizationId, t.createdAt.desc()), index("audit_log_org_action_idx").on(t.organizationId, t.action)],
 );
 
 /** In-app notifications (the bell). Also delivered by Web Push and realtime. */
