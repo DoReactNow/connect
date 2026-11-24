@@ -37,7 +37,8 @@ export async function GET() {
     theme: (await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true } }))?.theme ?? "system",
     // Everyone's own status (Away / Do not disturb) for the presence dots; live online/offline comes from realtime.
     statuses: Object.fromEntries(Object.entries(data.statuses).map(([id, s]) => [id, s.status])),
-    status: { status: data.status?.status ?? "available", text: data.status?.statusText ?? null, emoji: data.status?.statusEmoji ?? null },
+    // expiresAt (additive): when the custom status text clears — the phone's "Pause notifications" uses it too.
+    status: { status: data.status?.status ?? "available", text: data.status?.statusText ?? null, emoji: data.status?.statusEmoji ?? null, expiresAt: data.status?.statusExpiresAt?.toISOString() ?? null },
     features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) },
     appLock: data.settings?.appLock ?? "allowed",
     alerts: {

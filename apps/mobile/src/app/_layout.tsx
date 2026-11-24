@@ -1,5 +1,5 @@
 import * as Notifications from "expo-notifications";
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
@@ -10,28 +10,16 @@ import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { AppearanceProvider, useAppearance } from "@/lib/appearance";
 import { AppLock } from "@/lib/lock";
-import { MeProvider, useMe } from "@/lib/me";
-import { registerForPush } from "@/lib/push";
+import { MeProvider, PAUSE_TEXT, useMe } from "@/lib/me";
+import { handlePushResponse, registerForPush } from "@/lib/push";
+import { rpc } from "@/lib/rpc";
 import { RealtimeProvider } from "@/lib/realtime";
 
 SplashScreen.preventAutoHideAsync();
 
-/** Open the right screen for a notification URL from the server (same links as the website). */
-function openUrl(url: string | null | undefined, action?: string) {
-  if (!url) return;
-  const lead = url.match(/^\/leads\?id=([0-9a-f-]{36})/i);
-  if (lead) return router.push({ pathname: "/lead/[id]", params: { id: lead[1]!, ...(action === "call" ? { call: "1" } : {}) } });
-  const chat = url.match(/^\/chat\/([0-9a-f-]{36})/i);
-  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]! } });
-  const task = url.match(/[?&]t=([A-Za-z]+-\d+)/);
-  if (task) return router.push(`/task/${task[1]}`);
-  if (url.startsWith("/tasks")) return router.push("/tasks");
-  if (url.startsWith("/leads")) return router.push("/leads");
-}
-
 /** Signed-in extras: notification taps, app lock, menus, offline banner. */
 function SignedIn({ children }: { children: React.ReactNode }) {
-  const { me } = useMe();
+  const { me, reload } = useMe();
   const last = Notifications.useLastNotificationResponse();
   // The choice saved on the account (e.g. changed on the website) wins over this phone's last choice.
   const { pref, setPref } = useAppearance();
@@ -41,12 +29,18 @@ function SignedIn({ children }: { children: React.ReactNode }) {
   }, [me?.theme]);
   useEffect(() => {
     void registerForPush();
-    const sub = Notifications.addNotificationResponseReceivedListener((r) => openUrl(r.notification.request.content.data?.url as string | undefined, r.actionIdentifier));
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => void handlePushResponse(r));
     return () => sub.remove();
   }, []);
   useEffect(() => {
-    if (last) openUrl(last.notification.request.content.data?.url as string | undefined, last.actionIdentifier); // opened from a notification while closed
+    if (last) void handlePushResponse(last); // opened from a notification while closed
   }, [last]);
+  // "Pause notifications" (You → Pause) is Do not disturb with an end time: once it has passed, go back to Available.
+  useEffect(() => {
+    const st = me?.status;
+    if (st?.status === "dnd" && st.text === PAUSE_TEXT && st.expiresAt && new Date(st.expiresAt).getTime() < Date.now()) void rpc("me.status", { status: "available" }).then(() => reload()).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.status?.expiresAt]);
   return (
     <AppLock allowed={me?.appLock !== "off"}>
       {children}
