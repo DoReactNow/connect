@@ -8,7 +8,7 @@
     "scheme": "connect",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "in.jdconnect.app",
       "supportsTablet": false,
       "infoPlist": {
@@ -43,7 +43,7 @@
         {
           "backgroundColor": "#5B4FE9",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 120
         }
       ],
       "expo-secure-store",
@@ -51,7 +51,8 @@
         "expo-notifications",
         {
           "color": "#5B4FE9",
-          "defaultChannel": "default"
+          "defaultChannel": "default",
+          "icon": "./assets/images/notification-icon.png"
         }
       ],
       [

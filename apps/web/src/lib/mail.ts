@@ -39,3 +39,14 @@ export function signInCodeEmail(code: string) {
 </div>`;
   return { subject: `${code} is your Connect sign-in code`, text, html, devNote: `CODE: ${code}` };
 }
+
+export function passwordResetCodeEmail(code: string) {
+  const text = `Your Connect password code is ${code}\n\nEnter it with your new password. It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.`;
+  const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#141824">
+  <p>Use this code to set your Connect password</p>
+  <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p>
+  <p style="color:#5A6275">It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.</p>
+</div>`;
+  return { subject: `${code} is your Connect password code`, text, html, devNote: `CODE: ${code}` };
+}
+

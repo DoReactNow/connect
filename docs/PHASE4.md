@@ -56,6 +56,9 @@ zone, alerts, app lock switch), IP rules ("not available on this network" + reco
 (whitelisted website actions), `/api/m/me`, `/api/m/devices`, `/api/leads`, `/api/leads/[id]`; admin setting
 Settings → Access → Phone app lock.
 
+**2026-11-24 (Amit's feedback):** app icon and splash now use the website logo (purple square, white C, peach dot);
+password sign-in + "Forgot password" + "Set or change password" on web and phone (D12).
+
 ## Testing
 
 Demo data is in the local seed (`pnpm db:seed`). It never runs in production, and

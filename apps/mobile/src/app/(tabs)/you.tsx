@@ -2,6 +2,7 @@ import { TIMEZONES, tzLabel } from "@connect/shared";
 import { useEffect, useState } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { PasswordReset } from "@/components/password-reset";
 import { Button, Card, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -22,6 +23,8 @@ export default function You() {
   const { me, reload } = useMe();
   const lock = useAppLock();
   const [health, setHealth] = useState<PushHealth | null>(null);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwDone, setPwDone] = useState(false);
   useEffect(() => {
     void registerForPush().then(setHealth);
   }, []);
@@ -99,6 +102,27 @@ export default function You() {
             {sw("Task comments", "taskComments")}
             {sw("Reviews", "taskReview")}
             <T tone="muted" size={12}>Lead alerts always come through. Quiet hours are set on the website (Settings → Notifications).</T>
+          </Section>
+
+          <Section title="Password">
+            {pwDone ? (
+              <T tone="success">Password saved. Other devices were signed out — sign in there with your email and password.</T>
+            ) : pwOpen ? (
+              <PasswordReset
+                initialEmail={me.user.email}
+                lockEmail
+                onCancel={() => setPwOpen(false)}
+                onDone={async (e, pw) => {
+                  await authClient.signIn.email({ email: e, password: pw }); // saving signs out every device; sign this one back in
+                  setPwDone(true);
+                }}
+              />
+            ) : (
+              <>
+                <T tone="text2" size={13}>Sign in with a password instead of a code each time. We’ll email you a code to confirm it’s you.</T>
+                <Button kind="secondary" label="Set or change password" onPress={() => setPwOpen(true)} />
+              </>
+            )}
           </Section>
 
           {me.appLock === "allowed" && (

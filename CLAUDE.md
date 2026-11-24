@@ -17,7 +17,7 @@ Connect (jdconnect.in): team chat + task management + lead intake. Built for **J
 - `packages/tokens/` — colours, type, spacing as `tokens.json`, `tokens.css`, `tailwind-preset.cjs`. Use these; don't hard-code colours.
 
 ## Decisions to respect
-- Sign-in: email code (no SMS/WhatsApp), Google, Microsoft.
+- Sign-in: email + password or email code (no SMS/WhatsApp), Google, Microsoft (D12). No password sign-up.
 - No imports from Zoho Cliq/Slack; start fresh with seed data.
 - Leads module (Phase 1) is switched on per org — JD Fusion only for now. Sources: junkyardgold.com, tagorefusion.com, usedenginetransmission.com via form webhook + email backup; round-robin to selected on-shift sales staff; 15-min first-reply limit then reassign + alert admin; two-way sync with each site's dashboard (Connect wins on conflict).
 - Sales team works night shift (IST) on US leads.

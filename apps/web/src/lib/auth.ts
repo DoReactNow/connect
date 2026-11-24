@@ -6,7 +6,7 @@ import { emailOTP, organization } from "better-auth/plugins";
 import { and, asc, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { logError } from "@connect/shared";
-import { sendMail, signInCodeEmail } from "./mail";
+import { passwordResetCodeEmail, sendMail, signInCodeEmail } from "./mail";
 import { ac, roles } from "./permissions";
 
 const db = getDb();
@@ -78,13 +78,21 @@ export const auth = betterAuth({
     },
   }),
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }, // 30 days, refreshed daily
+  // Password sign-in (2026-11-24, Amit): for people who don't want a code every time. No sign-up with a password —
+  // people still join by invite / company domain with an email code; anyone can then set a password with
+  // "Forgot / set password" (email code → new password).
+  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 8, maxPasswordLength: 128, revokeSessionsOnPasswordReset: true },
   account: { accountLinking: { enabled: true, trustedProviders: ["google", "microsoft", "email-otp"] } },
   socialProviders: socialProviders(),
   rateLimit: {
     enabled: true,
     window: 60,
     max: 100,
-    customRules: { "/email-otp/send-verification-otp": { window: 60, max: 3 } },
+    customRules: {
+      "/email-otp/send-verification-otp": { window: 60, max: 3 },
+      "/email-otp/request-password-reset": { window: 60, max: 3 },
+      "/sign-in/email": { window: 60, max: 5 }, // slow down password guessing
+    },
   },
   plugins: [
     expo(), // phone app: session cookie kept in the device's secure storage
@@ -93,9 +101,9 @@ export const auth = betterAuth({
       expiresIn: 600, // 10 minutes
       allowedAttempts: 5,
       storeOTP: "hashed",
-      async sendVerificationOTP({ email, otp }) {
+      async sendVerificationOTP({ email, otp, type }) {
         try {
-          await sendMail({ to: email, ...signInCodeEmail(otp) });
+          await sendMail({ to: email, ...(type === "forget-password" ? passwordResetCodeEmail(otp) : signInCodeEmail(otp)) });
           console.log(JSON.stringify({ level: "info", service: "web", message: "sign-in code emailed", to: email, time: new Date().toISOString() }));
         } catch (err) {
           // Sent in the background, so the browser can't show this — it must be visible in `docker logs connect-app-web`.

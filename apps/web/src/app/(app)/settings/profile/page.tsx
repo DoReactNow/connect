@@ -3,6 +3,7 @@ import { getDb, ROLE_LABELS, schema, withOrg } from "@connect/db";
 import { TIMEZONES } from "@connect/shared";
 import { ActionForm } from "@/components/action-form";
 import { card, field } from "@/components/ui";
+import { ProfilePassword } from "@/components/profile-password";
 import { requireOrg } from "@/lib/session";
 import { saveProfile } from "../../../profile-actions";
 import { savePersonal } from "../org-actions";
@@ -12,6 +13,7 @@ export default async function ProfilePage() {
   const prefs = await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id) });
   const prof = await withOrg(org.id, (tx) => tx.query.memberProfiles.findFirst({ where: and(eq(schema.memberProfiles.organizationId, org.id), eq(schema.memberProfiles.userId, user.id)) }));
   const tz = prefs?.timezone ?? "Asia/Kolkata";
+  const hasPassword = Boolean(await getDb().query.accounts.findFirst({ where: and(eq(schema.accounts.userId, user.id), eq(schema.accounts.providerId, "credential")), columns: { id: true } }));
   return (
     <div className="flex max-w-xl flex-col gap-4">
     <section className={`${card} p-5`}>
@@ -25,6 +27,11 @@ export default async function ProfilePage() {
           <div><dt className="text-[12px] font-semibold text-muted">Role in {org.name}</dt><dd>{ROLE_LABELS[role] ?? role} <span className="text-[12px] text-muted">(changed by an admin)</span></dd></div>
         </dl>
       </ActionForm>
+    </section>
+    <section className={`${card} p-5`}>
+      <h2 className="text-[16px] font-bold">Password</h2>
+      <p className="mt-1 text-[13px] text-text2">{hasPassword ? "You can sign in with your email and password, or with a code." : "Set a password so you don’t need a code every time you sign in."} We’ll email you a code to confirm it’s you.</p>
+      <ProfilePassword email={user.email} hasPassword={hasPassword} />
     </section>
     <section className={`${card} p-5`}>
       <h2 className="text-[16px] font-bold">Time zone and job title</h2>
