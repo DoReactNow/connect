@@ -1,7 +1,7 @@
 import { RealtimeEvent } from "@connect/shared";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Alert, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, CountBadge, OrgBadge } from "@/components/kit";
@@ -53,6 +53,20 @@ export default function Home() {
       Alert.alert("Couldn't update", e instanceof Error ? e.message : "");
     }
   };
+  // "Decline" on an approval (same as the website): send it back to the assignee with what needs changing.
+  const decline = (taskId: string, url: string) => {
+    if (Platform.OS !== "ios") return openUrl(url); // Android has no text prompt — the task screen has Send back
+    Alert.prompt("Decline", "What needs changing?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Send back",
+        onPress: (reason?: string) =>
+          void rpc<{ ok?: boolean; error?: string }>("task.status", taskId, "in_progress", (reason ?? "").trim())
+            .then(() => refresh())
+            .catch((e: Error) => Alert.alert("Couldn't send back", e.message)),
+      },
+    ], "plain-text");
+  };
   const btn = (label: string, onPress: () => void, primary = false, icon?: IconName) => (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ height: 36, paddingHorizontal: 14, borderRadius: 10, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: primary ? (pressed ? c.brandHover : c.brand) : pressed ? c.hover : c.surface, borderWidth: primary ? 0 : 1, borderColor: c.border2 })}>
       {icon && <Icon name={icon} size={15} color={primary ? c.onBrand : c.text} strokeWidth={2} />}
@@ -101,8 +115,9 @@ export default function Home() {
                     {it.context ? <T size={15} weight="700"> {it.context}</T> : null}
                   </T>
                   {it.body ? <T size={14} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{it.kind === "mention" || it.kind === "dm" ? `“${it.body}”` : it.body}</T> : null}
-                  <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
                     {it.kind === "review" && it.taskId ? btn("Approve", () => void complete(it.taskId!), true) : btn(it.kind === "lead" ? "Open lead" : "Reply", () => openUrl(it.url), true)}
+                    {it.kind === "review" && it.taskId ? btn("Decline", () => decline(it.taskId!, it.url)) : null}
                     {it.kind === "review" ? btn("Open", () => openUrl(it.url)) : null}
                     {btn("Snooze", () => snooze(it.key))}
                   </View>

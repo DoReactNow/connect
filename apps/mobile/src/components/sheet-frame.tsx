@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
+import { Animated, Keyboard, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -14,6 +14,18 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   useEffect(() => {
     closeRef.current = onClose;
   });
+  // Lift the sheet only while a keyboard is really on screen. (KeyboardAvoidingView added ~70pt of empty space
+  // under sheets opened from a tab, so the bottom of the sheet ended up behind the tab bar.)
+  const [kb, setKb] = useState(0);
+  useEffect(() => {
+    if (!keyboard) return;
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", (e) => setKb(Math.max(0, e.endCoordinates.height - insets.bottom)));
+    const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setKb(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [keyboard, insets.bottom]);
   const [y] = useState(() => new Animated.Value(0));
   const [pan] = useState(() =>
     PanResponder.create({
@@ -26,7 +38,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
     }),
   );
   const panel = (
-    <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, maxHeight, transform: [{ translateY: y }] }}>
+    <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, marginBottom: keyboard && Platform.OS === "ios" ? kb : 0, maxHeight, transform: [{ translateY: y }] }}>
       <View {...pan.panHandlers} style={{ paddingBottom: 12 }}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
         {title ? (
@@ -42,7 +54,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   return (
     <View style={{ flex: 1, justifyContent: "flex-end" }}>
       <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
-      {keyboard ? <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>{panel}</KeyboardAvoidingView> : panel}
+      {panel}
     </View>
   );
 }

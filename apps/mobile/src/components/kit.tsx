@@ -74,10 +74,10 @@ export function useTone() {
 }
 
 /** Small rounded label (status, due date, reply timer). */
-export function Pill({ label, tone = "neutral", icon, size = 12 }: { label: string; tone?: Tone; icon?: IconName; size?: number }) {
+export function Pill({ label, tone = "neutral", icon, size = 12, align = "flex-start" }: { label: string; tone?: Tone; icon?: IconName; size?: number; align?: "flex-start" | "center" }) {
   const [bg, fg] = useTone()(tone);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: size + 12, paddingHorizontal: 9, borderRadius: 999, backgroundColor: bg, alignSelf: "flex-start" }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: size + 12, paddingHorizontal: 9, borderRadius: 999, backgroundColor: bg, alignSelf: align }}>
       {icon ? <Icon name={icon} size={size} color={fg} strokeWidth={2} /> : null}
       <Text style={{ color: fg, fontSize: size, fontWeight: "600" }} numberOfLines={1}>{label}</Text>
     </View>
@@ -226,7 +226,7 @@ export function Row({ icon, label, right, onPress, danger, last, hint }: { icon:
         <Text style={{ fontSize: 16, color: danger ? c.danger : c.text }}>{label}</Text>
         {hint ? <Text style={{ fontSize: 12, color: c.text2 }}>{hint}</Text> : null}
       </View>
-      {typeof right === "string" ? <Text style={{ fontSize: 14, color: c.muted }}>{right}</Text> : right}
+      {typeof right === "string" ? <Text style={{ fontSize: 14, color: c.muted }}>{right}</Text> : right ? <View style={{ alignSelf: "center", flexDirection: "row", alignItems: "center" }}>{right}</View> : null}
       {!danger && <Icon name="right" size={17} color={c.muted} />}
     </Pressable>
   );

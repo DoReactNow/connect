@@ -68,7 +68,7 @@ export default function NewTask() {
   const project = (name: string) => meta?.projects.find((p) => p.name === name);
   return (
     <SheetFrame title="New task" onClose={close} keyboard>
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ paddingHorizontal: 20 }} contentContainerStyle={{ paddingBottom: 4 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ paddingHorizontal: 20, flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }}>
         <View style={{ borderRadius: 17, padding: 3, backgroundColor: c.tint }}>
           <TextInput
             accessibilityLabel="Task — try “Send the quote @name tomorrow 10am”"
@@ -119,15 +119,16 @@ export default function NewTask() {
             </View>
           </View>
         )}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 16 }}>
-          <IconButton icon="calendar" label="Due date" size={42} filled="hover" onPress={pickDue} />
-          <IconButton icon="flag" label="Priority" size={42} filled="hover" onPress={pickPriority} />
-          <IconButton icon="users" label="Assignee" size={42} filled="hover" onPress={pickAssignee} />
-          <IconButton icon="list" label="Checklist" size={42} filled={checklist ? undefined : "hover"} color={checklist ? c.brandText : undefined} onPress={() => setChecklist((l) => l ?? [])} />
-          <View style={{ flex: 1 }} />
-          <Btn label="Add task" kind="p" height={42} size={15} busy={busy} disabled={!parsed?.title} onPress={() => void add()} />
-        </View>
       </ScrollView>
+      {/* Pickers + Add task stay pinned under the text, never scrolled out of view */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 12, paddingHorizontal: 20 }}>
+        <IconButton icon="calendar" label="Due date" size={42} filled="hover" onPress={pickDue} />
+        <IconButton icon="flag" label="Priority" size={42} filled="hover" onPress={pickPriority} />
+        <IconButton icon="users" label="Assignee" size={42} filled="hover" onPress={pickAssignee} />
+        <IconButton icon="list" label="Checklist" size={42} filled={checklist ? undefined : "hover"} color={checklist ? c.brandText : undefined} onPress={() => setChecklist((l) => l ?? [])} />
+        <View style={{ flex: 1 }} />
+        <Btn label="Add task" kind="p" height={42} size={15} busy={busy} disabled={!parsed?.title} onPress={() => void add()} />
+      </View>
     </SheetFrame>
   );
 }

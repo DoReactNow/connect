@@ -106,7 +106,7 @@ export default function You() {
           </Group>
           <Group>
             <Row icon="bell" label="Notifications" onPress={() => router.push("/notification-settings" as never)} />
-            <Row icon="circlecheck" label="Notification health" right={health ? <Pill label={issue ? "1 issue" : "OK"} tone={issue ? "warning" : "success"} /> : undefined} onPress={healthSheet} />
+            <Row icon="circlecheck" label="Notification health" right={health ? <Pill align="center" label={issue ? "1 issue" : "OK"} tone={issue ? "warning" : "success"} /> : undefined} onPress={healthSheet} />
             <Row icon="moon" label="Appearance" right={THEMES[appearance.pref]} onPress={themeSheet} last />
           </Group>
           <Group>

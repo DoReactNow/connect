@@ -68,7 +68,7 @@ export default function StatusSheet() {
   );
   return (
     <SheetFrame title="Set your status" onClose={close} keyboard>
-      <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{ flexGrow: 0, flexShrink: 1 }}>
         <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border2 }}>
             <Pressable accessibilityRole="button" accessibilityLabel="Pick an emoji" hitSlop={6} onPress={() => showSheet("Emoji", [], { emojiGrid: { emojis: ["🏝️", "🏠", "🚗", "🍽️", "🤒", "📅", "🎧", "✈️", "🌙", ...EMOJI], onPick: setEmoji } })}>
@@ -91,10 +91,11 @@ export default function StatusSheet() {
           {opt("away", c.away, "Away", leads ? "No new leads come to you" : undefined)}
           {opt("dnd", c.busy, "Do not disturb", "No notifications except new leads")}
         </View>
-        <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
-          <Btn label="Save status" kind="p" height={48} size={15} busy={busy} onPress={() => void save()} />
-        </View>
       </ScrollView>
+      {/* Save stays pinned below the list (the list scrolls if the keyboard leaves little room) */}
+      <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
+        <Btn label="Save status" kind="p" height={48} size={15} busy={busy} onPress={() => void save()} />
+      </View>
     </SheetFrame>
   );
 }
