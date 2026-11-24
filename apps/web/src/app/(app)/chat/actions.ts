@@ -15,14 +15,19 @@ import {
   openDirect,
   sendMessage,
   setPinned,
+  setThreadFollow,
   systemMessage,
   toggleReaction,
 } from "@connect/db/chat";
 import { RealtimeEvent, rooms } from "@connect/shared";
 import { chatAction } from "@/lib/chat";
 
-export async function sendMessageAction(input: { conversationId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string }) {
-  return chatAction(({ tx, fx, ctx }) => sendMessage(tx, fx, { ...input, authorId: ctx.user.id }));
+export async function sendMessageAction(input: { conversationId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string; quoteId?: string | null; alsoToChannel?: boolean }) {
+  const { conversationId, body, threadRootId, attachmentIds, clientId, quoteId, alsoToChannel } = input; // never pass internal fields through
+  return chatAction(({ tx, fx, ctx }) => sendMessage(tx, fx, { conversationId, body, threadRootId, attachmentIds, clientId, quoteId, alsoToChannel: Boolean(alsoToChannel), authorId: ctx.user.id }));
+}
+export async function followThreadAction(rootId: string, follow: boolean) {
+  return chatAction(({ tx, ctx }) => setThreadFollow(tx, rootId, ctx.user.id, follow));
 }
 export async function editMessageAction(messageId: string, body: string) {
   return chatAction(({ tx, fx, ctx }) => editMessage(tx, fx, messageId, ctx.user.id, body));
