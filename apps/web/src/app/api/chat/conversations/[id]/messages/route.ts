@@ -19,11 +19,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const before = Number(url.searchParams.get("before")) || undefined;
   const after = Number(url.searchParams.get("after")) || undefined;
   const data = await withOrg(orgId, async (tx) => {
-    if (!(await readableConversation(tx, id, s.user.id))) return null;
+    const r = await readableConversation(tx, id, s.user.id);
+    if (!r) return null;
     const messages = await loadMessages(tx, id, { beforeSeq: before, afterSeq: after, limit: 50 });
     if (before || after) return { messages };
     const members = await tx.select({ userId: schema.conversationMembers.userId, lastReadSeq: schema.conversationMembers.lastReadSeq }).from(schema.conversationMembers).where(eq(schema.conversationMembers.conversationId, id));
-    return { messages, readSeqs: Object.fromEntries(members.map((m) => [m.userId, Number(m.lastReadSeq)])), memberCount: members.length };
+    // joined/muted/kind: the phone shows "Join #channel" instead of the message box, and Mute/Unmute in the menu
+    return { messages, readSeqs: Object.fromEntries(members.map((m) => [m.userId, Number(m.lastReadSeq)])), memberCount: members.length, joined: !!r.member, muted: !!r.member?.muted, kind: r.conv.kind, name: r.conv.name };
   });
   if (!data) return Response.json({ error: "not found" }, { status: 404 });
   return Response.json(data);

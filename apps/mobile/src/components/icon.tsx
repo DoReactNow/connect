@@ -75,5 +75,7 @@ export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | 
 
 export function Icon({ name, size = 20, color, strokeWidth = 1.6 }: { name: IconName; size?: number; color: string; strokeWidth?: number }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${P[name] ?? ""}</svg>`;
-  return <Image source={{ uri: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` }} style={{ width: size, height: size }} tintColor={color} contentFit="contain" accessibilityElementsHidden importantForAccessibility="no" />;
+  // base64, not "utf8,<url-encoded>": Android's image loader fails on the url-encoded form ("Cannot load SVG from
+  // stream") and every icon came out blank there. The icon markup is plain ASCII, so btoa is safe.
+  return <Image source={{ uri: `data:image/svg+xml;base64,${btoa(svg)}` }} style={{ width: size, height: size }} tintColor={color} contentFit="contain" accessibilityElementsHidden importantForAccessibility="no" />;
 }

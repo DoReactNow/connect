@@ -38,6 +38,8 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.openDirect": chat.openDirectAction,
   "chat.mute": chat.muteAction,
   "chat.join": chat.joinChannelAction,
+  "chat.leave": chat.leaveAction,
+  "chat.createChannel": chat.createChannelAction, // ({ name, kind: "channel" | "private", topic?, memberIds? })
   "me.status": chat.setMyStatusAction,
   "chat.remind": chat.setReminderAction, // (messageId, "20m" | "1h" | "3h" | "tomorrow" | ISO time)
   "chat.cancelReminder": chat.cancelReminderAction,

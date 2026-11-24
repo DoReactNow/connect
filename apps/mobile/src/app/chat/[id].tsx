@@ -1,11 +1,14 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Alert, FlatList, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
+import { Btn, IconButton } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
+import { showSheet } from "@/lib/sheet";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
@@ -35,6 +38,11 @@ export default function Conversation() {
   const [firstUnread, setFirstUnread] = useState<number | null>(null); // my read position when the chat opened
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // From the first page: am I in it (public channels can be read before joining), have I muted it, what kind is it
+  const [joined, setJoined] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [kind, setKind] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const done = useRef(false);
   const lastRead = useRef(0);
   const isChannel = (title ?? "").startsWith("#");
@@ -49,12 +57,15 @@ export default function Conversation() {
   }, [id]);
 
   useEffect(() => {
-    void api<{ messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number }>(`/api/chat/conversations/${id}/messages`).then((r) => {
+    void api<{ messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; joined?: boolean; muted?: boolean; kind?: string }>(`/api/chat/conversations/${id}/messages`).then((r) => {
       setMsgs(r.messages);
+      if (r.joined === false) setJoined(false);
+      setMuted(!!r.muted);
+      if (r.kind) setKind(r.kind);
       if (r.readSeqs) setReadSeqs(r.readSeqs);
       if (r.memberCount) setMemberCount(r.memberCount);
       if (uid && r.readSeqs?.[uid] != null) setFirstUnread(r.readSeqs[uid]!);
-      markRead(r.messages);
+      if (r.joined !== false) markRead(r.messages);
     }).catch(() => setMsgs([]));
   }, [id, markRead, uid]);
 
@@ -129,9 +140,38 @@ export default function Conversation() {
     const r = await rpc<ChatMessagePayload>("chat.send", { conversationId: id, body, attachmentIds, clientId: `m${Date.now()}` });
     if (r && (r as ChatMessagePayload).id) upsert(r as ChatMessagePayload);
   };
-  const subtitle = dotLabel ?? (memberCount ? `${memberCount} ${memberCount === 1 ? "member" : "members"}` : null);
+  const subtitle = [dotLabel ?? (memberCount ? `${memberCount} ${memberCount === 1 ? "member" : "members"}` : null), muted ? "Muted" : null].filter(Boolean).join(" · ") || null;
   const typingNames = typingIds.map((u) => people.name(u).split(" ")[0]!);
   const threadChannel = isChannel ? title : undefined;
+  const fail = (e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
+  const join = async () => {
+    setJoining(true);
+    try {
+      await rpc("chat.join", id);
+      setJoined(true);
+      setMemberCount((n) => (n ?? 0) + 1);
+      if (msgs) markRead(msgs);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setJoining(false);
+    }
+  };
+  const toggleMute = () =>
+    void rpc("chat.mute", id, !muted)
+      .then(() => setMuted(!muted))
+      .catch(fail);
+  const leave = () =>
+    Alert.alert(`Leave ${(title ?? "this channel").replace(/^# /, "#")}?`, kind === "private" ? "You'll need someone to add you back." : "You can join again from Browse channels.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Leave", style: "destructive", onPress: () => void rpc("chat.leave", id).then(() => router.back()).catch(fail) },
+    ]);
+  const menu = () =>
+    showSheet(title ?? "Conversation", [
+      { label: "Search in this chat", icon: "search", onPress: () => router.push({ pathname: "/search", params: { in: id, inName: (title ?? "this chat").replace(/^# /, "#") } }) },
+      ...(joined ? [{ label: muted ? "Unmute notifications" : "Mute notifications", icon: "bell" as const, hint: muted ? "Muted: no push and no unread count" : "No push and no unread count for this chat", onPress: toggleMute }] : []),
+      ...(joined && (kind === "channel" || kind === "private") ? [{ label: "Leave channel", icon: "logout" as const, destructive: true, onPress: leave }] : []),
+    ]);
 
   return (
     <Screen style={{ backgroundColor: c.well }}>
@@ -140,6 +180,7 @@ export default function Conversation() {
           headerShown: true,
           title: title ?? "Conversation",
           headerBackTitle: "Chats",
+          headerRight: () => <IconButton icon="more" label="Chat options" onPress={menu} />,
           headerTitle: () => (
             <View style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
               <T size={17} weight="700" numberOfLines={1}>{title ?? "Conversation"}</T>
@@ -192,9 +233,26 @@ export default function Conversation() {
             );
           }}
         />
-        <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping} />
+        {joined ? (
+          <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping} />
+        ) : (
+          <JoinBar name={title ?? "this channel"} busy={joining} onJoin={() => void join()} />
+        )}
       </KeyboardLift>
     </Screen>
   );
 }
 export type { Conv };
+
+/** Shown instead of the message box while reading a public channel you haven't joined (Browse channels). */
+function JoinBar({ name, busy, onJoin }: { name: string; busy: boolean; onJoin: () => void }) {
+  const c = useTheme();
+  const insets = useSafeAreaInsets();
+  const label = name.replace(/^# /, "#");
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12), gap: 8 }}>
+      <T size={13} tone="text2" style={{ textAlign: "center" }}>You’re reading {label}. Join to post and get its notifications.</T>
+      <Btn kind="p" height={46} size={16} label={`Join ${label}`} busy={busy} onPress={onJoin} />
+    </View>
+  );
+}

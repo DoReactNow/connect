@@ -80,20 +80,18 @@ export default function Chats() {
     const isChannel = cv.kind === "channel" || cv.kind === "private";
     router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: isChannel ? `# ${cv.name}` : title(cv), ...(other ? { other } : {}), ...(isChannel && cv.member_ids ? { members: String(cv.member_ids.length) } : {}) } });
   };
-  const newDm = () =>
-    showSheet(
-      "New message to…",
-      people.list.filter((p) => p.id !== uid && p.role !== "guest").map((p) => ({
-        label: p.name,
-        onPress: () => void rpc<{ id: string }>("chat.openDirect", [p.id]).then((r) => router.push({ pathname: "/chat/[id]", params: { id: r.id, title: p.name, other: p.id } })),
-      })),
-    );
+  const newDm = () => router.push("/new-chat");
   const filters = () =>
     showSheet("Show", [
       { label: "All conversations", icon: "chat", checked: kind === "all", onPress: () => setKind("all") },
       { label: "Channels", icon: "hash", checked: kind === "channels", onPress: () => setKind("channels") },
       { label: "Direct messages", icon: "users", checked: kind === "dms", onPress: () => setKind("dms") },
       { label: "New message", icon: "compose", onPress: newDm },
+      { label: "Search messages", icon: "search", onPress: () => router.push("/search") },
+      ...(me?.role === "guest" ? [] : [
+        { label: "Browse channels", icon: "hash" as const, onPress: () => router.push("/browse-channels") },
+        { label: "New channel", icon: "plus" as const, onPress: () => router.push("/new-channel") },
+      ]),
     ]);
   const preview = (cv: Conv) => {
     const body = plain(cv.last_body, people.name);
@@ -169,6 +167,7 @@ export default function Chats() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 }}>
             <OrgBadge name={me?.org.name} size={36} />
             <T size={26} weight="700" style={{ flex: 1, fontWeight: "800" }}>Chats</T>
+            <IconButton icon="search" label="Search messages" onPress={() => router.push("/search")} />
             <IconButton icon="settings" label="Filters" onPress={filters} color={kind === "all" ? undefined : c.brandText} />
           </View>
         )}
@@ -180,6 +179,16 @@ export default function Chats() {
         </View>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
+          {q.trim() ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/search", params: { q: q.trim() } })}
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : "transparent" })}>
+              <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.well, alignItems: "center", justifyContent: "center" }}>
+                <Icon name="search" size={20} color={c.text2} />
+              </View>
+              <T size={15} style={{ flex: 1 }} numberOfLines={1}>Search messages for “{q.trim()}”</T>
+              <Icon name="right" size={18} color={c.muted} />
+            </Pressable>
+          ) : null}
           {pinned.length > 0 && <SectionLabel>Pinned</SectionLabel>}
           {pinned.map(row)}
           {channels.length > 0 && <SectionLabel>Channels</SectionLabel>}

@@ -291,6 +291,48 @@ export async function seedDemoIntegrations(db: Db, orgId: string, demoOrgId: str
   console.log(`[seed] demo integrations: webhook → #general, API key, Demo Company on Business${inv ? `, invoice ${inv.number}` : ""}`);
 }
 
+/**
+ * Chat extras for testing the Slack/Cliq gap features (docs/COMPARE_SLACK_CLIQ.md): a public channel Priya isn't in
+ * (browse + join), a muted channel, a 4-person group DM, rich formatting (links, code, quotes), a longer thread and
+ * people with different statuses. Safe to run again.
+ */
+export async function seedDemoChatExtras(db: Db, orgId: string, ids: Ids) {
+  const exists = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "parts-sourcing-demo")) });
+  if (exists) return;
+  await withOrg(orgId, async (tx) => {
+    const fx = newChatEffects();
+    for (const k of ["arjun", "fatima", "rohan"]) await ensureDefaultChannels(tx, orgId, ids[k]!);
+    // Public channel Priya and Rohan are NOT in: shows up under Browse channels
+    const parts = await createChannel(tx, fx, { organizationId: orgId, createdBy: ids.ravi!, creatorRole: "manager", name: "parts-sourcing-demo", kind: "channel", topic: `Finding engines and transmissions from yards ${DEMO_MARK}`, memberIds: [ids.fatima!, ids.arjun!, ids.karan!] });
+    await sendMessage(tx, fx, { conversationId: parts.id, authorId: ids.fatima!, body: "Yard in Houston has two 6L80 transmissions — **$650 each**, 90-day warranty." });
+    await sendMessage(tx, fx, { conversationId: parts.id, authorId: ids.arjun!, body: "Price list is here: https://junkyardgold.com/pricing — check the *core charge* column." });
+    // Public channel Priya is in but has muted
+    const random = await createChannel(tx, fx, { organizationId: orgId, createdBy: ids.rohan!, creatorRole: "member", name: "random-demo", kind: "channel", topic: `Anything not about work ${DEMO_MARK}`, memberIds: [ids.priya!, ids.ananya!, ids.arjun!] });
+    await sendMessage(tx, fx, { conversationId: random.id, authorId: ids.rohan!, body: "Chai break at 2 AM? ☕" });
+    await sendMessage(tx, fx, { conversationId: random.id, authorId: ids.ananya!, body: "Always 😄" });
+    await tx.update(schema.conversationMembers).set({ muted: true }).where(and(eq(schema.conversationMembers.conversationId, random.id), eq(schema.conversationMembers.userId, ids.priya!)));
+    // Group DM of four
+    const group = await openDirect(tx, fx, orgId, ids.priya!, [ids.ravi!, ids.karan!, ids.fatima!]);
+    await sendMessage(tx, fx, { conversationId: group.id, authorId: ids.fatima!, body: "Shift handover: 3 leads waiting, 1 quote to send (Robert Hayes)." });
+    await sendMessage(tx, fx, { conversationId: group.id, authorId: ids.karan!, body: "On it — I'll send the Hayes quote first." });
+    // Rich formatting in #general
+    const general = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "general")) });
+    if (general) {
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ravi!, body: "New quote template is live: https://tagorefusion.com/quote — use it from tonight." });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.arjun!, body: "Tracking format for UPS is `1Z999AA10123456784`. Example reply:\n```\nHi Linda, your transmission shipped.\nTracking: 1Z999AA10123456784\n```" });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.fatima!, body: "> Reply to every timed lead within 15 minutes\nThis still applies on weekends ~~except Sundays~~ including Sundays." });
+      const root = await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.karan!, body: "Who has the login for the Houston yard's parts portal?" });
+      const replies: [string, string][] = [["fatima", "I do — sending it to you in a DM."], ["ravi", "Please put it in the password manager after."], ["karan", "Got it, thanks!"], ["rohan", "Can I get access too? I'm doing the stock check tomorrow."], ["fatima", "Yes, added you."]];
+      for (const [k, body] of replies) await sendMessage(tx, fx, { conversationId: general.id, authorId: ids[k]!, body, threadRootId: root.id });
+    }
+    // Different statuses (Home, people lists, @mention picker)
+    const st: [string, string, string | null, string | null][] = [["karan", "dnd", "On a call with a customer", "📞"], ["arjun", "away", null, null], ["fatima", "available", "Day shift · back 10 AM", "🌤️"]];
+    for (const [k, status, statusText, statusEmoji] of st)
+      await tx.insert(schema.memberStatus).values({ organizationId: orgId, userId: ids[k]!, status, statusText, statusEmoji }).onConflictDoUpdate({ target: [schema.memberStatus.organizationId, schema.memberStatus.userId], set: { status, statusText, statusEmoji } });
+  });
+  console.log("[seed] demo chat extras: #parts-sourcing-demo (browse/join), muted #random-demo, 4-person group DM, formatting, long thread, statuses");
+}
+
 /** Delete everything the demo seed made (people @connect.test, seed leads, "(demo)" items, org_demo). */
 export async function removeDemo(db: Db, orgId: string) {
   const demoUsers = (await db.select({ id: schema.users.id }).from(schema.users).where(like(schema.users.email, "%@connect.test"))).map((u) => u.id);
@@ -309,7 +351,7 @@ export async function removeDemo(db: Db, orgId: string) {
     await tx.delete(schema.teams).where(and(eq(schema.teams.organizationId, orgId), like(schema.teams.name, `%${DEMO_MARK}`)));
     await tx.delete(schema.locations).where(and(eq(schema.locations.organizationId, orgId), like(schema.locations.name, `%${DEMO_MARK}`)));
     if (leads.length) await tx.delete(schema.leads).where(inArray(schema.leads.id, leads));
-    await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.name, ["managers-demo", "client-demo"])));
+    await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.name, ["managers-demo", "client-demo", "parts-sourcing-demo", "random-demo"])));
     if (demoUsers.length) {
       await tx.delete(schema.messages).where(and(eq(schema.messages.organizationId, orgId), inArray(schema.messages.authorId, demoUsers)));
       await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.kind, ["dm", "group"]), sql`not exists (select 1 from conversation_members m where m.conversation_id = ${schema.conversations.id} and m.user_id not in (${sql.join(demoUsers.map((u) => sql`${u}`), sql`, `)}))`));

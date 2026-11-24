@@ -109,6 +109,10 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="settings" />
         <Stack.Screen name="notification-settings" />
         <Stack.Screen name="help" />
+        <Stack.Screen name="new-chat" />
+        <Stack.Screen name="browse-channels" />
+        <Stack.Screen name="new-channel" />
+        <Stack.Screen name="search" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="new-task" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="status" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />

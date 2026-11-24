@@ -13,7 +13,7 @@ import { addEvent, handleSiteEvent, newSecret } from "./leads/index";
 import { createChannel, newChatEffects, openDirect, sendMessage, ensureDefaultChannels } from "./chat/index";
 import { withOrg } from "./index";
 import type { Role } from "./roles";
-import { removeDemo, seedDemoIntegrations, seedDemoWork } from "./seed-demo";
+import { removeDemo, seedDemoChatExtras, seedDemoIntegrations, seedDemoWork } from "./seed-demo";
 
 const db = getDb();
 const demo = process.argv.includes("--demo") || process.env.SEED_DEMO === "true";
@@ -103,6 +103,10 @@ const STAFF: { key: string; name: string; role: Role; sales?: boolean }[] = [
   { key: "ananya", name: "Ananya Iyer", role: "member", sales: true },
   { key: "karan", name: "Karan Mehta", role: "member", sales: true },
   { key: "neha", name: "Neha Gupta", role: "guest" },
+  // Extra test people (2026-11-25) for the Slack/Cliq gap work: browse/join, group DMs, statuses, @groups.
+  { key: "arjun", name: "Arjun Nair", role: "member", sales: true },
+  { key: "fatima", name: "Fatima Sheikh", role: "manager" },
+  { key: "rohan", name: "Rohan Das", role: "member" },
 ];
 
 const LEADS: { src: string; id: string; kind: string; name: string; phone: string; zip?: string; part: string; vehicle: string; msg: string; minsAgo: number; status?: string; reply?: { by: string; after: number }; assign?: string; note?: string }[] = [
@@ -169,6 +173,7 @@ async function demoData() {
   }
   await seedDemoWork(db, JD.id, ids, ownerEmail ? ((await db.query.users.findFirst({ where: eq(schema.users.email, ownerEmail) }))?.id ?? null) : null);
   await seedDemoIntegrations(db, JD.id, DEMO_ORG.id, ids);
+  await seedDemoChatExtras(db, JD.id, ids);
   // Demo only: no pushes for seeded notifications
   await db.delete(schema.notifications).where(eq(schema.notifications.kind, "lead.new"));
   console.log(`[seed] demo: ${STAFF.length} test staff (@connect.test), org "${DEMO_ORG.name}", ${LEADS.length} sample leads (3 sites)`);

@@ -2,7 +2,7 @@
  * Chat actions shared by the web app and the worker. Database only; side effects (pushes, live events, link
  * previews) are collected in ChatEffects and run by the caller. Call inside withOrg(orgId, …) for user actions.
  */
-import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { convRoom, RealtimeEvent, rooms, type ChatMessagePayload } from "@connect/shared";
 import * as schema from "../schema/index";
 import type { ConversationKind } from "../schema/chat";
@@ -712,3 +712,16 @@ export async function postBotMessage(tx: Tx, fx: ChatEffects, input: { conversat
 }
 
 export { convRoom };
+
+/** Public channels in the org (Browse channels, web + phone), with member counts and whether I'm in each. */
+export async function listPublicChannels(tx: Tx, organizationId: string, userId: string) {
+  const chans = await tx
+    .select({ id: schema.conversations.id, name: schema.conversations.name, topic: schema.conversations.topic, members: count(schema.conversationMembers.userId) })
+    .from(schema.conversations)
+    .leftJoin(schema.conversationMembers, eq(schema.conversationMembers.conversationId, schema.conversations.id))
+    .where(and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.kind, "channel"), isNull(schema.conversations.archivedAt)))
+    .groupBy(schema.conversations.id)
+    .orderBy(asc(schema.conversations.name));
+  const mine = new Set((await tx.select({ c: schema.conversationMembers.conversationId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.userId, userId))).map((r) => r.c));
+  return chans.map((c) => ({ ...c, joined: mine.has(c.id) }));
+}

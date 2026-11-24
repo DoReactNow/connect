@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { and, asc, count, eq, isNull } from "drizzle-orm";
-import { schema, withOrg } from "@connect/db";
+import { withOrg } from "@connect/db";
+import { listPublicChannels } from "@connect/db/chat";
 import { card } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 
@@ -8,17 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BrowseChannels() {
   const { org, user } = await requireOrg();
-  const rows = await withOrg(org.id, async (tx) => {
-    const chans = await tx
-      .select({ id: schema.conversations.id, name: schema.conversations.name, topic: schema.conversations.topic, members: count(schema.conversationMembers.userId) })
-      .from(schema.conversations)
-      .leftJoin(schema.conversationMembers, eq(schema.conversationMembers.conversationId, schema.conversations.id))
-      .where(and(eq(schema.conversations.organizationId, org.id), eq(schema.conversations.kind, "channel"), isNull(schema.conversations.archivedAt)))
-      .groupBy(schema.conversations.id)
-      .orderBy(asc(schema.conversations.name));
-    const mine = new Set((await tx.select({ c: schema.conversationMembers.conversationId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.userId, user.id))).map((r) => r.c));
-    return chans.map((c) => ({ ...c, joined: mine.has(c.id) }));
-  });
+  const rows = await withOrg(org.id, (tx) => listPublicChannels(tx, org.id, user.id));
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6">
       <h1 className="mb-1 text-[20px] font-bold">Browse channels</h1>
