@@ -178,13 +178,15 @@ export const notificationPrefs = pgTable(
     emailMissed: boolean("email_missed").notNull().default(false), // email a summary of mentions unread for 2 h
     // Notification kinds (e.g. "chat.mention", "task.assigned") the person doesn't want on their phone / desktop push.
     // The in-app bell still shows them. Settings → Notifications → Desktop / Mobile columns.
-    mobileOff: text("mobile_off").array().notNull().default(sql`'{}'::text[]`),
-    desktopOff: text("desktop_off").array().notNull().default(sql`'{}'::text[]`),
+    // "reactions" starts off for both (in the bell only, until the person turns pushes on) — migration 0020.
+    mobileOff: text("mobile_off").array().notNull().default(sql`'{reactions}'::text[]`),
+    desktopOff: text("desktop_off").array().notNull().default(sql`'{reactions}'::text[]`),
     taskAssigned: boolean("task_assigned").notNull().default(true),
     taskDueSoon: boolean("task_due_soon").notNull().default(true), // 1 hour before
     taskOverdue: boolean("task_overdue").notNull().default(true), // once, 10:00 next day (own time zone)
     taskComments: boolean("task_comments").notNull().default(true), // comments + @mentions on my tasks
     taskReview: boolean("task_review").notNull().default(true), // review requested / sent back / approved
+    reactions: boolean("reactions").notNull().default(true), // someone reacted to my message (Activity → Reactions)
     dndEnabled: boolean("dnd_enabled").notNull().default(false),
     dndStart: text("dnd_start").notNull().default("22:00"),
     dndEnd: text("dnd_end").notNull().default("08:00"),
@@ -198,6 +200,34 @@ export const notificationPrefs = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+);
+
+/**
+ * "Remind me about this message" (web More menu, phone long-press). Only the person who set it gets the reminder;
+ * the worker's 30-second tick sends it once (sent_at) — skipped when the message is deleted or the person lost access.
+ */
+export const messageReminders = pgTable(
+  "message_reminders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    remindAt: ts("remind_at").notNull(),
+    sentAt: ts("sent_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("message_reminders_due_idx").on(t.remindAt).where(sql`${t.sentAt} is null`),
+    index("message_reminders_user_idx").on(t.organizationId, t.userId, t.remindAt),
+  ],
 );
 
 /** Chat settings per organisation (Settings → Chat). */

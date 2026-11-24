@@ -13,11 +13,13 @@ import { MarkOneRead, MarkShownRead } from "./mark-read";
 import { ActivityReply } from "./reply-box";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { fmtTime } from "@/lib/time-format";
+import { PendingReminders } from "./reminders";
+import { listMyReminders } from "@connect/db/chat";
 
 export const dynamic = "force-dynamic";
 
 const KIND_LABEL = (k: string) =>
-  k.startsWith("lead.") ? "Lead" : k === "chat.mention" || k === "task.mention" ? "Mention" : k === "chat.thread" ? "Thread reply" : k === "chat.dm" ? "Direct message" : k.startsWith("task.") ? "Task" : k === "chat.keyword" ? "Keyword" : "Notice";
+  k.startsWith("lead.") ? "Lead" : k === "chat.mention" || k === "task.mention" ? "Mention" : k === "chat.thread" ? "Thread reply" : k === "chat.dm" ? "Direct message" : k.startsWith("task.") ? "Task" : k === "chat.keyword" ? "Keyword" : k === "chat.reaction" ? "Reaction" : k === "chat.reminder" ? "Reminder" : "Notice";
 
 /** Kind → badge icon + colour (design: avatar with a small coloured badge — @ mention, reply, done, due change…). */
 const KIND = (k: string): { icon: IconName; cls: string } =>
@@ -35,8 +37,13 @@ const KIND = (k: string): { icon: IconName; cls: string } =>
   : k === "task.automation" ? { icon: "zap", cls: "bg-info" }
   : k.startsWith("task.") ? { icon: "tasks", cls: "bg-info" }
   : k === "chat.keyword" ? { icon: "search", cls: "bg-warning" }
+  : k === "chat.reminder" ? { icon: "bell", cls: "bg-brand" }
+  : k === "chat.reaction" ? { icon: "smile", cls: "bg-info" }
   : k.startsWith("integration.") || k.startsWith("webhook.") ? { icon: "code", cls: "bg-danger" }
   : { icon: "bell", cls: "bg-text2" };
+
+/** "Ravi reacted 👍 to your message" → "👍" (design: the reaction's emoji is the badge). */
+const reactionEmoji = (kind: string, title: string) => (kind === "chat.reaction" ? (title.match(/ reacted (.+?) to your message$/)?.[1] ?? null) : null);
 
 /** The avatar: the person who did it; for leads and system notices, an icon tile instead. */
 function Who({ id, name, kind, size = 36 }: { id: string | null; name: string | null; kind: string; size?: number }) {
@@ -57,7 +64,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const unreadOnly = sp.unread === "1";
   const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? new Date(sp.before) : undefined;
   const selId = sp.n && /^[0-9a-f-]{36}$/i.test(sp.n) ? sp.n : null;
-  const { list, counts, tz, selected, preview } = await withOrg(org.id, async (tx) => {
+  const { list, counts, tz, selected, preview, reminders } = await withOrg(org.id, async (tx) => {
     // Opening an item in the preview marks it read
     if (selId) await tx.update(schema.notifications).set({ readAt: new Date() }).where(and(eq(schema.notifications.id, selId), eq(schema.notifications.userId, user.id), isNull(schema.notifications.readAt)));
     const list = await listActivity(tx, org.id, user.id, { type: tab, unreadOnly, before });
@@ -68,6 +75,8 @@ export default async function Activity({ searchParams }: { searchParams: Promise
       tz: await userTimezone(tx, user.id),
       selected,
       preview: selected ? await activityPreview(tx, org.id, user.id, selected.url) : null,
+      // "Remind me" reminders still to come — shown above the feed on All (first page) with Cancel
+      reminders: tab === "all" && !before && !unreadOnly ? await listMyReminders(tx, org.id, user.id) : [],
     };
   });
   const href = (p: { tab?: ActivityType; unread?: boolean; before?: string; n?: string }) => {
@@ -127,12 +136,14 @@ export default async function Activity({ searchParams }: { searchParams: Promise
           </nav>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <PendingReminders items={reminders} />
           {groups.map((g) => (
             <div key={g.label}>
               <h2 className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{g.label}</h2>
               <ul>
                 {g.items.map((n) => {
                   const k = KIND(n.kind);
+                  const emoji = reactionEmoji(n.kind, n.title);
                   const on = selected?.id === n.id;
                   return (
                     <li key={n.id} className="group relative">
@@ -140,7 +151,11 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                       <Link href={href({ n: n.id })} aria-current={on ? "true" : undefined} className={`flex gap-3 rounded-xl py-2.5 pr-3 pl-3.5 ${on ? "bg-tint" : "hover:bg-hover"}`}>
                         <span className="relative mt-0.5 inline-flex h-9 w-9 flex-none">
                           <Who id={n.actorId} name={n.actorName} kind={n.kind} />
-                          <span aria-hidden className={`absolute -right-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white ring-2 ring-surface ${k.cls}`}><Icon name={k.icon} size={11} strokeWidth={2.4} /></span>
+                          {emoji ? (
+                            <span aria-hidden className="absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface text-[11px] leading-none ring-2 ring-surface">{emoji}</span>
+                          ) : (
+                            <span aria-hidden className={`absolute -right-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white ring-2 ring-surface ${k.cls}`}><Icon name={k.icon} size={11} strokeWidth={2.4} /></span>
+                          )}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">

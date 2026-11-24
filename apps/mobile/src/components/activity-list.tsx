@@ -16,9 +16,11 @@ import { useApi } from "@/lib/use-api";
 import { fmtTime } from "@/lib/dates";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
-type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number };
-// The board also has "Reactions", but Connect doesn't send reaction notifications, so there's nothing to filter.
-const TYPES = [["all", "All"], ["mentions", "Mentions"], ["threads", "Threads"], ["dms", "DMs"], ["tasks", "Tasks"], ["leads", "Leads"]] as const;
+type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number; reactions?: number };
+type Reminder = { id: string; label: string; authorName: string; where: string; text: string; url: string };
+const TYPES = [["all", "All"], ["mentions", "Mentions"], ["threads", "Threads"], ["dms", "DMs"], ["tasks", "Tasks"], ["leads", "Leads"], ["reactions", "Reactions"]] as const;
+/** "Ravi reacted 👍 to your message" → "👍" (design: the reaction's emoji is the avatar badge). */
+const reactionEmoji = (n: Item) => (n.kind === "chat.reaction" ? (n.title.match(/ reacted (.+?) to your message$/)?.[1] ?? null) : null);
 
 /**
  * Activity feed (design board "Mobile · Activity"): org badge + "Mark all read", filter chips, Today / Yesterday,
@@ -29,12 +31,12 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const c = useTheme();
   const { me, meta } = useMe();
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
-  const { data, refreshing, reload, refresh, loading } = useApi<{ items: Item[]; counts: Counts }>(`/api/m/activity?type=${type}`);
+  const { data, refreshing, reload, refresh, loading } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
   const [marking, setMarking] = useState(false);
   useRealtime(RealtimeEvent.NotificationNew, () => void refresh());
   const tz = me?.timezone ?? "Asia/Kolkata";
   const kind = (k: string): { icon: IconName; color: string } =>
-    k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
+    k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k === "chat.reminder" ? { icon: "bell", color: c.brand } : k === "chat.reaction" ? { icon: "smile", color: c.info } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
   const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
   const todayK = dayKey(new Date().toISOString());
   const yestK = dayKey(new Date(Date.now() - 86400000).toISOString());
@@ -49,6 +51,12 @@ export function ActivityList({ tab }: { tab?: boolean }) {
     if (n.url) openUrl(n.url);
   };
   const unread = data?.counts.all ?? 0;
+  const reminders = type === "all" ? (data?.reminders ?? []) : [];
+  const cancelReminder = (r: Reminder) =>
+    Alert.alert("Cancel this reminder?", `${r.label} · ${r.authorName} in ${r.where}`, [
+      { text: "Keep", style: "cancel" },
+      { text: "Cancel reminder", style: "destructive", onPress: () => void rpc("chat.cancelReminder", r.id).then(() => refresh()).catch((e: unknown) => Alert.alert("Couldn't cancel", e instanceof Error ? e.message : "Try again")) },
+    ]);
   const markAll = async () => {
     setMarking(true);
     try {
@@ -76,10 +84,24 @@ export function ActivityList({ tab }: { tab?: boolean }) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
           {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
         </ScrollView>
+        {reminders.length > 0 && <SectionLabel>Reminders</SectionLabel>}
+        {reminders.map((r) => (
+          <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
+              <Icon name="bell" size={19} color={c.brand} strokeWidth={2} />
+            </View>
+            <Pressable onPress={() => openUrl(r.url)} accessibilityRole="button" accessibilityLabel={`Reminder ${r.label}: ${r.text}`} style={{ flex: 1, minWidth: 0 }}>
+              <T size={14} numberOfLines={1}>{`${r.label} · ${r.authorName} in ${r.where}`}</T>
+              <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{r.text}</T>
+            </Pressable>
+            <Btn label="Cancel" kind="g" height={32} onPress={() => cancelReminder(r)} />
+          </View>
+        ))}
         {items.map((n) => {
           const d = label(n.at);
           const header = d !== last ? ((last = d), <SectionLabel key={`h-${n.id}`}>{d}</SectionLabel>) : null;
           const k = kind(n.kind);
+          const emoji = reactionEmoji(n);
           const actor = n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? null : actorOf(n.title);
           const rest = actor ? n.title.slice(actor.name.length) : null;
           return (
@@ -90,8 +112,8 @@ export function ActivityList({ tab }: { tab?: boolean }) {
                 {actor ? (
                   <View>
                     <Avatar id={actor.id} name={actor.name} size={40} ring={n.read ? c.surface : c.tint} />
-                    <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
-                      <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />
+                    <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: emoji ? c.surface : k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
+                      {emoji ? <Text style={{ fontSize: 10, lineHeight: 13 }}>{emoji}</Text> : <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />}
                     </View>
                   </View>
                 ) : (

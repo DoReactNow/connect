@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChatMessagePayload } from "@connect/shared";
-import { deleteMessageAction, editMessageAction, pinAction, reactAction } from "@/app/(app)/chat/actions";
+import { cancelReminderAction, deleteMessageAction, editMessageAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { EMOJI } from "./composer";
 import { MessageText, toComposer, toStorage } from "./message-text";
@@ -100,6 +100,22 @@ export function MessageItem({
   const [picker, setPicker] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
   const [more, setMore] = useState(false);
+  // "Remind me" in the More menu: the choices, plus my pending reminder for this message (loaded when it opens)
+  const [remindView, setRemindView] = useState(false);
+  const [myReminder, setMyReminder] = useState<{ id: string; label: string } | null | undefined>(undefined);
+  const [custom, setCustom] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!more) { setRemindView(false); return; }
+    let live = true;
+    void myRemindersAction(m.id).then((r) => live && setMyReminder(r.ok ? (r.data[0] ? { id: r.data[0].id, label: r.data[0].label } : null) : null));
+    return () => { live = false; };
+  }, [more, m.id]);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const moreRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!more) return;
@@ -271,6 +287,21 @@ export function MessageItem({
   const menuItem = (label: string, onClick: () => void, danger = false) => (
     <button type="button" role="menuitem" onClick={() => { setMore(false); onClick(); }} className={`flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
   );
+  const remind = (when: string) =>
+    start(async () => {
+      const r = await setReminderAction(m.id, when);
+      if (!r.ok) return setError(r.error);
+      setError(null);
+      setMore(false);
+      setNotice(`Reminder set for ${r.data.label}`);
+    });
+  const cancelReminder = (id: string) =>
+    start(async () => {
+      const r = await cancelReminderAction(id);
+      if (!r.ok) return setError(r.error);
+      setMore(false);
+      setNotice("Reminder cancelled");
+    });
   const quoteIt = () =>
     window.dispatchEvent(new CustomEvent<QuoteDetail>(QUOTE_EVENT, { detail: { conversationId: m.conversationId, threadRootId: inThread ? (m.threadRootId ?? m.id) : null, id: m.id, authorId: m.authorId, text: m.body } }));
 
@@ -330,6 +361,7 @@ export function MessageItem({
         {mine && compact && readLabel && <div className="mt-1 text-[12px] text-muted">{readLabel.replace("Seen", "Read")}</div>}
         {!mine && readLabel && <div className="mt-0.5 text-[11px] text-muted">{readLabel}</div>}
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
+        {notice && <p role="status" className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-text2"><Icon name="bell" size={12} />{notice}</p>}
         {picker && (
           <div className={`absolute z-20 mt-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay ${mine ? "right-4" : "left-14"}`}>
             {[...QUICK, ...EMOJI.filter((e) => !QUICK.includes(e))].map((e) => <button key={e} type="button" onClick={() => react(e)} aria-label={`React ${e}`} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
@@ -348,13 +380,39 @@ export function MessageItem({
           ))}
           {toolBtn("more", "More", () => setMore((o) => !o))}
           {more && (
-            <div role="menu" className={`absolute top-full z-30 mt-1 w-[200px] rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
+            <div role="menu" className={`absolute top-full z-30 mt-1 ${remindView ? "w-[240px]" : "w-[200px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
+              {remindView ? (
+                <>
+                  <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">Remind me</div>
+                  {([["20m", "In 20 minutes"], ["1h", "In 1 hour"], ["3h", "In 3 hours"], ["tomorrow", "Tomorrow 9:00 AM"]] as const).map(([k, l]) => (
+                    <button key={k} type="button" role="menuitem" onClick={() => remind(k)} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">{l}</button>
+                  ))}
+                  <form className="flex items-center gap-1.5 px-1.5 py-1.5" onSubmit={(e) => { e.preventDefault(); const t = Date.parse(custom); if (!Number.isNaN(t)) remind(new Date(t).toISOString()); }}>
+                    <input type="datetime-local" aria-label="Remind me at" value={custom} onChange={(e) => setCustom(e.target.value)} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-[12px] text-text" />
+                    <button type="submit" disabled={!custom} className="h-8 rounded-lg bg-brand px-2.5 text-[12px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">Set</button>
+                  </form>
+                  {myReminder && (
+                    <div className="mt-1 flex items-center gap-2 border-t border-border px-2.5 pt-2 pb-1.5 text-[12px] text-text2">
+                      <span className="min-w-0 flex-1">Set for {myReminder.label}</span>
+                      <button type="button" onClick={() => cancelReminder(myReminder.id)} className="font-semibold text-danger hover:underline">Cancel</button>
+                    </div>
+                  )}
+                </>
+              ) : (
+              <>
               {m.kind === "text" && menuItem("Quote reply", quoteIt)}
+              <button type="button" role="menuitem" onClick={() => setRemindView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
+                <span className="flex-1">Remind me</span>
+                {myReminder && <span className="truncate text-[11px] font-medium text-text2">set for {myReminder.label}</span>}
+                <Icon name="right" size={14} className="text-muted" />
+              </button>
               {menuItem(m.pinned ? "Unpin from conversation" : "Pin to conversation", () => start(async () => { await pinAction(m.id, !m.pinned); }))}
               {menuItem("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`))}
               {m.kind === "text" && m.body && menuItem("Copy text", () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
               {mine && m.kind === "text" && menuItem("Edit message", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
               {(mine || isOrgAdmin) && menuItem("Delete message", () => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+              </>
+              )}
             </div>
           )}
         </div>

@@ -624,7 +624,7 @@ export async function lastActive(db: Db, organizationId: string, userIds: string
 
 // ---------- Activity feed ----------
 
-export const ACTIVITY_TYPES = { all: "All", mentions: "Mentions", threads: "Threads", dms: "Direct messages", tasks: "Tasks", leads: "Leads" } as const;
+export const ACTIVITY_TYPES = { all: "All", mentions: "Mentions", threads: "Threads", dms: "Direct messages", tasks: "Tasks", leads: "Leads", reactions: "Reactions" } as const;
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 
 export function activityKindFilter(type: ActivityType): SQL | undefined {
@@ -640,6 +640,8 @@ export function activityKindFilter(type: ActivityType): SQL | undefined {
       return sql`${k} like 'task.%'`;
     case "leads":
       return sql`${k} like 'lead.%'`;
+    case "reactions":
+      return eq(k, "chat.reaction");
     default:
       return undefined;
   }
@@ -675,7 +677,7 @@ export async function activityUnread(tx: Tx, organizationId: string, userId: str
   const n = schema.notifications;
   const c = (type: ActivityType) => sql<number>`count(*) filter (where ${activityKindFilter(type) ?? sql`true`})`.mapWith(Number);
   const [r] = await tx
-    .select({ all: c("all"), mentions: c("mentions"), threads: c("threads"), dms: c("dms"), tasks: c("tasks"), leads: c("leads") })
+    .select({ all: c("all"), mentions: c("mentions"), threads: c("threads"), dms: c("dms"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions") })
     .from(n)
     .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt)));
   return r!;

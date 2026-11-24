@@ -494,11 +494,49 @@ export async function toggleReaction(tx: Tx, fx: ChatEffects, messageId: string,
     const count = await tx.select({ e: schema.reactions.emoji }).from(schema.reactions).where(eq(schema.reactions.messageId, msg.id)).groupBy(schema.reactions.emoji);
     if (count.length >= 20 && !count.some((c) => c.e === emoji)) throw new ChatError("Too many different reactions on this message");
     await tx.insert(schema.reactions).values({ organizationId: msg.organizationId, messageId: msg.id, userId, emoji });
+    await notifyReaction(tx, fx, msg, userId, emoji);
   }
   const [p] = await toPayloads(tx, [msg]);
   const memberIds = await memberIdsOf(tx, msg.conversationId);
   fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatReactions, payload: { messageId: msg.id, conversationId: msg.conversationId, threadRootId: msg.threadRootId, reactions: p!.reactions } });
   return p!.reactions;
+}
+
+/** Same person reacting again to the same message within this window → no second notification. */
+export const REACTION_NOTIFY_WINDOW_MS = 10 * 60_000;
+
+/**
+ * "{name} reacted {emoji} to your message" — low priority, to the message's author only (never for your own
+ * reactions). Settings → Notifications → Reactions turns it off; pushes start off (DEFAULT_PUSH_OFF).
+ */
+async function notifyReaction(tx: Tx, fx: ChatEffects, msg: Message, reactorId: string, emoji: string) {
+  const authorId = msg.authorId;
+  if (!authorId || authorId === reactorId || msg.kind === "system") return;
+  if (!(await getMembership(tx, msg.conversationId, authorId))) return; // the author left the conversation
+  const p = (await prefsFor(tx, msg.organizationId, [authorId])).get(authorId);
+  if (p && !p.reactions) return;
+  const url = conversationUrl(msg.conversationId, msg.threadRootId ?? msg.id);
+  const nameMap = await names(tx, [reactorId, ...msg.mentions]);
+  const body = clipText(plainText(msg.body, nameMap) || "Sent a file", 180);
+  const n = schema.notifications;
+  const recent = await tx
+    .select({ id: n.id })
+    .from(n)
+    .where(and(eq(n.userId, authorId), eq(n.kind, "chat.reaction"), eq(n.actorId, reactorId), eq(n.url, url), eq(n.body, body), gt(n.createdAt, new Date(Date.now() - REACTION_NOTIFY_WINDOW_MS))))
+    .limit(1);
+  if (recent.length) return;
+  fx.notifications.push(
+    await createNotification(tx, {
+      organizationId: msg.organizationId,
+      userId: authorId,
+      actorId: reactorId,
+      kind: "chat.reaction",
+      priority: "low",
+      title: `${nameMap.get(reactorId) ?? "Someone"} reacted ${emoji} to your message`,
+      body,
+      url,
+    }),
+  );
 }
 
 export async function setPinned(tx: Tx, fx: ChatEffects, messageId: string, userId: string, pinned: boolean) {

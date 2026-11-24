@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema, withOrg } from "@connect/db";
-import type { NotifyType } from "@connect/db/people";
+import { DEFAULT_PUSH_OFF, isPushOptIn, type NotifyType } from "@connect/db/people";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { Icon, type IconName } from "@/components/icons";
 import { PushControls } from "@/components/push-controls";
@@ -28,6 +28,7 @@ const TYPES: { key: NotifyType; label: string; desc?: string; email?: boolean }[
   { key: "taskOverdue", label: "Task overdue", desc: "Once, at 10:00 AM the next day (your time zone)" },
   { key: "taskComments", label: "Task comments", desc: "Comments and @mentions on tasks you’re on or watch" },
   { key: "taskReview", label: "Task reviews", desc: "Ready for your review, approved or sent back" },
+  { key: "reactions", label: "Reactions to my messages", desc: "Always in Activity → Reactions; pushes are off unless you turn them on" },
 ];
 
 export default async function NotificationSettings() {
@@ -38,9 +39,10 @@ export default async function NotificationSettings() {
     db.select().from(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, user.id)).orderBy(desc(schema.pushSubscriptions.createdAt)),
     db.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.userId, user.id)).orderBy(desc(schema.mobileDevices.lastSeenAt)),
   ]);
-  const defaults: Record<NotifyType, boolean> = { dms: true, mentions: true, threadReplies: true, keywords: true, allChannelMessages: false, taskAssigned: true, taskDueSoon: true, taskOverdue: true, taskComments: true, taskReview: true };
+  const defaults: Record<NotifyType, boolean> = { dms: true, mentions: true, threadReplies: true, keywords: true, allChannelMessages: false, taskAssigned: true, taskDueSoon: true, taskOverdue: true, taskComments: true, taskReview: true, reactions: true };
   const master = (k: NotifyType) => (k === "keywords" ? true : ((p?.[k as keyof typeof p] as boolean | undefined) ?? defaults[k]));
-  const cell = (k: NotifyType, device: "desktop" | "mobile") => master(k) && !((device === "desktop" ? p?.desktopOff : p?.mobileOff) ?? []).includes(k);
+  const cell = (k: NotifyType, device: "desktop" | "mobile") =>
+    (isPushOptIn(k) || master(k)) && !(((device === "desktop" ? p?.desktopOff : p?.mobileOff) ?? DEFAULT_PUSH_OFF) as readonly string[]).includes(k);
   const s = {
     keywords: p?.keywords ?? [],
     emailMissed: p?.emailMissed ?? false,
@@ -94,6 +96,9 @@ export default async function NotificationSettings() {
             </div>
           </SRow>
         ))}
+        <SRow label="Show reactions in Activity" desc="Someone reacted to a message you sent" last>
+          <SaveSwitch on={p?.reactions ?? true} action={setNotifyFlag.bind(null, "reactions")} label="Show reactions to my messages in Activity" />
+        </SRow>
         <p className="mt-2 text-[12px] text-muted">Email is one summary of direct messages and mentions you haven’t read for 2 hours. Lead alerts (new lead, past the reply limit) are set by your admin in Settings → Leads and always reach you.</p>
       </Section>
 

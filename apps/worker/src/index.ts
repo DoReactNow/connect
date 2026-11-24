@@ -4,7 +4,7 @@ import webpush from "web-push";
 import { Emitter } from "@socket.io/redis-emitter";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { firstUrl, inDnd, toPayloads } from "@connect/db/chat";
+import { firstUrl, inDnd, processMessageReminders, toPayloads } from "@connect/db/chat";
 import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
 import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
@@ -208,6 +208,10 @@ const leadsWorker = new Worker(
       const tr = await processTaskReminders(db);
       for (const id of tr.notifications) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
       for (const e of tr.emits) if (e.rooms.length) emitter.to(e.rooms).emit(e.event, e.payload);
+      // "Remind me about this message": only the person who set it; skipped if the message is gone or they lost access
+      const mr = await processMessageReminders(db);
+      for (const id of mr.notifications) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
+      if (mr.sent || mr.skipped) console.log(`[worker] message reminders: ${mr.sent} sent, ${mr.skipped} skipped`);
       if (tr.soon || tr.overdue) console.log(`[worker] task reminders: ${tr.soon} due soon, ${tr.overdue} overdue`);
       if (due.processed) console.log(`[worker] reply limit: ${due.processed} lead(s) past limit`);
       return { due: due.processed };
