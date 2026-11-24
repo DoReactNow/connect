@@ -6,7 +6,7 @@ import { PasswordReset } from "@/components/password-reset";
 import { Button, Card, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { applyAppearance, type ThemePref } from "@/lib/appearance";
+import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { API_URL } from "@/lib/config";
 import { useAppLock } from "@/lib/lock";
@@ -23,6 +23,7 @@ export default function You() {
   const c = useTheme();
   const { me, reload } = useMe();
   const lock = useAppLock();
+  const appearance = useAppearance();
   const [health, setHealth] = useState<PushHealth | null>(null);
   const [pwOpen, setPwOpen] = useState(false);
   const [pwDone, setPwDone] = useState(false);
@@ -79,14 +80,14 @@ export default function You() {
           <Section title="Appearance">
             <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: Spacing.two }}>
               {([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as [ThemePref, string][]).map(([v, label]) => {
-                const on = (me.theme ?? "system") === v;
+                const on = appearance.pref === v;
                 return (
                   <Pressable
                     key={v}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                     onPress={() => {
-                      applyAppearance(v);
+                      appearance.setPref(v);
                       save(() => rpc("me.theme", v));
                     }}
                     style={{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center", backgroundColor: on ? c.tint : c.well, borderWidth: 1, borderColor: on ? c.brand : c.border }}
@@ -164,6 +165,10 @@ export default function You() {
             </Section>
           )}
 
+          <View style={{ flexDirection: "row", justifyContent: "center", gap: Spacing.five }}>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`${API_URL}/privacy`)}><T tone="brandText" weight="600">Privacy</T></Pressable>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`${API_URL}/support`)}><T tone="brandText" weight="600">Support</T></Pressable>
+          </View>
           <Button kind="secondary" label="Sign out" onPress={() => void signOut()} />
           <T tone="muted" size={12} style={{ textAlign: "center" }}>Connected to {API_URL.replace(/^https?:\/\//, "")}</T>
         </ScrollView>

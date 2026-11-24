@@ -3,17 +3,15 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from "expo-rout
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OfflineBanner } from "@/components/offline-banner";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
-import { applyAppearance, loadAppearance, storedAppearance } from "@/lib/appearance";
+import { AppearanceProvider, useAppearance } from "@/lib/appearance";
 import { AppLock } from "@/lib/lock";
 import { MeProvider, useMe } from "@/lib/me";
 import { registerForPush } from "@/lib/push";
 import { RealtimeProvider } from "@/lib/realtime";
-import { SheetHost } from "@/lib/sheet";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -35,11 +33,10 @@ function SignedIn({ children }: { children: React.ReactNode }) {
   const { me } = useMe();
   const last = Notifications.useLastNotificationResponse();
   // The choice saved on the account (e.g. changed on the website) wins over this phone's last choice.
+  const { pref, setPref } = useAppearance();
   useEffect(() => {
-    if (!me?.theme) return;
-    void storedAppearance().then((local) => {
-      if (local !== me.theme) applyAppearance(me.theme);
-    });
+    if (me?.theme && me.theme !== pref) setPref(me.theme);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me?.theme]);
   useEffect(() => {
     void registerForPush();
@@ -53,19 +50,23 @@ function SignedIn({ children }: { children: React.ReactNode }) {
     <AppLock allowed={me?.appLock !== "off"}>
       {children}
       <OfflineBanner />
-      <SheetHost />
     </AppLock>
   );
 }
 
 export default function RootLayout() {
-  const scheme = useColorScheme();
+  const [themeReady, setThemeReady] = useState(false);
+  return (
+    <AppearanceProvider onReady={() => setThemeReady(true)}>
+      <Root themeReady={themeReady} />
+    </AppearanceProvider>
+  );
+}
+
+function Root({ themeReady }: { themeReady: boolean }) {
+  const { scheme } = useAppearance();
   const { data: session, isPending, refetch } = authClient.useSession();
   const [blocked, setBlocked] = useState(false);
-  const [themeReady, setThemeReady] = useState(false);
-  useEffect(() => {
-    void loadAppearance().finally(() => setThemeReady(true));
-  }, []);
   useEffect(() => onAccessChange((s) => (s === "blocked" ? setBlocked(true) : s === "signed-out" ? void refetch() : setBlocked(false))), [refetch]);
   useEffect(() => {
     if (!isPending && themeReady) SplashScreen.hideAsync();
@@ -87,13 +88,14 @@ export default function RootLayout() {
         <Stack.Screen name="thread/[id]" />
         <Stack.Screen name="lead/[id]" />
         <Stack.Screen name="task/[key]" />
+        <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>
   );
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
-        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+        <StatusBar key={scheme} style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
           <MeProvider key={`${session.session.id}:${blocked ? "blocked" : "ok"}`}>
             <RealtimeProvider>

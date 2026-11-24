@@ -1,7 +1,7 @@
-import { useColorScheme } from "react-native";
 import { Colors } from "@/constants/theme";
+import { useAppearance } from "@/lib/appearance";
 
+/** Connect colours for the person's Light / Dark / System choice. */
 export function useTheme() {
-  const scheme = useColorScheme();
-  return Colors[scheme === "dark" ? "dark" : "light"];
+  return Colors[useAppearance().scheme];
 }

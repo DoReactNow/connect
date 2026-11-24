@@ -15,8 +15,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {children}
       </div>
       <p className="relative text-[12px] text-muted">
-        By continuing you agree to the <Link href="#" className="text-brand-text">Terms</Link> and{" "}
-        <Link href="#" className="text-brand-text">Privacy Policy</Link> · jdconnect.in
+        <Link href="/privacy" className="text-brand-text">Privacy Policy</Link> · <Link href="/support" className="text-brand-text">Support</Link> · jdconnect.in
       </p>
     </div>
   );

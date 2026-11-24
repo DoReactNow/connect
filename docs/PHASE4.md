@@ -47,7 +47,14 @@ lock screen, dark mode.
   team — needs the iPhone connected to the Mac (`apps/mobile/README.md` → 2). Then TestFlight / App Store.
 - [~] **4.8 Android build**: test APK built on this Mac (`builds/Connect-android-test.apk`, talks to
   app.jdconnect.in). Play Store build with Testorithm's upload key after testing.
-- [ ] **4.9 Pilot**: the night shift answers leads from their phones; check every timed lead got a reply in time.
+- [ ] **4.9 Pilot** (after push works): the night shift answers leads from their phones for one week.
+  - **Day 1:** every sales person installs the app (iPhone: TestFlight link; Android: the APK), signs in, allows
+    notifications, and checks You → "Notifications on this phone" shows ✓. Xiaomi / Oppo / Vivo / Realme: follow the
+    "Allow background activity" note under it.
+  - **Each night:** a manager sends one test lead (or uses a real one) and checks the phone buzzes within a minute;
+    every timed lead gets "I called" / "I texted" within 15 minutes (Leads → Late should stay at 0).
+  - **Done when** a full week of night shifts has no lead missed because a phone didn't alert, and the problems
+    noted in #general are fixed.
 
 Built and tested 2026-11-24 in the iPhone simulator against the demo seed: sign-in, chats list (live), conversation
 (live messages, reactions, long-press menu, threads, read state), leads (views, reply timer, I called / I texted,
@@ -62,6 +69,10 @@ password sign-in + "Forgot password" + "Set or change password" on web and phone
 **Appearance (2026-11-24):** System / Light / Dark on the website (account menu + My profile) and the app (You →
 Appearance). Saved to the account (`user_prefs.theme`, migration 0011), so it follows the person to every browser
 and phone; "System" follows the device live.
+
+**Store readiness (2026-11-24):** public `/privacy` and `/support` pages (web, linked from sign-in and the app's You
+tab), iOS privacy manifest + "no special encryption" flag, version 1.0.0 / build 1, listing text and review notes in
+`docs/STORE_LISTING.md`. Photos are shrunk to ≤1600 px JPEG before sending (phone photos are 2–5 MB HEIC).
 
 ## Testing
 
