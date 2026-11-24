@@ -27,7 +27,7 @@ export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary }
         fd.set("teamId", teamId);
         start(async () => {
           const r = await inviteEmails(fd);
-          if (r.ok) onDone(r.message ?? "Invited.");
+          if (r.ok) { setEmails(""); onDone(r.message ?? "Invited."); }
           else setError(r.error);
         });
       }}

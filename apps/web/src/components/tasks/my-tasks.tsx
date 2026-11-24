@@ -49,7 +49,7 @@ export function MyTasks({ scope }: { scope: keyof typeof TITLES }) {
         <label className="relative">
           <span className="sr-only">Search tasks</span>
           <Icon name="search" size={15} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks or JD-12" className="h-9 w-[200px] rounded-[10px] border border-border2 bg-surface pr-2 pl-8 text-[13px] outline-none focus:border-brand" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks or task number" className="h-9 w-[200px] rounded-[10px] border border-border2 bg-surface pr-2 pl-8 text-[13px] outline-none focus:border-brand" />
         </label>
         <NewTaskButton />
       </div>

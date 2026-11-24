@@ -56,7 +56,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     <>
       <Logo size={36} />
       <h1 className="mt-7 mb-1.5 text-[24px] leading-[30px] font-bold">Sign in to Connect</h1>
-      <p className="text-[13px] leading-[19px] text-text2">Chat and tasks for your whole team.</p>
+      <p className="text-[13px] leading-[19px] text-text2">Chat and tasks for your whole team.{next.startsWith("/invite/") ? "" : " New here? Enter your work email — you can set up your company next."}</p>
 
       {anySocial && (
         <>
@@ -98,11 +98,16 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
           aria-invalid={Boolean(error)}
           aria-describedby={error ? "email-error" : undefined}
         />
-        <div className="mt-3 mb-1.5 flex items-baseline justify-between">
-          <label htmlFor="password" className="text-[13px] font-semibold">Password</label>
-          <Link href={`/sign-in/reset${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className="text-[13px] font-semibold text-brand-text">Forgot password?</Link>
-        </div>
-        <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to get a code by email" className={`${field} h-10 text-sm`} />
+        {/* Arriving from an invite: the invite promised a code, so skip the password box */}
+        {!next.startsWith("/invite/") && (
+          <>
+            <div className="mt-3 mb-1.5 flex items-baseline justify-between">
+              <label htmlFor="password" className="text-[13px] font-semibold">Password</label>
+              <Link href={`/sign-in/reset${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className="text-[13px] font-semibold text-brand-text">Forgot password?</Link>
+            </div>
+            <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to get a code by email" className={`${field} h-10 text-sm`} />
+          </>
+        )}
         {error && <p id="email-error" role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
         <button type="submit" disabled={busy} className={`${btn.primary} mt-3 h-11 w-full text-sm`}>
           {busy ? "Please wait…" : password ? "Sign in" : "Email me a code"}

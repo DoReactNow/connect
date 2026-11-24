@@ -39,7 +39,7 @@ export function QuickAdd({ projectId, conversationId, parentId, placeholder, onA
               submit();
             }
           }}
-          placeholder={placeholder ?? "Add a task — try “Call Sarah @Ravi #Sales !high tomorrow 10am”"}
+          placeholder={placeholder ?? "Add a task — try “Send the quote @name !high tomorrow 10am”"}
           aria-label="Quick add a task"
           className="h-10 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none"
         />

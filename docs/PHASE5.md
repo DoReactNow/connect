@@ -59,7 +59,7 @@ Built 2026-11-24 (5.1–5.6) on branch `worktree-agent-a967c9be0bf042009`.
 - [x] **5.5 AI catch-up summaries** behind Settings → Features → "AI catch-up summaries" (off by default).
 - [x] **5.6 Demo data + tests**: `pnpm db:seed` adds unanswered mentions, waiting DMs, a followed thread with new
   replies, `#client-demo` shared with Neha (guest), a lead past the limit for Ravi, and Activity of every kind.
-- [ ] **5.7 Phone app Home tab** (MHome / MActivity boards) — not built; web first.
+- [x] **5.7 Phone app Home tab** (MHome / MActivity boards) — built in UI step 8, 2026-11-24.
 - [ ] **5.8 Pilot**: managers use Team dashboard instead of asking in chat for two weeks.
 
 ## What was tested
@@ -90,9 +90,8 @@ Built 2026-11-24 (5.1–5.6) on branch `worktree-agent-a967c9be0bf042009`.
 
 ## Left for later
 
-- Phone app Home / Activity tabs (boards MHome, MActivity).
-- "Daily digest" (board: summary email / in-app every weekday 9 AM) — not built.
-- Activity board's right-hand preview pane (message in context with Reply / Create task) — items open the message
-  instead.
+- ~~Phone app Home / Activity tabs~~ — built in UI step 8 (2026-11-24).
+- ~~"Daily digest"~~ — built in UI step 3 (2026-11-24; migration 0015).
+- ~~Activity board's right-hand preview pane~~ — built in UI step 6 (2026-11-24).
 - AI summaries are not cached — each press is a new request (cheap with Haiku; cache if usage grows).
 - Reply-time numbers count only timed leads; untimed kinds (abandoned checkout, texts) are left out on purpose.

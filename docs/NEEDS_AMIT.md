@@ -35,4 +35,12 @@ All optional; empty = the feature says "not set up".
 - Which "Coming soon" integrations matter.
 
 ## 5. Not built (need the above or are later work)
-Phone Home/Activity tabs, daily digest, 2FA setup on the phone, UPI Autopay, Windows desktop build, public beta.
+2FA setup on the phone, UPI Autopay, Windows desktop build, public beta. (Phone Home/Activity tabs and the daily digest
+were built in the UI steps, 2026-11-24.)
+
+## 6. Sign-up test run (2026-11-25)
+A brand-new company was walked through locally: sign-up → create organisation → invite → teammate joins → first
+message → first task. All worked. Fixed on the way: sign-in page now tells newcomers they can set up a company;
+welcome text no longer mentions leads; "Set up Connect for your team" page with Create as the main button; invite box
+clears after sending and Continue becomes the main button; wizard steps start at the top on phones; the apps step no
+longer says "Connect by JD Fusion"; invitees see only "Email me a code"; task examples no longer use JD-12 / Ravi.

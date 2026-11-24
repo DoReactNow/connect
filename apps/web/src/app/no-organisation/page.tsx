@@ -47,14 +47,14 @@ export default async function NoOrg() {
           </>
         ) : (
           <>
-            <h1 className="mt-7 mb-1.5 text-[22px] font-bold">You’re not in an organisation yet</h1>
+            <h1 className="mt-7 mb-1.5 text-[22px] font-bold">Set up Connect for your team</h1>
             <p className="text-[13px] text-text2">
-              You signed in as <strong className="text-text">{user.email}</strong>, but this email isn’t part of any organisation on Connect.
-              Ask your admin to invite you, sign in with your work email, or set up a new organisation for your team.
+              You signed in as <strong className="text-text">{user.email}</strong>. Create your company’s space in about a minute — then
+              invite your team. Joining a team that already uses Connect? Ask your admin to invite this email.
             </p>
           </>
         )}
-        <Link href="/create-organisation" className={`${btn.secondary} mt-6 h-11 w-full text-sm`}>Create an organisation</Link>
+        <Link href="/create-organisation" className={`${invites.length || off.length ? btn.secondary : btn.primary} mt-6 h-11 w-full text-sm`}>Create an organisation</Link>
         <SignOutButton />
       </div>
     </div>

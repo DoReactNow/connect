@@ -32,6 +32,7 @@ type Created = { id: string; slug: string; name: string; generalChannelId: strin
 export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: string }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
+  useEffect(() => { window.scrollTo(0, 0); }, [step]); // each step starts at the top on phones
   const [myName, setMyName] = useState("");
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -87,7 +88,7 @@ export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: stri
 
         {step === 0 && (
           <section className="mt-7">
-            <h1 className="text-[22px] font-bold">Tell us about your organisation</h1>
+            <h1 className="mb-1 text-[22px] leading-[28px] font-bold">Tell us about your organisation</h1>
             <p className="mb-5 text-[13px] text-text2">You can change all of this later in Settings.</p>
             {needsName && (
               <label className="mb-4 block text-[13px] font-semibold">
@@ -139,7 +140,7 @@ export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: stri
 
         {step === 1 && (
           <section className="mt-7">
-            <h1 className="text-[22px] font-bold">Pick a starting template</h1>
+            <h1 className="mb-1 text-[22px] leading-[28px] font-bold">Pick a starting template</h1>
             <p className="mb-5 text-[13px] text-text2">We’ll create these channels and projects. Delete or rename anything later.</p>
             <div role="radiogroup" aria-label="Template" className="grid gap-2 sm:grid-cols-2">
               {(Object.keys(ORG_TEMPLATES) as OrgTemplate[]).map((k) => {
@@ -167,7 +168,7 @@ export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: stri
 
         {step === 2 && created && (
           <section className="mt-7">
-            <h1 className="text-[22px] font-bold">Invite your teammates</h1>
+            <h1 className="mb-1 text-[22px] leading-[28px] font-bold">Invite your teammates</h1>
             <p className="mb-5 text-[13px] text-text2">{created.name} is ready. Connect works best with your whole team.</p>
             {invited && <p role="status" className="mb-3 text-[13px] text-success">{invited}</p>}
             {csv ? (
@@ -176,7 +177,7 @@ export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: stri
               <InviteForm
                 roles={ROLES}
                 onDone={(m) => setInvited(m)}
-                secondary={<button type="button" onClick={() => setStep(3)} className={`${btn.ghost} h-10 px-4 text-sm`}>{invited ? "Continue" : "Skip for now"}</button>}
+                secondary={<button type="button" onClick={() => setStep(3)} className={`${invited ? btn.primary : btn.ghost} h-10 px-4 text-sm`}>{invited ? "Continue" : "Skip for now"}</button>}
               />
             )}
             <p className="mt-4 text-[13px] text-text2">
@@ -188,11 +189,11 @@ export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: stri
 
         {step === 3 && created && (
           <section className="mt-7">
-            <h1 className="text-[22px] font-bold">Get Connect everywhere</h1>
+            <h1 className="mb-1 text-[22px] leading-[28px] font-bold">Get Connect everywhere</h1>
             <p className="mb-5 text-[13px] text-text2">The phone app keeps you reachable on the go.</p>
             <ul className="grid gap-2 sm:grid-cols-2">
               <li className="rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--c-border)]"><div className="font-semibold">Web</div><div className="text-[12px] text-text2">{appUrl || "app.jdconnect.in"} — you’re using it now</div></li>
-              <li className="rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--c-border)]"><div className="font-semibold">Android &amp; iPhone</div><div className="text-[12px] text-text2">Search “Connect by JD Fusion” in Google Play / the App Store once it’s listed</div></li>
+              <li className="rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--c-border)]"><div className="font-semibold">Android &amp; iPhone</div><div className="text-[12px] text-text2">Coming to Google Play and the App Store soon. Until then, open {appUrl || "app.jdconnect.in"} in your phone’s browser and add it to your home screen.</div></li>
               <li className="rounded-xl p-3 shadow-[inset_0_0_0_1px_var(--c-border)]"><div className="font-semibold">Windows &amp; macOS</div><div className="text-[12px] text-text2">Desktop apps are coming soon. Until then, install the web app from your browser’s menu.</div></li>
             </ul>
             <div className="mt-6 flex justify-between gap-2">

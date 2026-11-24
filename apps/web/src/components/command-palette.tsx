@@ -137,7 +137,7 @@ export function CommandPalette({ meId }: { meId: string }) {
         <div className="flex items-center gap-4 border-t border-border px-4 py-2.5 text-[12px] text-muted">
           <span className="inline-flex items-center gap-1.5"><kbd className={kbd}>↑</kbd><kbd className={kbd}>↓</kbd>navigate</span>
           <span className="inline-flex items-center gap-1.5"><kbd className={kbd}>↵</kbd>open</span>
-          <span className="ml-auto">Type a task number (JD-12) to open it</span>
+          <span className="ml-auto">Type a task number (like ABC-12) to open it</span>
         </div>
       </div>
     </div>
