@@ -685,6 +685,8 @@ export interface ActivityPreview {
   title: string; // "#sales" / "Ravi Kumar" / "Group"
   kind: string;
   focusId: string | null;
+  /** Where a reply from the Activity preview goes: the focus message's thread, or null = the conversation itself. */
+  replyThreadId: string | null;
   messages: { id: string; authorId: string | null; authorName: string; body: string; at: Date; reactions: { emoji: string; n: number }[] }[];
 }
 
@@ -739,6 +741,7 @@ export async function activityPreview(tx: Tx, organizationId: string, userId: st
     title,
     kind: conv.kind,
     focusId: focus?.id ?? null,
+    replyThreadId: focus ? (focus.threadRootId ?? (focus.replyCount > 0 ? focus.id : null)) : null,
     messages: rows.map((r) => ({
       id: r.id,
       authorId: r.authorId,

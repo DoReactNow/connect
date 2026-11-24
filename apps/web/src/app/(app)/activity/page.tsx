@@ -7,23 +7,41 @@ import { Icon, type IconName } from "@/components/icons";
 import { btn } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
+import { Initials } from "@/components/home/avatar";
 import { MarkAllRead } from "./mark-all-read";
 import { MarkOneRead, MarkShownRead } from "./mark-read";
+import { ActivityReply } from "./reply-box";
 
 export const dynamic = "force-dynamic";
 
 const KIND_LABEL = (k: string) =>
   k.startsWith("lead.") ? "Lead" : k === "chat.mention" || k === "task.mention" ? "Mention" : k === "chat.thread" ? "Thread reply" : k === "chat.dm" ? "Direct message" : k.startsWith("task.") ? "Task" : k === "chat.keyword" ? "Keyword" : "Notice";
 
-/** Kind → badge icon + colour (design: avatar with a small coloured badge). */
+/** Kind → badge icon + colour (design: avatar with a small coloured badge — @ mention, reply, done, due change…). */
 const KIND = (k: string): { icon: IconName; cls: string } =>
   k.startsWith("lead.") ? { icon: "target", cls: "bg-danger" }
   : k === "chat.mention" || k === "task.mention" ? { icon: "at", cls: "bg-brand" }
-  : k === "chat.thread" ? { icon: "thread", cls: "bg-info" }
+  : k === "chat.thread" ? { icon: "reply", cls: "bg-success" }
   : k === "chat.dm" ? { icon: "chat", cls: "bg-success" }
+  : k === "task.completed" || k === "task.approved" || k === "task.change_accepted" ? { icon: "check", cls: "bg-success" }
+  : k === "task.due_changed" ? { icon: "edit", cls: "bg-warning" }
+  : k === "task.review" ? { icon: "checks", cls: "bg-warning" }
+  : k === "task.sent_back" || k === "task.change_request" || k === "task.change_declined" ? { icon: "reply", cls: "bg-warning" }
+  : k === "task.overdue" ? { icon: "clock", cls: "bg-danger" }
+  : k === "task.due_soon" ? { icon: "clock", cls: "bg-warning" }
+  : k === "task.comment" ? { icon: "chat", cls: "bg-info" }
+  : k === "task.automation" ? { icon: "zap", cls: "bg-info" }
   : k.startsWith("task.") ? { icon: "tasks", cls: "bg-info" }
   : k === "chat.keyword" ? { icon: "search", cls: "bg-warning" }
+  : k.startsWith("integration.") || k.startsWith("webhook.") ? { icon: "code", cls: "bg-danger" }
   : { icon: "bell", cls: "bg-text2" };
+
+/** The avatar: the person who did it; for leads and system notices, an icon tile instead. */
+function Who({ id, name, kind, size = 36 }: { id: string | null; name: string | null; kind: string; size?: number }) {
+  if (id && name) return <Initials id={id} name={name} size={size} />;
+  const k = KIND(kind);
+  return <span aria-hidden className="inline-flex flex-none items-center justify-center rounded-[10px] bg-hover text-text2" style={{ width: size, height: size }}><Icon name={k.icon} size={18} strokeWidth={2} /></span>;
+}
 
 export default async function Activity({ searchParams }: { searchParams: Promise<{ tab?: string; unread?: string; before?: string; n?: string }> }) {
   const sp = await searchParams;
@@ -75,7 +93,8 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const unreadShown = list.rows.filter((n) => !n.readAt).map((n) => n.id);
 
   const time = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
-  const ini = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const focus = preview?.messages.find((m) => m.id === preview.focusId) ?? null;
+  const replyTo = focus?.authorName && focus.authorId ? focus.authorName.split(" ")[0] : null;
 
   return (
     // Design board "Activity": the feed card (460px) + a preview of the selected item, full height beside the rail
@@ -89,6 +108,9 @@ export default async function Activity({ searchParams }: { searchParams: Promise
             <Link href={href({ unread: !unreadOnly })} role="switch" aria-checked={unreadOnly} aria-label="Unread only" title="Unread only"
               className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] ${unreadOnly ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
               <Icon name="list" size={16} />
+            </Link>
+            <Link href="/settings/notifications" aria-label="Notification settings" title="Notification settings" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
+              <Icon name="settings" size={17} />
             </Link>
           </div>
           <nav aria-label="Filter activity" className="mt-3 flex flex-wrap gap-1.5">
@@ -113,8 +135,8 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                     <li key={n.id} className="group relative">
                       {!n.readAt && <span aria-hidden className="absolute top-1/2 left-0.5 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-brand" />}
                       <Link href={href({ n: n.id })} aria-current={on ? "true" : undefined} className={`flex gap-3 rounded-xl py-2.5 pr-3 pl-3.5 ${on ? "bg-tint" : "hover:bg-hover"}`}>
-                        <span className="relative mt-0.5 inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-hover text-[12px] font-bold text-text2">
-                          {ini(n.title)}
+                        <span className="relative mt-0.5 inline-flex h-9 w-9 flex-none">
+                          <Who id={n.actorId} name={n.actorName} kind={n.kind} />
                           <span aria-hidden className={`absolute -right-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white ring-2 ring-surface ${k.cls}`}><Icon name={k.icon} size={11} strokeWidth={2.4} /></span>
                         </span>
                         <span className="min-w-0 flex-1">
@@ -158,7 +180,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                 <div className="flex flex-col gap-1">
                   {preview.messages.map((m) => (
                     <div key={m.id} className={`-mx-3 flex gap-3 rounded-xl px-3 py-2 ${m.id === preview.focusId ? "bg-tint/70" : ""}`}>
-                      <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-surface text-[12px] font-bold text-text2 ring-1 ring-border">{ini(m.authorName)}</span>
+                      {m.authorId ? <Initials id={m.authorId} name={m.authorName} size={36} /> : <span aria-hidden className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-surface text-text2 ring-1 ring-border"><Icon name="code" size={17} /></span>}
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-baseline gap-2"><span className="text-[14px] font-bold">{m.authorName}</span><span className="tnum text-[12px] text-muted">{time(m.at)}</span></div>
                         <div className="inline-block max-w-[560px] rounded-[4px_14px_14px_14px] border border-border bg-surface px-3.5 py-2.5 text-[14px] leading-5 break-words whitespace-pre-wrap">{m.body || "(attachment)"}</div>
@@ -176,12 +198,15 @@ export default async function Activity({ searchParams }: { searchParams: Promise
               )}
             </div>
             {preview && (
-              <div className="border-t border-border px-5 py-3">
-                <a href={`/activity/open/${selected.id}`} className="flex h-11 items-center gap-2 rounded-xl border border-border2 bg-surface px-3.5 text-[14px] text-muted hover:border-brand">
-                  <span className="flex-1">Reply in {preview.title}…</span>
-                  <span className="inline-flex h-8 w-9 items-center justify-center rounded-[10px] bg-brand text-on-brand"><Icon name="send" size={15} strokeWidth={2} /></span>
-                </a>
-              </div>
+              <ActivityReply
+                key={selected.id}
+                conversationId={preview.conversationId}
+                threadRootId={preview.replyThreadId}
+                placeholder={replyTo ? `Reply to ${replyTo}…` : `Reply in ${preview.title}…`}
+                where={preview.title}
+                tasksOn={tasksOn && role !== "guest"}
+                focus={focus ? { id: focus.id, body: focus.body, authorId: focus.authorId, authorName: focus.authorName } : null}
+              />
             )}
           </>
         )}
