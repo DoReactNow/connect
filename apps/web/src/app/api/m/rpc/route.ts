@@ -38,6 +38,9 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.mute": chat.muteAction,
   "chat.join": chat.joinChannelAction,
   "me.status": chat.setMyStatusAction,
+  "chat.remind": chat.setReminderAction, // (messageId, "20m" | "1h" | "3h" | "tomorrow" | ISO time)
+  "chat.cancelReminder": chat.cancelReminderAction,
+  "chat.reminders": chat.myRemindersAction,
   // leads
   "lead.update": leads.updateLeadAction,
   "lead.logReply": leads.logReplyAction,

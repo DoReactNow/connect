@@ -4,7 +4,10 @@ import { and, eq } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import {
   ChatError,
+  cancelMessageReminder,
   createChannel,
+  listMyReminders,
+  setMessageReminder,
   deleteMessage,
   editMessage,
   emitConversation,
@@ -37,6 +40,17 @@ export async function deleteMessageAction(messageId: string) {
 }
 export async function reactAction(messageId: string, emoji: string) {
   return chatAction(({ tx, fx, ctx }) => toggleReaction(tx, fx, messageId, ctx.user.id, emoji));
+}
+/** Remind me about this message: when = "20m" | "1h" | "3h" | "tomorrow" | an ISO date-time. */
+export async function setReminderAction(messageId: string, when: string) {
+  return chatAction(({ tx, ctx }) => setMessageReminder(tx, { messageId: String(messageId), userId: ctx.user.id, when: String(when) }));
+}
+export async function cancelReminderAction(reminderId: string) {
+  return chatAction(({ tx, ctx }) => cancelMessageReminder(tx, ctx.user.id, String(reminderId)));
+}
+/** My pending reminders (all, or for one message). */
+export async function myRemindersAction(messageId?: string | null) {
+  return chatAction(({ tx, ctx }) => listMyReminders(tx, ctx.org.id, ctx.user.id, { messageId: messageId ? String(messageId) : undefined }));
 }
 export async function pinAction(messageId: string, pinned: boolean) {
   return chatAction(({ tx, fx, ctx }) => setPinned(tx, fx, messageId, ctx.user.id, pinned));

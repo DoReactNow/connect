@@ -191,7 +191,7 @@ test("Activity filters, unread counts", async () => {
   const N = (kind: string, read = false) => ({ organizationId: A, userId: gue, kind, title: kind, readAt: read ? new Date() : null });
   await withOrg(A, (tx) => tx.insert(schema.notifications).values([N("chat.mention"), N("chat.thread"), N("chat.dm", true), N("task.assigned"), N("task.overdue"), N("lead.missed")]));
   const c = await withOrg(A, (tx) => activityUnread(tx, A, gue));
-  assert.deepEqual(c, { all: 5, mentions: 1, threads: 1, dms: 0, tasks: 2, leads: 1 });
+  assert.deepEqual(c, { all: 5, mentions: 1, threads: 1, dms: 0, tasks: 2, leads: 1, reactions: 0 });
   const tasks = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "tasks" }));
   assert.deepEqual(tasks.rows.map((r) => r.kind).sort(), ["task.assigned", "task.overdue"]);
   const unread = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "dms", unreadOnly: true }));

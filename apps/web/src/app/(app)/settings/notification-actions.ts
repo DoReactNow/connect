@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
-import { isNotifyType, type NotifyType } from "@connect/db/people";
+import { DEFAULT_PUSH_OFF, isNotifyType, isPushOptIn, type NotifyType } from "@connect/db/people";
 import { requireOrg } from "@/lib/session";
 
 type R = { ok: true; message?: string } | { ok: false; error: string };
@@ -30,7 +30,7 @@ async function current(orgId: string, userId: string) {
 
 const DEFAULT_ON: Record<NotifyType, boolean> = {
   dms: true, mentions: true, threadReplies: true, keywords: true, allChannelMessages: false,
-  taskAssigned: true, taskDueSoon: true, taskOverdue: true, taskComments: true, taskReview: true,
+  taskAssigned: true, taskDueSoon: true, taskOverdue: true, taskComments: true, taskReview: true, reactions: true,
 };
 
 /**
@@ -42,9 +42,16 @@ export async function setNotifyCell(type: string, device: "desktop" | "mobile", 
   const { org, user } = await requireOrg();
   if (!isNotifyType(type) || (device !== "desktop" && device !== "mobile")) return { ok: false, error: "Unknown setting" };
   const p = await current(org.id, user.id);
+  if (isPushOptIn(type)) {
+    // Reactions: pushes start off and are separate from the in-app switch (Activity still shows them).
+    const off = new Set((device === "desktop" ? p?.desktopOff : p?.mobileOff) ?? DEFAULT_PUSH_OFF);
+    off[on ? "delete" : "add"](type);
+    await patch(org.id, user.id, device === "desktop" ? { desktopOff: [...off] } : { mobileOff: [...off] });
+    return { ok: true };
+  }
   const master = type === "keywords" ? true : ((p?.[type as keyof Prefs] as boolean | undefined) ?? DEFAULT_ON[type]);
-  let desktopOff = new Set(p?.desktopOff ?? []);
-  let mobileOff = new Set(p?.mobileOff ?? []);
+  let desktopOff = new Set<string>(p?.desktopOff ?? DEFAULT_PUSH_OFF);
+  let mobileOff = new Set<string>(p?.mobileOff ?? DEFAULT_PUSH_OFF);
   if (!master) {
     // The type was off everywhere: switching one device on leaves the other one off.
     desktopOff.add(type);
@@ -63,7 +70,7 @@ export async function setNotifyCell(type: string, device: "desktop" | "mobile", 
   return { ok: true };
 }
 
-const FLAGS = ["emailMissed", "dndEnabled"] as const;
+const FLAGS = ["emailMissed", "dndEnabled", "reactions"] as const;
 
 /** A single on/off setting that isn't in the grid (Delivery and Do-not-disturb switches). */
 export async function setNotifyFlag(key: string, on: boolean): Promise<R> {

@@ -17,9 +17,18 @@ export const NOTIFY_TYPES = {
   taskOverdue: ["task.overdue"],
   taskComments: ["task.comment", "task.mention"],
   taskReview: ["task.review", "task.sent_back", "task.approved"],
+  reactions: ["chat.reaction"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type NotifyType = keyof typeof NOTIFY_TYPES;
+
+/**
+ * Types whose desktop / phone pushes start off (the bell still shows them). New prefs rows get these in
+ * desktop_off / mobile_off from the column default (migration 0020); this list covers people with no row yet.
+ * Their in-app column is separate: turning both devices off doesn't stop them in Activity.
+ */
+export const DEFAULT_PUSH_OFF: readonly NotifyType[] = ["reactions"];
+export const isPushOptIn = (k: NotifyType) => DEFAULT_PUSH_OFF.includes(k);
 export const NOTIFY_TYPE_KEYS = Object.keys(NOTIFY_TYPES) as NotifyType[];
 export const isNotifyType = (k: string): k is NotifyType => k in NOTIFY_TYPES;
 
@@ -32,7 +41,7 @@ export function notifyTypeOf(kind: string): NotifyType | null {
 /** May this notification be pushed to a desktop/browser or a phone? Kinds outside the grid always may. */
 export function pushAllowed(prefs: { desktopOff?: string[] | null; mobileOff?: string[] | null } | null | undefined, kind: string, device: "desktop" | "mobile"): boolean {
   const t = notifyTypeOf(kind);
-  if (!t || !prefs) return true;
-  const off = device === "desktop" ? prefs.desktopOff : prefs.mobileOff;
-  return !(off ?? []).includes(t);
+  if (!t) return true;
+  const off = prefs ? (device === "desktop" ? prefs.desktopOff : prefs.mobileOff) : null;
+  return !((off ?? DEFAULT_PUSH_OFF) as readonly string[]).includes(t);
 }

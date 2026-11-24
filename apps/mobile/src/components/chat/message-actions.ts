@@ -8,10 +8,32 @@ import { EMOJI, showSheet, type SheetItem } from "@/lib/sheet";
 import { plainBody, timeOf } from "./message";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
+const REMIND = [["20m", "In 20 minutes"], ["1h", "In 1 hour"], ["3h", "In 3 hours"], ["tomorrow", "Tomorrow 9:00 AM"]] as const;
+type Reminder = { id: string; label: string };
+
+/** "Remind me" → the choices (and Cancel when one is already set). Only I get the reminder, as a notification. */
+async function remindMenu(messageId: string, fail: (e: unknown) => void) {
+  const mine = await rpc<Reminder[]>("chat.reminders", messageId).catch(() => null);
+  const current = mine?.[0] ?? null;
+  const set = (when: string) =>
+    void rpc<Reminder>("chat.remind", messageId, when)
+      .then((r) => Alert.alert("Reminder set", `Reminder set for ${r.label}`))
+      .catch(fail);
+  const items: SheetItem[] = REMIND.map(([k, l]) => ({ label: l, icon: "clock" as const, onPress: () => set(k) }));
+  if (current)
+    items.push({
+      label: "Cancel reminder",
+      hint: `Set for ${current.label}`,
+      icon: "x",
+      destructive: true,
+      onPress: () => void rpc("chat.cancelReminder", current.id).then(() => Alert.alert("Reminder cancelled")).catch(fail),
+    });
+  showSheet(current ? `Remind me · set for ${current.label}` : "Remind me", items);
+}
 
 /**
  * Long-press menu (design MLongPress): emoji row, message preview, then Reply in thread, Create task, Copy text,
- * Pin to channel, Edit, Delete. ("Remind me" is on the board but Connect has no message reminders yet.)
+ * Pin to channel, Remind me, Edit, Delete.
  */
 export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string }) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -31,6 +53,7 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
     },
     ...(text ? [{ label: "Copy text", icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
     { label: m.pinned ? "Unpin" : o.channel === false ? "Pin to conversation" : "Pin to channel", icon: "pin", onPress: () => void rpc("chat.pin", m.id, !m.pinned).catch(fail) },
+    ...(m.kind !== "system" ? [{ label: "Remind me", icon: "bell" as const, onPress: () => void remindMenu(m.id, fail) }] : []),
     ...(mine && m.kind === "text" ? [{ label: "Edit", icon: "edit" as const, onPress: () => o.onEdit(m) }] : []),
     ...(mine || o.isAdmin ? [{ label: "Delete", icon: "x" as const, destructive: true, onPress: () => Alert.alert("Delete this message for everyone?", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
   ];

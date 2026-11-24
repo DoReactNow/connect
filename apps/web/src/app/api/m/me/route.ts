@@ -44,7 +44,7 @@ export async function GET() {
     alerts: {
       dms: p?.dms ?? true, mentions: p?.mentions ?? true, threadReplies: p?.threadReplies ?? true, allChannelMessages: p?.allChannelMessages ?? false,
       keywords: p?.keywords ?? [], emailMissed: p?.emailMissed ?? false, dndEnabled: p?.dndEnabled ?? false, dndStart: p?.dndStart ?? "22:00", dndEnd: p?.dndEnd ?? "08:00", dndDays: p?.dndDays ?? [1, 2, 3, 4, 5, 6, 7],
-      taskAssigned: p?.taskAssigned ?? true, taskDueSoon: p?.taskDueSoon ?? true, taskOverdue: p?.taskOverdue ?? true, taskComments: p?.taskComments ?? true, taskReview: p?.taskReview ?? true,
+      taskAssigned: p?.taskAssigned ?? true, taskDueSoon: p?.taskDueSoon ?? true, taskOverdue: p?.taskOverdue ?? true, taskComments: p?.taskComments ?? true, taskReview: p?.taskReview ?? true, reactions: p?.reactions ?? true,
     },
   });
 }

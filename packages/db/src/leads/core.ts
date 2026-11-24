@@ -68,7 +68,7 @@ export async function addEvent(
 
 export async function createNotification(
   db: DbLike,
-  n: { organizationId: string; userId: string; kind: string; title: string; body?: string | null; url?: string | null; priority?: "low" | "normal" | "high" },
+  n: { organizationId: string; userId: string; kind: string; title: string; body?: string | null; url?: string | null; priority?: "low" | "normal" | "high"; actorId?: string | null },
 ): Promise<string> {
   const [row] = await db
     .insert(schema.notifications)
