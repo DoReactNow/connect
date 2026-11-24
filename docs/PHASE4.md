@@ -74,6 +74,27 @@ and phone; "System" follows the device live.
 tab), iOS privacy manifest + "no special encryption" flag, version 1.0.0 / build 1, listing text and review notes in
 `docs/STORE_LISTING.md`. Photos are shrunk to ≤1600 px JPEG before sending (phone photos are 2–5 MB HEIC).
 
+## Where things stand (2026-11-24, end of session)
+
+Live: web incl. password sign-in, theme, /privacy, /support. App on Amit's iPhone (release, Testorithm team
+YN5CZT6KW4); Android test APK at `builds/Connect-android-test.apk` (not yet tried on a real Android phone).
+
+**Push is blocked on the Expo account.** The Mac's Expo login is `doreactnow` and it belongs to **no** Expo
+organisation (checked via the Expo API). Amit is an admin of Testorithm's *Apple / Google* developer accounts
+(contact@testorithm.com), which is separate from Expo (expo.dev). Next:
+1. Amit signs in at expo.dev as contact@testorithm.com (create the Expo account/organisation if it doesn't exist) and
+   invites doreactnow as Admin — or runs `npx eas-cli@latest login` in `apps/mobile` as Testorithm.
+2. `npx eas-cli@latest init --account <testorithm expo account>` in `apps/mobile` (adds projectId to app.json).
+3. `eas credentials`: iOS push key (Apple team YN5CZT6KW4); Android FCM V1 key (needs a Firebase project).
+4. Rebuild + reinstall iPhone (`xcodebuild … -allowProvisioningUpdates DEVELOPMENT_TEAM=YN5CZT6KW4`, then
+   `xcrun devicectl device install app`), rebuild APK, send a test notification.
+Also waiting on Amit: company name + support email for /privacy and /support (`LEGAL_ENTITY_NAME`,
+`SUPPORT_EMAIL` in /opt/connect-app/.env); App Store Connect + Play Console app records (docs/STORE_LISTING.md).
+
+Lessons: simulator taps — sheet items sit lower than they look (Photo library ≈ y 702 of 874); the React Native
+DevTools window pauses the dev app (close it); test risky UI in a Release simulator build. Menus are the
+`app/sheet.tsx` stack screen — don't go back to RN `<Modal>` or per-screen `statusBarStyle`.
+
 ## Testing
 
 Demo data is in the local seed (`pnpm db:seed`). It never runs in production, and
