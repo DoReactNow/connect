@@ -63,7 +63,7 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
             <T size={24} tone="text2">＋</T>
           </Pressable>
         )}
-        <TextInput accessibilityLabel={placeholder} value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor={c.muted} multiline style={{ flex: 1, minHeight: 40, maxHeight: 140, borderRadius: Radius.md, borderWidth: 1, borderColor: c.border2, paddingHorizontal: Spacing.three, paddingTop: 10, paddingBottom: 10, color: c.text, fontSize: 16, backgroundColor: c.bg }} />
+        <TextInput accessibilityLabel={placeholder} value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor={c.muted} multiline style={{ flex: 1, minHeight: 40, maxHeight: 140, borderRadius: Radius.md, borderWidth: 1, borderColor: c.border2, paddingHorizontal: Spacing.three, paddingTop: 10, paddingBottom: 10, color: c.text, fontSize: 16, backgroundColor: c.bg, letterSpacing: 0 }} />
         <Pressable accessibilityRole="button" accessibilityLabel={editing ? "Save" : "Send"} onPress={() => void send()} disabled={busy} style={{ height: 40, paddingHorizontal: Spacing.three, borderRadius: Radius.md, backgroundColor: c.brand, alignItems: "center", justifyContent: "center" }}>
           {busy ? <ActivityIndicator color={c.onBrand} /> : <T weight="700" style={{ color: c.onBrand }}>{editing ? "Save" : "Send"}</T>}
         </Pressable>

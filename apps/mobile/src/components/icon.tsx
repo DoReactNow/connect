@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   "checks": "<path d=\"M18 6 7 17l-5-5\"></path><path d=\"m22 10-7.5 7.5L13 16\"></path>",
   "circle": "<circle cx=\"12\" cy=\"12\" r=\"9\"></circle>",
   "circlecheck": "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"m9 12 2 2 4-4\"></path>",
+  "lock": "<rect x=\"3\" y=\"11\" width=\"18\" height=\"11\" rx=\"2\" ry=\"2\"></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"></path>",
   "clock": "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle><polyline points=\"12 6 12 12 16 14\"></polyline>",
   "code": "<polyline points=\"16 18 22 12 16 6\"></polyline><polyline points=\"8 6 2 12 8 18\"></polyline>",
   "compose": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"></path><path d=\"M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z\"></path>",
@@ -62,7 +63,7 @@ const P: Record<string, string> = {
   "zap": "<path d=\"M13 2 3 14h9l-1 8 10-12h-9l1-8z\"></path>",
 };
 
-export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap";
+export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "lock" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap";
 
 export function Icon({ name, size = 20, color, strokeWidth = 1.6 }: { name: IconName; size?: number; color: string; strokeWidth?: number }) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round">${P[name] ?? ""}</svg>`;

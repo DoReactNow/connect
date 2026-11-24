@@ -29,7 +29,7 @@ export function Button({ label, onPress, busy, kind = "primary", disabled }: { l
 
 export function Field(p: TextInputProps) {
   const c = useTheme();
-  return <TextInput placeholderTextColor={c.muted} {...p} style={[s.field, { borderColor: c.border2, backgroundColor: c.surface, color: c.text }, p.style]} />;
+  return <TextInput placeholderTextColor={c.muted} {...p} style={[s.field, { borderColor: c.border2, backgroundColor: c.surface, color: c.text, letterSpacing: 0 }, p.style]} />;
 }
 
 export function Card({ style, ...p }: ViewProps) {

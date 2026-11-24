@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OfflineBanner } from "@/components/offline-banner";
+import { Colors } from "@/constants/theme";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { AppearanceProvider, useAppearance } from "@/lib/appearance";
@@ -52,6 +53,13 @@ function SignedIn({ children }: { children: React.ReactNode }) {
       <OfflineBanner />
     </AppLock>
   );
+}
+
+/** Screen headers and backgrounds use Connect's colours (the default dark theme's black didn't match the pages). */
+function navTheme(scheme: "light" | "dark") {
+  const base = scheme === "dark" ? DarkTheme : DefaultTheme;
+  const c = Colors[scheme];
+  return { ...base, colors: { ...base.colors, primary: c.brand, background: c.bg, card: c.surface, text: c.text, border: c.border } };
 }
 
 export default function RootLayout() {
@@ -110,7 +118,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
   );
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={navTheme(scheme)}>
         <StatusBar key={scheme} style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
           <MeProvider key={`${session.session.id}:${blocked ? "blocked" : needs2fa ? "2fa" : "ok"}`}>

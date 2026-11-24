@@ -35,7 +35,7 @@ export function QuickAdd({ onAdded }: { onAdded?: (key: string) => void }) {
   return (
     <View style={{ paddingHorizontal: Spacing.four, gap: 6 }}>
       <View style={{ flexDirection: "row", gap: Spacing.two }}>
-        <TextInput accessibilityLabel="Quick add a task" value={text} onChangeText={setText} onSubmitEditing={() => void add()} returnKeyType="done" placeholder="Add a task — try “Call Sarah @Ravi tomorrow 10am”" placeholderTextColor={c.muted} style={{ flex: 1, height: 44, borderRadius: Radius.md, borderWidth: 1, borderColor: c.border2, paddingHorizontal: Spacing.three, color: c.text, backgroundColor: c.surface, fontSize: 15 }} />
+        <TextInput accessibilityLabel="Quick add a task" value={text} onChangeText={setText} onSubmitEditing={() => void add()} returnKeyType="done" placeholder="Add a task — try “Send the quote @name tomorrow 10am”" placeholderTextColor={c.muted} style={{ flex: 1, height: 44, borderRadius: Radius.md, borderWidth: 1, borderColor: c.border2, paddingHorizontal: Spacing.three, color: c.text, backgroundColor: c.surface, fontSize: 15, letterSpacing: 0 }} />
         <Pressable accessibilityRole="button" accessibilityLabel="Add task" onPress={() => void add()} style={{ height: 44, paddingHorizontal: Spacing.three, borderRadius: Radius.md, backgroundColor: c.brand, justifyContent: "center", opacity: text.trim() ? 1 : 0.5 }}>
           <T weight="700" style={{ color: c.onBrand }}>{busy ? "…" : "Add"}</T>
         </Pressable>

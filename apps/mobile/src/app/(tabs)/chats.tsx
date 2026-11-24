@@ -86,7 +86,7 @@ export default function Chats() {
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.hover : "transparent" })}>
         {isChannel ? (
           <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
-            {cv.kind === "private" ? <T size={18}>🔒</T> : <Icon name="hash" size={22} color={c.brandText} strokeWidth={1.8} />}
+            <Icon name={cv.kind === "private" ? "lock" : "hash"} size={cv.kind === "private" ? 20 : 22} color={c.brandText} strokeWidth={1.8} />
           </View>
         ) : (
           <Avatar id={other ?? cv.id} name={title(cv)} size={44} presence={other ? presenceOf(other) : null} />
@@ -115,7 +115,7 @@ export default function Chats() {
         <View style={{ paddingHorizontal: 16 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.well, paddingHorizontal: 12 }}>
             <Icon name="search" size={18} color={c.muted} />
-            <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={c.muted} accessibilityLabel="Search chats" style={{ flex: 1, fontSize: 16, color: c.text }} />
+            <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={c.muted} accessibilityLabel="Search chats" style={{ flex: 1, fontSize: 16, color: c.text, letterSpacing: 0 }} />
           </View>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 6 }}>
             <Chip label="All" on={filter === "all"} onPress={() => setFilter("all")} />

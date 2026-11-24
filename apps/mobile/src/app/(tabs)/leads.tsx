@@ -40,12 +40,12 @@ export default function Leads() {
           <OrgBadge name={me?.org.name} />
           <T size={28} weight="700" style={{ flex: 1 }}>Leads</T>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: Spacing.two, padding: Spacing.four, paddingBottom: Spacing.two }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, height: 34 + Spacing.four + Spacing.two }} contentContainerStyle={{ gap: Spacing.two, paddingHorizontal: Spacing.four, paddingTop: Spacing.four, paddingBottom: Spacing.two, alignItems: "center" }}>
           {views.map(([v, label]) => {
             const n = data?.counts?.[v as keyof Counts];
             const on = v === view;
             return (
-              <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setView(v)} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: on ? c.tint : c.surface, borderWidth: 1, borderColor: on ? c.brand : c.border }}>
+              <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setView(v)} style={{ height: 34, justifyContent: "center", paddingHorizontal: 12, borderRadius: 17, backgroundColor: on ? c.tint : c.surface, borderWidth: 1, borderColor: on ? c.brand : c.border }}>
                 <T size={14} weight="600" tone={on ? "brandText" : v === "late" && n ? "danger" : "text2"}>{label}{n != null ? ` ${n}` : ""}</T>
               </Pressable>
             );
@@ -60,7 +60,7 @@ export default function Leads() {
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : "transparent" })}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
-                <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: siteColor(item.sourceShort), alignItems: "center", justifyContent: "center" }}><T size={12} weight="700" style={{ color: "#FFFFFF" }}>{item.sourceShort.slice(0, 2)}</T></View>
+                <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: siteColor(item.sourceShort), alignItems: "center", justifyContent: "center" }}><T size={12} weight="700" style={{ color: c.surface }}>{item.sourceShort.slice(0, 2)}</T></View>
                 <T weight="700" size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || "Customer"}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
                 {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
                   <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>
