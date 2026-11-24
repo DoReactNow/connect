@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
+import { themeBootScript } from "@/lib/theme";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" });
 
@@ -11,10 +12,10 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Connect", statusBarStyle: "default" },
 };
 
-export const viewport = { themeColor: "#5B4FE9" };
+export const viewport = { themeColor: "#5B4FE9", colorScheme: "light dark" };
 
-// Apply saved theme/density before first paint (no flash).
-const prefs = `try{var t=localStorage.getItem("connect.theme");if(t)document.documentElement.dataset.theme=t;var d=localStorage.getItem("connect.density");if(d)document.documentElement.dataset.density=d}catch(e){}`;
+// Apply saved theme (light / dark / follow the computer) and density before first paint (no flash).
+const prefs = themeBootScript;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

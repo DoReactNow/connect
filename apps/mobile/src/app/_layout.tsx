@@ -1,12 +1,14 @@
 import * as Notifications from "expo-notifications";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { useColorScheme } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OfflineBanner } from "@/components/offline-banner";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { applyAppearance, loadAppearance, storedAppearance } from "@/lib/appearance";
 import { AppLock } from "@/lib/lock";
 import { MeProvider, useMe } from "@/lib/me";
 import { registerForPush } from "@/lib/push";
@@ -32,6 +34,13 @@ function openUrl(url: string | null | undefined, action?: string) {
 function SignedIn({ children }: { children: React.ReactNode }) {
   const { me } = useMe();
   const last = Notifications.useLastNotificationResponse();
+  // The choice saved on the account (e.g. changed on the website) wins over this phone's last choice.
+  useEffect(() => {
+    if (!me?.theme) return;
+    void storedAppearance().then((local) => {
+      if (local !== me.theme) applyAppearance(me.theme);
+    });
+  }, [me?.theme]);
   useEffect(() => {
     void registerForPush();
     const sub = Notifications.addNotificationResponseReceivedListener((r) => openUrl(r.notification.request.content.data?.url as string | undefined, r.actionIdentifier));
@@ -53,11 +62,15 @@ export default function RootLayout() {
   const scheme = useColorScheme();
   const { data: session, isPending, refetch } = authClient.useSession();
   const [blocked, setBlocked] = useState(false);
+  const [themeReady, setThemeReady] = useState(false);
+  useEffect(() => {
+    void loadAppearance().finally(() => setThemeReady(true));
+  }, []);
   useEffect(() => onAccessChange((s) => (s === "blocked" ? setBlocked(true) : s === "signed-out" ? void refetch() : setBlocked(false))), [refetch]);
   useEffect(() => {
-    if (!isPending) SplashScreen.hideAsync();
-  }, [isPending]);
-  if (isPending) return null;
+    if (!isPending && themeReady) SplashScreen.hideAsync();
+  }, [isPending, themeReady]);
+  if (isPending || !themeReady) return null;
   const signedIn = !!session;
   // One stack; guards decide which screens exist (sign-in / blocked by IP rules / the app).
   const stack = (
@@ -80,6 +93,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
+        <StatusBar style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
           <MeProvider key={`${session.session.id}:${blocked ? "blocked" : "ok"}`}>
             <RealtimeProvider>

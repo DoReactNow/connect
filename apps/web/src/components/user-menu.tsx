@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { InstallApp } from "./install-app";
 import { StatusMenu } from "./status-menu";
+import { ThemeControl } from "./theme-control";
 
 function save(key: string, value: string) {
   try {
@@ -25,10 +26,6 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
 
-  function setTheme(t: "light" | "dark") {
-    document.documentElement.dataset.theme = t;
-    save("connect.theme", t);
-  }
   function setDensity(d: "comfortable" | "compact") {
     document.documentElement.dataset.density = d;
     save("connect.density", d);
@@ -70,10 +67,7 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
           )}
           <InstallApp />
           <div className="mt-3 border-t border-border pt-3 text-[12px] font-semibold text-muted">Theme</div>
-          <div className="mt-1 flex gap-1">
-            <button type="button" className={opt} onClick={() => setTheme("light")}>Light</button>
-            <button type="button" className={opt} onClick={() => setTheme("dark")}>Dark</button>
-          </div>
+          <div className="mt-1"><ThemeControl /></div>
           <div className="mt-3 text-[12px] font-semibold text-muted">Density</div>
           <div className="mt-1 flex gap-1">
             <button type="button" className={opt} onClick={() => setDensity("comfortable")}>Comfortable</button>

@@ -32,6 +32,7 @@ export async function GET() {
     orgs,
     role: a.role,
     timezone: data.tz,
+    theme: (await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true } }))?.theme ?? "system",
     status: { status: data.status?.status ?? "available", text: data.status?.statusText ?? null, emoji: data.status?.statusEmoji ?? null },
     features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) },
     appLock: data.settings?.appLock ?? "allowed",

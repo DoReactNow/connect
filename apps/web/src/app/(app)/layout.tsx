@@ -7,6 +7,7 @@ import { NotificationBell } from "@/components/notification-bell";
 import { OrgSwitcher } from "@/components/org-switcher";
 import { RealtimeProvider } from "@/components/realtime-provider";
 import { RegisterSW } from "@/components/register-sw";
+import { ThemeSync } from "@/components/theme-control";
 import { UserMenu } from "@/components/user-menu";
 import { requireOrg } from "@/lib/session";
 
@@ -18,9 +19,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const st = await getDb().query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, org.id), eq(schema.memberStatus.userId, user.id)) });
   const expired = st?.statusExpiresAt && st.statusExpiresAt.getTime() < Date.now();
   const status = { status: st?.status ?? "available", text: expired ? null : (st?.statusText ?? null), emoji: expired ? null : (st?.statusEmoji ?? null) };
+  const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
   const nav = "rounded-md px-3 py-1.5 text-[14px] font-semibold text-text2 hover:bg-hover hover:text-text";
   return (
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
+      <ThemeSync saved={theme} />
       <header className="sticky top-0 z-10 border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4">
           <Link href="/" aria-label="Home"><Logo size={28} withName={false} /></Link>

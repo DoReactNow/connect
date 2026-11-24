@@ -53,6 +53,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "task.delete": tasks.deleteTaskAction,
   // personal settings (form-based on the web)
   "me.personal": { form: org.savePersonal },
+  "me.theme": org.saveTheme,
   "me.taskAlerts": { form: org.saveTaskNotificationPrefs },
   "me.chatAlerts": { form: notif.saveNotificationPrefs },
 };

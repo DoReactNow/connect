@@ -4,6 +4,7 @@ import { TIMEZONES } from "@connect/shared";
 import { ActionForm } from "@/components/action-form";
 import { card, field } from "@/components/ui";
 import { ProfilePassword } from "@/components/profile-password";
+import { ThemeControl } from "@/components/theme-control";
 import { requireOrg } from "@/lib/session";
 import { saveProfile } from "../../../profile-actions";
 import { savePersonal } from "../org-actions";
@@ -27,6 +28,11 @@ export default async function ProfilePage() {
           <div><dt className="text-[12px] font-semibold text-muted">Role in {org.name}</dt><dd>{ROLE_LABELS[role] ?? role} <span className="text-[12px] text-muted">(changed by an admin)</span></dd></div>
         </dl>
       </ActionForm>
+    </section>
+    <section className={`${card} p-5`}>
+      <h2 className="text-[16px] font-bold">Appearance</h2>
+      <p className="mt-1 mb-3 text-[13px] text-text2">Light, Dark, or System (follows your computer or phone). Saved to your account, so the phone app uses it too.</p>
+      <ThemeControl size="md" />
     </section>
     <section className={`${card} p-5`}>
       <h2 className="text-[16px] font-bold">Password</h2>

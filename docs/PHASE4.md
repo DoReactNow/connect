@@ -59,6 +59,10 @@ Settings → Access → Phone app lock.
 **2026-11-24 (Amit's feedback):** app icon and splash now use the website logo (purple square, white C, peach dot);
 password sign-in + "Forgot password" + "Set or change password" on web and phone (D12).
 
+**Appearance (2026-11-24):** System / Light / Dark on the website (account menu + My profile) and the app (You →
+Appearance). Saved to the account (`user_prefs.theme`, migration 0011), so it follows the person to every browser
+and phone; "System" follows the device live.
+
 ## Testing
 
 Demo data is in the local seed (`pnpm db:seed`). It never runs in production, and

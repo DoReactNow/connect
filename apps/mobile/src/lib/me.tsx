@@ -12,6 +12,7 @@ export type Me = {
   orgs: { id: string; name: string; role: string }[];
   role: string;
   timezone: string;
+  theme: "system" | "light" | "dark";
   status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null };
   features: { leads: boolean };
   appLock: "allowed" | "off";

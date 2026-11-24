@@ -6,6 +6,7 @@ import { PasswordReset } from "@/components/password-reset";
 import { Button, Card, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { applyAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { API_URL } from "@/lib/config";
 import { useAppLock } from "@/lib/lock";
@@ -73,6 +74,29 @@ export default function You() {
                 {me.status.status === k && <T tone="brandText">✓</T>}
               </Pressable>
             ))}
+          </Section>
+
+          <Section title="Appearance">
+            <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: Spacing.two }}>
+              {([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as [ThemePref, string][]).map(([v, label]) => {
+                const on = (me.theme ?? "system") === v;
+                return (
+                  <Pressable
+                    key={v}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    onPress={() => {
+                      applyAppearance(v);
+                      save(() => rpc("me.theme", v));
+                    }}
+                    style={{ flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center", backgroundColor: on ? c.tint : c.well, borderWidth: 1, borderColor: on ? c.brand : c.border }}
+                  >
+                    <T weight="600" tone={on ? "brandText" : "text2"}>{label}</T>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <T tone="text2" size={12}>System follows your phone’s setting. Saved to your account — the website uses it too.</T>
           </Section>
 
           <Section title="Time zone">

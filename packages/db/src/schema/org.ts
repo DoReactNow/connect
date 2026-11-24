@@ -19,6 +19,7 @@ export const userPrefs = pgTable("user_prefs", {
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("Asia/Kolkata"), // shown + entered dates, reminders
+  theme: text("theme").$type<"system" | "light" | "dark">().notNull().default("system"), // web + phone app
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 

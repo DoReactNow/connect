@@ -192,3 +192,13 @@ export async function saveAppLockPolicy(form: FormData): Promise<R> {
   revalidatePath("/settings/access");
   return { ok: true, message: appLock === "off" ? "App lock is switched off for everyone." : "People can switch on App lock in the phone app." };
 }
+
+// ---------- appearance ----------
+
+/** Light / Dark / System — saved to the person so it follows them to every browser and the phone app. */
+export async function saveTheme(theme: string): Promise<R> {
+  const { user } = await requireOrg();
+  const t = theme === "light" || theme === "dark" ? theme : "system";
+  await getDb().insert(schema.userPrefs).values({ userId: user.id, theme: t }).onConflictDoUpdate({ target: schema.userPrefs.userId, set: { theme: t, updatedAt: new Date() } });
+  return { ok: true };
+}
