@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit, getDb, isFeatureOn, schema, withOrg } from "@connect/db";
-import { markThreadRead, messagesForSummary, snoozeItem } from "@connect/db/home";
+import { markThreadRead, messagesForSummary, snoozeItem, weekOf } from "@connect/db/home";
+import { viewerFor } from "@connect/db/tasks";
 import { setDigestPrefs } from "@connect/db/home/digest";
 import { summarise, type SummaryResult } from "@/lib/ai";
 import { requireOrg } from "@/lib/session";
+import { userTimezone } from "@/lib/tasks";
 
 const SNOOZE = { "1h": 3600_000, "3h": 3 * 3600_000, tomorrow: 0 } as const;
 
@@ -20,6 +22,22 @@ export async function snoozeAction(itemKey: string, howLong: keyof typeof SNOOZE
   }
   await withOrg(org.id, (tx) => snoozeItem(tx, org.id, user.id, itemKey, until));
   revalidatePath("/");
+}
+
+/** Home → Catch up ✕: hide a channel's card until it has newer messages. */
+export async function dismissCatchUpAction(conversationId: string, lastMessageAt: number) {
+  const { user, org } = await requireOrg();
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId) || !Number.isFinite(lastMessageAt)) return;
+  await withOrg(org.id, (tx) => snoozeItem(tx, org.id, user.id, `catchup:${conversationId}:${Math.trunc(lastMessageAt)}`, new Date(Date.now() + 30 * 86400_000)));
+  revalidatePath("/");
+}
+
+/** Home → This week: the week `offset` weeks from this one (Mon–Sun), with my tasks per day. */
+export async function weekAction(offset: number) {
+  const { user, org, role } = await requireOrg();
+  if (!(await isFeatureOn(getDb(), org.id, "tasks")) || role === "guest") return [];
+  const days = await withOrg(org.id, async (tx) => weekOf(tx, org.id, await viewerFor(tx, org.id, user.id, role), await userTimezone(tx, user.id), Number(offset) || 0));
+  return days.map((d) => ({ start: d.start.toISOString(), count: d.count, tasks: d.tasks }));
 }
 
 /** "Mark read" on a followed thread from Home. */

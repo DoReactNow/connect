@@ -57,6 +57,7 @@ export const notifications = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }), // who caused it (Activity avatar); null = system
     kind: text("kind").notNull(), // "system.test", later "message.mention", "task.assigned", "lead.new"…
     priority: text("priority").notNull().default("normal"), // "low" | "normal" | "high" (calls later = "urgent")
     title: text("title").notNull(),

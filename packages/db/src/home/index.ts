@@ -47,7 +47,7 @@ async function namesOf(tx: Tx, userIds: string[]) {
 
 // ---------- Home: "Needs you" ----------
 
-export type InboxKind = "mention" | "dm" | "review" | "lead";
+export type InboxKind = "mention" | "dm" | "review" | "lead" | "assigned";
 export interface InboxItem {
   kind: InboxKind;
   key: string; // stable id used for snoozing
@@ -71,6 +71,8 @@ export interface InboxOptions {
   now?: Date;
   /** Look back this far for mentions and DMs (default 7 days). */
   days?: number;
+  /** Also "X assigned you a task" (web Home; the phone app doesn't show this kind yet). */
+  includeAssigned?: boolean;
 }
 
 /**
@@ -112,6 +114,25 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
   let reviews: TaskRow[] = [];
   if (opts.tasksOn && !guest) reviews = await listTasks(tx, organizationId, v, { scope: "review", limit: 20 });
 
+  // Tasks someone else gave me in the last 3 days that are still untouched (to do)
+  let assigned: { task: TaskRow; actorId: string | null; at: Date }[] = [];
+  if (opts.includeAssigned && opts.tasksOn && !guest) {
+    const ev = await tx.execute<{ task_id: string; actor_id: string | null; created_at: string }>(sql`
+      select distinct on (a.task_id) a.task_id, a.actor_id, a.created_at from task_activity a
+      where a.organization_id = ${organizationId} and a.created_at > ${new Date(now.getTime() - 3 * 86400_000).toISOString()}::timestamptz
+        and a.actor_id is distinct from ${me}
+        and ((a.type = 'created' and coalesce(a.data->'assignees', '[]'::jsonb) ? ${me}) or (a.type = 'assignees' and coalesce(a.data->'added', '[]'::jsonb) ? ${me}))
+      order by a.task_id, a.created_at desc limit 40`);
+    const evs = [...ev];
+    const rows = evs.length ? await listTasks(tx, organizationId, v, { scope: "my", ids: evs.map((e) => e.task_id), limit: 40 }) : [];
+    assigned = rows
+      .filter((r) => r.status === "todo" && !r.completedAt)
+      .map((r) => {
+        const e = evs.find((x) => x.task_id === r.id)!;
+        return { task: r, actorId: e.actor_id, at: new Date(e.created_at) };
+      });
+  }
+
   let leads: { id: string; number: number; name: string | null; partType: string | null; vehicle: string | null; state: string | null; replyDueAt: Date | null; receivedAt: Date }[] = [];
   if (opts.leadsOn && !guest)
     leads = await tx
@@ -131,8 +152,8 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       .limit(20);
 
   const mentioned = [...mentions, ...dms].flatMap((m) => [...m.body.matchAll(MENTION_RE)].map((x) => x[1]!));
-  const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...[...dms].map((d) => d.author_id), ...reviews.flatMap((r) => r.assigneeIds), ...[...dms].flatMap((d) => d.member_ids ?? [])]);
-  const prefix = reviews.length ? await taskPrefix(tx, organizationId) : "T";
+  const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...[...dms].map((d) => d.author_id), ...reviews.flatMap((r) => r.assigneeIds), ...[...dms].flatMap((d) => d.member_ids ?? []), ...assigned.map((a) => a.actorId ?? "")]);
+  const prefix = reviews.length || assigned.length ? await taskPrefix(tx, organizationId) : "T";
   const items: InboxItem[] = [];
   const convLabel = (kind: string, name: string | null, members?: string[]) =>
     kind === "channel" || kind === "private" ? `#${name}` : kind === "group" ? name || (members ?? []).filter((u) => u !== me).map((u) => names.get(u)?.split(" ")[0]).join(", ") : "a direct message";
@@ -180,6 +201,20 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       taskId: r.id,
       dueAt: r.dueAt ? new Date(r.dueAt) : null,
     });
+  for (const a of assigned)
+    items.push({
+      kind: "assigned",
+      key: `assigned:${a.task.id}`,
+      at: a.at,
+      actorId: a.actorId,
+      actorName: a.actorId ? (names.get(a.actorId) ?? "Someone") : "Connect",
+      action: "assigned you",
+      context: a.task.key,
+      body: a.task.title,
+      url: taskUrl(prefix, a.task.number),
+      taskId: a.task.id,
+      dueAt: a.task.dueAt ? new Date(a.task.dueAt) : null,
+    });
   for (const l of leads)
     items.push({
       kind: "lead",
@@ -204,7 +239,7 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
 }
 
 export async function snoozeItem(tx: Tx, organizationId: string, userId: string, itemKey: string, until: Date) {
-  if (!/^(mention|dm|review|lead):[0-9a-f:-]{36,60}$/i.test(itemKey)) throw new Error("bad item");
+  if (!/^(mention|dm|review|lead|assigned|catchup):[0-9a-f:-]{36,60}$/i.test(itemKey)) throw new Error("bad item");
   await tx
     .insert(schema.inboxSnoozes)
     .values({ organizationId, userId, itemKey, until })
@@ -228,6 +263,44 @@ export async function weekStrip(tx: Tx, organizationId: string, v: Viewer, tz: s
   const days = Array.from({ length: 7 }, (_, i) => ({ start: zonedMidnight(tz, p.y, p.m, p.d + i), end: zonedMidnight(tz, p.y, p.m, p.d + i + 1) }));
   const rows = await listTasks(tx, organizationId, v, { scope: "my", dueFrom: start, dueTo: days[6]!.end, limit: 300 });
   return days.map((d) => ({ ...d, count: rows.filter((r) => r.dueAt && new Date(r.dueAt) >= d.start && new Date(r.dueAt) < d.end).length }));
+}
+
+export interface WeekDay {
+  start: Date;
+  end: Date;
+  count: number;
+  tasks: { id: string; key: string; title: string; dueAt: string | null; dueAllDay: boolean; completedAt: string | null; priority: string }[];
+}
+
+/**
+ * Home "This week": Monday to Sunday of the week `offset` weeks from now (0 = this week), my tasks due each day
+ * (open ones, plus those already done), in my time zone.
+ */
+export async function weekOf(tx: Tx, organizationId: string, v: Viewer, tz: string, offset = 0, now = new Date()): Promise<WeekDay[]> {
+  const p = partsIn(tz, now);
+  const monday = p.d - (p.wd - 1) + 7 * Math.max(-52, Math.min(52, Math.trunc(offset)));
+  const days = Array.from({ length: 7 }, (_, i) => ({ start: zonedMidnight(tz, p.y, p.m, monday + i), end: zonedMidnight(tz, p.y, p.m, monday + i + 1) }));
+  const rows = await listTasks(tx, organizationId, v, { scope: "my", dueFrom: days[0]!.start, dueTo: days[6]!.end, includeDone: true, limit: 300 });
+  return days.map((d) => {
+    const ts = rows.filter((r) => r.dueAt && new Date(r.dueAt) >= d.start && new Date(r.dueAt) < d.end);
+    return {
+      ...d,
+      count: ts.filter((r) => !r.completedAt).length,
+      tasks: ts.map((r) => ({ id: r.id, key: r.key, title: r.title, dueAt: r.dueAt, dueAllDay: r.dueAllDay, completedAt: r.completedAt, priority: r.priority })),
+    };
+  });
+}
+
+/** When the unread messages in these channels start (Home "Catch up · since you were last active"). */
+export async function unreadSince(tx: Tx, userId: string, conversationIds: string[]): Promise<Date | null> {
+  if (!conversationIds.length) return null;
+  const rows = await tx.execute<{ at: string | null }>(sql`
+    select min(m.created_at) as at from messages m
+    join conversation_members cm on cm.conversation_id = m.conversation_id and cm.user_id = ${userId}
+    where m.conversation_id in (${ids(conversationIds)}) and m.seq > cm.last_read_seq and m.thread_root_id is null
+      and m.deleted_at is null and m.author_id is distinct from ${userId}`);
+  const at = [...rows][0]?.at;
+  return at ? new Date(at) : null;
 }
 
 // ---------- Home: threads you follow, channels to catch up on ----------
@@ -584,7 +657,14 @@ export async function listActivity(tx: Tx, organizationId: string, userId: strin
     .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
     .orderBy(sql`${n.createdAt} desc`)
     .limit(limit + 1);
-  return { rows: rows.slice(0, limit), more: rows.length > limit };
+  const page = rows.slice(0, limit);
+  // Who caused each item (avatar): stored on newer notifications; for chat ones, the author of the linked message
+  const msgIds = page.filter((r) => !r.actorId).map((r) => r.url?.match(/^\/chat\/[0-9a-f-]{36}\?m=([0-9a-f-]{36})/i)?.[1]).filter((x): x is string => Boolean(x));
+  const authors = msgIds.length ? await tx.select({ id: schema.messages.id, authorId: schema.messages.authorId }).from(schema.messages).where(inArray(schema.messages.id, [...new Set(msgIds)])) : [];
+  const authorOf = new Map(authors.map((a) => [a.id, a.authorId]));
+  const actorOf = (r: (typeof page)[number]) => r.actorId ?? authorOf.get(r.url?.match(/\?m=([0-9a-f-]{36})/i)?.[1] ?? "") ?? null;
+  const nm = await namesOf(tx, page.map((r) => actorOf(r) ?? ""));
+  return { rows: page.map((r) => ({ ...r, actorId: actorOf(r), actorName: nm.get(actorOf(r) ?? "") ?? null })), more: rows.length > limit };
 }
 
 /** Unread count per Activity filter. */

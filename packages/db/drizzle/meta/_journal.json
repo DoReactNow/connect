@@ -120,6 +120,13 @@
       "when": 1795546464306,
       "tag": "0016_session_timeout",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795549740765,
+      "tag": "0017_tasks_ui",
+      "breakpoints": true
     }
   ]
 }
