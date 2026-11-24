@@ -11,6 +11,7 @@ import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
+import { pushAllowed } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
   installCrashLogging,
@@ -66,7 +67,7 @@ async function deliver(notificationId: string) {
   const prefs = await db.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, n.organizationId), eq(schema.notificationPrefs.userId, n.userId)) });
   const status = await db.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, n.organizationId), eq(schema.memberStatus.userId, n.userId)) });
   const quiet = (inDnd(prefs) || status?.status === "dnd") && !n.kind.startsWith("lead."); // lead alerts always go through
-  if (vapidOk && !quiet) {
+  if (vapidOk && !quiet && pushAllowed(prefs, n.kind, "desktop")) {
     const subs = await db.query.pushSubscriptions.findMany({ where: eq(schema.pushSubscriptions.userId, n.userId) });
     for (const s of subs) {
       try {
@@ -90,7 +91,7 @@ async function deliver(notificationId: string) {
   }
   // 3. Phone app (Phase 4): Expo push service → Apple / Google. Same quiet rules; lead alerts always go through.
   let phones = 0;
-  if (!quiet) phones = await pushToPhones(n.userId, payload);
+  if (!quiet && pushAllowed(prefs, n.kind, "mobile")) phones = await pushToPhones(n.userId, payload); // Settings → Notifications → Mobile column
   return { pushed, phones, quiet };
 }
 

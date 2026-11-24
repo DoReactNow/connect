@@ -1,10 +1,10 @@
+import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { getDb, ROLE_LABELS, schema, withOrg } from "@connect/db";
 import { TIMEZONES } from "@connect/shared";
 import { ActionForm } from "@/components/action-form";
 import { card, field } from "@/components/ui";
 import { ProfilePassword } from "@/components/profile-password";
-import { ThemeControl } from "@/components/theme-control";
 import { requireOrg } from "@/lib/session";
 import { saveProfile } from "../../../profile-actions";
 import { savePersonal } from "../org-actions";
@@ -30,9 +30,8 @@ export default async function ProfilePage() {
       </ActionForm>
     </section>
     <section className={`${card} p-5`}>
-      <h2 className="text-[16px] font-bold">Appearance</h2>
-      <p className="mt-1 mb-3 text-[13px] text-text2">Light, Dark, or System (follows your computer or phone). Saved to your account, so the phone app uses it too.</p>
-      <ThemeControl size="md" />
+      <h2 className="text-[16px] font-bold">Appearance and time zone</h2>
+      <p className="mt-1 text-[13px] text-text2">Theme, clock and your time zone ({TIMEZONES.find((t) => t.id === tz)?.label ?? tz}) are in <Link href="/settings/appearance" className="font-semibold text-brand-text">Appearance</Link>.</p>
     </section>
     <section className={`${card} p-5`}>
       <h2 className="text-[16px] font-bold">Password</h2>
@@ -40,13 +39,10 @@ export default async function ProfilePage() {
       <ProfilePassword email={user.email} hasPassword={hasPassword} />
     </section>
     <section className={`${card} p-5`}>
-      <h2 className="text-[16px] font-bold">Time zone and job title</h2>
-      <p className="mt-1 text-[13px] text-text2">Task due dates, the calendar and reminders use your time zone. Working the US shift from India? Pick the US zone you work in — or keep IST.</p>
+      <h2 className="text-[16px] font-bold">Job title</h2>
+      <p className="mt-1 text-[13px] text-text2">Shown next to your name in Members and on leads.</p>
       <ActionForm action={savePersonal} submitLabel="Save" className="mt-4 flex flex-col gap-3">
-        <label htmlFor="timezone" className="text-[13px] font-semibold">Time zone</label>
-        <select id="timezone" name="timezone" defaultValue={tz} className={`${field} h-10 text-sm`}>
-          {TIMEZONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-        </select>
+        <input type="hidden" name="timezone" value={tz} />
         <label htmlFor="title" className="text-[13px] font-semibold">Job title <span className="font-normal text-muted">(optional)</span></label>
         <input id="title" name="title" defaultValue={prof?.title ?? ""} placeholder="e.g. Sales executive" className={`${field} h-10 text-sm`} />
       </ActionForm>

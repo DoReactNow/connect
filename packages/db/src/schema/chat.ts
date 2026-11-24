@@ -176,6 +176,10 @@ export const notificationPrefs = pgTable(
     allChannelMessages: boolean("all_channel_messages").notNull().default(false),
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
     emailMissed: boolean("email_missed").notNull().default(false), // email a summary of mentions unread for 2 h
+    // Notification kinds (e.g. "chat.mention", "task.assigned") the person doesn't want on their phone / desktop push.
+    // The in-app bell still shows them. Settings → Notifications → Desktop / Mobile columns.
+    mobileOff: text("mobile_off").array().notNull().default(sql`'{}'::text[]`),
+    desktopOff: text("desktop_off").array().notNull().default(sql`'{}'::text[]`),
     taskAssigned: boolean("task_assigned").notNull().default(true),
     taskDueSoon: boolean("task_due_soon").notNull().default(true), // 1 hour before
     taskOverdue: boolean("task_overdue").notNull().default(true), // once, 10:00 next day (own time zone)

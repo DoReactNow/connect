@@ -20,6 +20,8 @@ export const userPrefs = pgTable("user_prefs", {
     .references(() => users.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("Asia/Kolkata"), // shown + entered dates, reminders
   theme: text("theme").$type<"system" | "light" | "dark">().notNull().default("system"), // web + phone app
+  clock: text("clock").$type<"12h" | "24h">().notNull().default("12h"), // Settings → Appearance → Clock
+  weekStart: text("week_start").$type<"mon" | "sun">().notNull().default("mon"), // Settings → Appearance → Week starts on
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
