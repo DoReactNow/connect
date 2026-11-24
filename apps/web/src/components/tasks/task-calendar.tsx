@@ -11,6 +11,7 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
   const todayKey = dayKey(new Date(), tz);
   const [y0, m0] = todayKey.split("-").map(Number) as [number, number];
   const [ym, setYm] = useState({ y: y0, m: m0 });
+  const [openDay, setOpenDay] = useState<string | null>(null);
   const first = new Date(Date.UTC(ym.y, ym.m - 1, 1));
   const lead = (first.getUTCDay() + 6) % 7; // Monday first
   const days = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
@@ -52,15 +53,22 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
                 <div className="mb-1 px-1">
                   <span className={`tnum inline-flex h-6 min-w-6 items-center justify-center rounded-full text-[12px] font-semibold ${today ? "bg-brand px-1.5 text-on-brand" : inMonth ? "text-text" : "text-muted"}`}>{Number(k.slice(8))}</span>
                 </div>
-                <ul className="flex flex-col gap-1">
-                  {items.slice(0, 3).map((t) => (
+                {/* Design: two chips a day, then "+N more" (click to show them all) */}
+                <ul className="flex flex-col gap-[3px]">
+                  {(openDay === k ? items : items.slice(0, 2)).map((t) => (
                     <li key={t.id}>
-                      <button type="button" onClick={() => openTask(t.key)} title={`${t.title} · ${STATUS[t.status]?.label}`} className="flex w-full items-center gap-1.5 rounded-md bg-hover px-1.5 py-0.5 text-left text-[11px] font-semibold text-text hover:bg-tint">
+                      <button type="button" onClick={() => openTask(t.key)} title={`${t.title} · ${STATUS[t.status]?.label}`} className="flex h-[22px] w-full items-center gap-[5px] rounded-md bg-hover px-1.5 text-left text-[11px] font-semibold text-text hover:bg-tint">
                         <span className={`h-1.5 w-1.5 flex-none rounded-full ${dot(t)}`} /><span className="truncate">{t.title}</span>
                       </button>
                     </li>
                   ))}
-                  {items.length > 3 && <li className="px-1.5 text-[11px] font-semibold text-brand-text">+{items.length - 3} more</li>}
+                  {items.length > 2 && (
+                    <li>
+                      <button type="button" onClick={() => setOpenDay(openDay === k ? null : k)} aria-expanded={openDay === k} className="pl-1.5 text-[11px] font-semibold text-brand-text hover:underline">
+                        {openDay === k ? "Show less" : `+${items.length - 2} more`}
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </div>
             );

@@ -47,7 +47,7 @@ async function postTaskCard(ctx: TaskCtx, conversationId: string, taskId: string
 }
 
 /** One-line quick add (also used by "/task …" in chat). */
-export async function quickAddAction(text: string, opts: { projectId?: string | null; conversationId?: string | null; parentId?: string | null; assignToMe?: boolean } = {}) {
+export async function quickAddAction(text: string, opts: { projectId?: string | null; conversationId?: string | null; parentId?: string | null; assignToMe?: boolean; status?: TaskStatus } = {}) {
   const r = await taskAction(async ({ tx, fx, ctx }) => {
     const { people, projects } = await teamsAndPeople(tx, ctx.org.id);
     const visible = await tx.select({ id: schema.projects.id, name: schema.projects.name }).from(schema.projects).where(and(eq(schema.projects.organizationId, ctx.org.id), visibleProjects(ctx.viewer)));
@@ -66,6 +66,8 @@ export async function quickAddAction(text: string, opts: { projectId?: string | 
       labels: p.labels,
       sourceConversationId: opts.conversationId ?? null,
     });
+    // Board "Add task" in a column other than To do: move it there (same rules as dragging, e.g. review)
+    if (opts.status && opts.status !== "todo") await setStatus(tx, fx, t, opts.status, actor(ctx), { isAdmin: ctx.isAdmin, timezone: ctx.tz });
     return { id: t.id, number: t.number, key: taskKey(await taskPrefix(tx, ctx.org.id), t.number) };
   });
   if (r.ok && opts.conversationId) {

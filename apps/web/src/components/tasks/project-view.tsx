@@ -8,9 +8,10 @@ import { NewProjectDialog } from "./project-dialog";
 import { QuickAdd } from "./quick-add";
 import { TaskBoard } from "./task-board";
 import { TaskCalendar } from "./task-calendar";
-import { TaskGroup, TaskTableHead } from "./task-list";
+import { ProjectTableHead, TaskGroup } from "./task-list";
+import { useFavouriteProjects } from "./tasks-nav";
 import { Icon, type IconName } from "../icons";
-import { Faces, PRIORITY, STATUS, STATUS_ORDER, useTaskList, useTasks, type TProject } from "./task-ui";
+import { Faces, MenuItem, PRIORITY, Popover, STATUS, STATUS_DOT, STATUS_ORDER, useTaskList, useTasks, type TProject } from "./task-ui";
 
 type View = "list" | "board" | "calendar";
 
@@ -26,6 +27,8 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
   const [sort, setSort] = useState<"manual" | "due" | "priority" | "newest">("manual");
   const [settings, setSettings] = useState(false);
   const [, start] = useTransition();
+  const { favs, toggle: toggleFav } = useFavouriteProjects();
+  const fav = favs.includes(project.id);
   const q = `scope=project&projectId=${project.id}${assignee ? `&assignee=${assignee}` : ""}${priority ? `&priority=${priority}` : ""}${view !== "list" || showDone ? "&includeDone=1" : "&doneDays=3"}`;
   const { tasks, setTasks } = useTaskList(q);
   const loaded = tasks ?? [];
@@ -40,7 +43,12 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
       : a.position - b.position);
   const done = all.filter((t) => t.status === "done").length;
   const pct = all.length ? Math.round((done / all.length) * 100) : 0;
-  const sel = "h-9 rounded-[10px] border border-border2 bg-surface px-2.5 text-[13px] font-semibold text-text";
+  const sBtn = (on = false) => `inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover"}`;
+  const filters = (assignee ? 1 : 0) + (priority ? 1 : 0) + (label ? 1 : 0) + (status ? 1 : 0);
+  const SORTS = { manual: "Manual", due: "Due date", priority: "Priority", newest: "Newest" } as const;
+  const sectionHead = (t: string) => <span className="px-2 pt-2 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t}</span>;
+  // Board column order; "Blocked" only when something is blocked
+  const statuses = STATUS_ORDER.filter((s) => s !== "blocked" || all.some((t) => t.status === "blocked"));
   const segBtn = (v: View, label: string, icon: IconName) => (
     <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
       className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-semibold ${view === v ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>
@@ -56,6 +64,10 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="truncate text-[20px] leading-[27px] font-bold">{project.name}</h1>
+            <button type="button" onClick={() => toggleFav(project.id)} aria-pressed={fav} aria-label={fav ? "Remove from favourites" : "Add to favourites"} title={fav ? "Favourite (this device)" : "Add to favourites"}
+              className={`inline-flex h-[26px] w-[26px] items-center justify-center rounded-[8px] hover:bg-hover ${fav ? "text-warning" : "text-text2"}`}>
+              <Icon name="star" size={15} strokeWidth={fav ? 2.2 : 1.6} fill={fav ? "currentColor" : "none"} />
+            </button>
             {project.archived && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
           </div>
           <div className="mt-0.5 flex items-center gap-2 text-[12px] text-text2">
@@ -68,6 +80,43 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         <div role="group" aria-label="View" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
           {segBtn("list", "List", "list")}{segBtn("board", "Board", "apps")}{segBtn("calendar", "Calendar", "calendar")}
         </div>
+        <Popover label="Filter tasks" width={240} align="right" button={() => <span className={sBtn(filters > 0)}><Icon name="settings" size={15} />Filter{filters ? <span className="tnum">· {filters}</span> : null}</span>}>
+          {(close) => (
+            <>
+              {sectionHead("Person")}
+              <MenuItem on={!assignee} onClick={() => setAssignee("")}>Everyone</MenuItem>
+              {[...people.values()].map((p) => <MenuItem key={p.id} on={assignee === p.id} onClick={() => setAssignee(p.id)}><span className="truncate">{p.name}</span></MenuItem>)}
+              {sectionHead("Priority")}
+              <MenuItem on={!priority} onClick={() => setPriority("")}>Any priority</MenuItem>
+              {Object.entries(PRIORITY).filter(([k]) => k !== "none").map(([k, v]) => <MenuItem key={k} on={priority === k} onClick={() => setPriority(k)}><span className={`font-semibold ${v.cls}`}>{v.label}</span></MenuItem>)}
+              {labels.length > 0 && (
+                <>
+                  {sectionHead("Label")}
+                  <MenuItem on={!label} onClick={() => setLabel("")}>Any label</MenuItem>
+                  {labels.map((l) => <MenuItem key={l} on={label === l} onClick={() => setLabel(l)}>{l}</MenuItem>)}
+                </>
+              )}
+              {view !== "board" && (
+                <>
+                  {sectionHead("Status")}
+                  <MenuItem on={!status} onClick={() => setStatus("")}>Any status</MenuItem>
+                  {STATUS_ORDER.map((st) => <MenuItem key={st} on={status === st} onClick={() => setStatus(st)}><span className={`h-2 w-2 rounded-full ${STATUS_DOT[st]}`} />{STATUS[st]!.label}</MenuItem>)}
+                </>
+              )}
+              {view === "list" && (
+                <label className="mt-1.5 flex h-8 items-center gap-2 border-t border-border px-2 pt-1.5 text-[13px] text-text">
+                  <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} className="h-4 w-4 accent-[var(--c-brand)]" />Show all done (not just 3 days)
+                </label>
+              )}
+              {filters > 0 && <button type="button" onClick={() => { setAssignee(""); setPriority(""); setLabel(""); setStatus(""); close(); }} className="mt-1 h-8 rounded-lg text-[13px] font-semibold text-brand-text hover:bg-hover">Clear filters</button>}
+            </>
+          )}
+        </Popover>
+        {view === "list" && (
+          <Popover label="Sort tasks" width={170} align="right" button={() => <span className={sBtn(sort !== "manual")}><Icon name="list" size={15} />Sort{sort !== "manual" ? `: ${SORTS[sort]}` : ""}</span>}>
+            {(close) => (Object.keys(SORTS) as (keyof typeof SORTS)[]).map((k) => <MenuItem key={k} on={sort === k} onClick={() => { setSort(k); close(); }}>{SORTS[k]}</MenuItem>)}
+          </Popover>
+        )}
         {canAdmin && (
           <>
             <button type="button" onClick={() => setSettings(true)} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-text shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover"><Icon name="settings" size={15} />Settings</button>
@@ -77,48 +126,14 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         {!project.archived && <NewTaskButton projectId={project.id} />}
       </div>
       {project.description && <p className="mt-1 text-[13px] text-text2">{project.description}</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Icon name="settings" size={15} className="text-muted" /><span className="text-[13px] font-semibold text-text2">Filter</span>
-          <select aria-label="Filter by person" value={assignee} onChange={(e) => setAssignee(e.target.value)} className={sel}>
-            <option value="">Everyone</option>
-            {[...people.values()].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <select aria-label="Filter by priority" value={priority} onChange={(e) => setPriority(e.target.value)} className={sel}>
-            <option value="">Any priority</option>
-            {Object.entries(PRIORITY).filter(([k]) => k !== "none").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select>
-          {labels.length > 0 && (
-            <select aria-label="Filter by label" value={label} onChange={(e) => setLabel(e.target.value)} className={sel}>
-              <option value="">Any label</option>
-              {labels.map((l) => <option key={l} value={l}>+{l}</option>)}
-            </select>
-          )}
-          {view !== "board" && (
-            <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className={sel}>
-              <option value="">Any status</option>
-              {STATUS_ORDER.map((st) => <option key={st} value={st}>{STATUS[st]!.label}</option>)}
-            </select>
-          )}
-          {view === "list" && (
-            <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as never)} className={sel}>
-              <option value="manual">Sort: manual</option>
-              <option value="due">Sort: due date</option>
-              <option value="priority">Sort: priority</option>
-              <option value="newest">Sort: newest</option>
-            </select>
-          )}
-          {view === "list" && <label className="flex items-center gap-1.5 text-[13px] text-text2"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} className="h-4 w-4 accent-[var(--c-brand)]" />Show all done</label>}
-        </div>
-      </div>
-      <div className="mt-4">
+      <div className="mt-5">
         {!tasks ? (
           <p className="text-[13px] text-muted">Loading…</p>
         ) : view === "list" ? (
           <>
-            <div className="mb-4"><QuickAdd projectId={project.id} placeholder={`Add a task to ${project.name}`} /></div>
-            <TaskTableHead showProject={false} />
-            <div className="pt-1">{STATUS_ORDER.map((s) => <TaskGroup key={s} title={STATUS[s]!.label} tasks={all.filter((t) => t.status === s)} showProject={false} />)}</div>
+            {!project.archived && <div className="mb-4"><QuickAdd variant="dashed" projectId={project.id} placeholder={`Add a task to ${project.name}…`} /></div>}
+            <ProjectTableHead />
+            <div>{statuses.map((s) => <TaskGroup key={s} project title={STATUS[s]!.label} dot={STATUS_DOT[s]} tasks={all.filter((t) => t.status === s)} defaultOpen={s !== "done"} />)}</div>
             {!all.length && <p className="rounded-xl border border-border bg-surface p-8 text-center text-[14px] text-muted">No tasks yet — add the first one above.</p>}
           </>
         ) : view === "board" ? (
