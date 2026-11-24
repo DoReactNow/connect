@@ -88,6 +88,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="thread/[id]" />
         <Stack.Screen name="lead/[id]" />
         <Stack.Screen name="task/[key]" />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>

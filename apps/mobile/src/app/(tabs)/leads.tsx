@@ -3,9 +3,10 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { OrgBadge } from "@/components/kit";
 import { LeadTimer } from "@/components/lead-timer";
 import { Empty, Screen, T } from "@/components/ui";
-import { Radius, Spacing } from "@/constants/theme";
+import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
@@ -25,6 +26,9 @@ export default function Leads() {
   useRealtime(RealtimeEvent.LeadChanged, () => void refresh().then(() => setNow(Date.now())));
   if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title="Leads aren’t switched on for you" /></SafeAreaView></Screen>;
   const views: [string, string][] = data?.canManage ? [["open", "All open"], ["unassigned", "Unassigned"], ["late", "Late"], ["mine", "Mine"], ["won", "Won"]] : [["open", "My open leads"], ["late", "Late"], ["won", "Won"]];
+  // Site badges as on the web (design: Junkyard Gold amber, Tagore Fusion green, Used Engine Transmission blue)
+  const siteColor = (short: string) => (short === "JG" ? c.warning : short === "TF" ? c.success : short === "UE" || short === "UET" ? c.info : c.brand);
+  const statusTone: Record<string, [string, string]> = { new: [c.tint, c.brandText], contacted: [c.infoTint, c.info], quoted: [c.warnTint, c.warning], won: [c.successTint, c.success], lost: [c.dangerTint, c.danger] };
   const ago = (iso: string) => {
     const m = Math.round((now - new Date(iso).getTime()) / 60000);
     return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
@@ -32,7 +36,10 @@ export default function Leads() {
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
-        <T size={30} weight="700" style={{ paddingHorizontal: Spacing.four, paddingTop: Spacing.two }}>Leads</T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: Spacing.four, paddingTop: Spacing.two }}>
+          <OrgBadge name={me?.org.name} />
+          <T size={28} weight="700" style={{ flex: 1 }}>Leads</T>
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: Spacing.two, padding: Spacing.four, paddingBottom: Spacing.two }}>
           {views.map(([v, label]) => {
             const n = data?.counts?.[v as keyof Counts];
@@ -53,12 +60,16 @@ export default function Leads() {
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : "transparent" })}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
-                <View style={{ paddingHorizontal: 6, borderRadius: Radius.sm, backgroundColor: c.infoTint }}><T size={12} weight="700" style={{ color: c.info }}>{item.sourceShort}</T></View>
-                <T weight="700" style={{ flex: 1 }} numberOfLines={1}>{item.name || "Customer"}{item.state ? ` (${item.state})` : ""}</T>
-                {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : <T tone="text2" size={13}>{STATUS[item.status] ?? item.status}</T>}
+                <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: siteColor(item.sourceShort), alignItems: "center", justifyContent: "center" }}><T size={12} weight="700" style={{ color: "#FFFFFF" }}>{item.sourceShort.slice(0, 2)}</T></View>
+                <T weight="700" size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || "Customer"}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
+                {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
+                  <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>
+                    <T size={12} weight="600" style={{ color: (statusTone[item.status] ?? [c.hover, c.text2])[1] }}>{STATUS[item.status] ?? item.status}</T>
+                  </View>
+                )}
               </View>
-              <T tone="text2" size={14} numberOfLines={1}>{[item.vehicle, item.partType].filter(Boolean).join(" · ") || item.kind}</T>
-              <T tone="muted" size={12}>LD-{item.number} · {ago(item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? "Unassigned"}` : ""}</T>
+              <T tone="text2" size={14} numberOfLines={1} style={{ marginLeft: 38 }}>{[item.partType, item.vehicle].filter(Boolean).join(" · ") || item.kind}</T>
+              <T tone="muted" size={12} style={{ marginLeft: 38 }}>LD-{item.number} · {ago(item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? "Unassigned"}` : ""}</T>
             </Pressable>
           )}
         />

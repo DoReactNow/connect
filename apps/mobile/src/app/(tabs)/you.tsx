@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PasswordReset } from "@/components/password-reset";
+import { Avatar } from "@/components/kit";
 import { Button, Card, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -61,10 +62,17 @@ export default function You() {
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: Spacing.four, gap: Spacing.four, paddingBottom: 120 }}>
           <T size={30} weight="700">You</T>
-          <Card style={{ gap: 4 }}>
-            <T size={18} weight="700">{me.user.name || me.user.email}</T>
-            <T tone="text2">{me.user.email}</T>
-            <T tone="text2">{ROLES[me.role] ?? me.role} at {me.org.name}</T>
+          {/* Design board "Mobile · You": avatar with presence, name, role · organisation, status chip */}
+          <Card style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <Avatar id={me.user.id} name={me.user.name || me.user.email} size={60} presence={me.status.status === "away" ? "away" : me.status.status === "dnd" ? "busy" : "online"} />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <T size={19} weight="700" numberOfLines={1}>{me.user.name || me.user.email}</T>
+              <T tone="text2" size={13} numberOfLines={1}>{ROLES[me.role] ?? me.role} · {me.org.name}</T>
+              <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: me.status.status === "available" ? c.successTint : me.status.status === "away" ? c.warnTint : c.dangerTint }}>
+                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: me.status.status === "available" ? c.online : me.status.status === "away" ? c.away : c.busy }} />
+                <T size={13} weight="700" style={{ color: me.status.status === "available" ? c.success : me.status.status === "away" ? c.warning : c.danger }}>{me.status.status === "available" ? "Available" : me.status.status === "away" ? "Away" : "Do not disturb"}</T>
+              </View>
+            </View>
           </Card>
 
           <Section title="Status">

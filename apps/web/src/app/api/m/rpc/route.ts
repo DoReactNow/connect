@@ -10,6 +10,7 @@ import * as leads from "@/app/(app)/leads/actions";
 import * as tasks from "@/app/(app)/tasks/actions";
 import * as org from "@/app/(app)/settings/org-actions";
 import * as notif from "@/app/(app)/settings/notification-actions";
+import * as home from "@/app/(app)/home-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,9 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "task.checklist": tasks.checklistAction,
   "task.watch": tasks.watchAction,
   "task.delete": tasks.deleteTaskAction,
+  // home + activity
+  "home.snooze": home.snoozeAction,
+  "activity.read": home.markNotificationsRead,
   // personal settings (form-based on the web)
   "me.personal": { form: org.savePersonal },
   "me.theme": org.saveTheme,
