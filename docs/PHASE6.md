@@ -102,9 +102,10 @@ Nothing is deployed. JD Fusion's existing behaviour is unchanged unless an admin
 
 ### What's left / notes
 
-- **QR code** for 2FA set-up: not shown (no QR library in the project); people type the setup key or tap "Open in
-  authenticator app" on the phone. Adding a small QR package is a 10-minute job — *Amit to confirm adding it.*
-- 2FA can't be *set up* in the phone app (only entered at sign-in).
+- ~~QR code for 2FA set-up~~ — added 2026-11-25 (`qrcode.react`, drawn in the browser; the key is still shown).
+- ~~2FA can't be set up in the phone app~~ — added 2026-11-25: You → Two-step sign-in (open in authenticator app /
+  copy key, backup codes with Share). If the org requires 2FA, the phone shows a set-up screen instead of an error
+  (`/api/m/security`, `apps/mobile/src/app/setup-2fa.tsx`).
 - The org switcher lists organisations where you're deactivated (choosing one falls back to an active one).
 - Not built from the boards: SSO, session timeout / "stay signed in" policy, file-download rules, "Remind them"
   (2FA nag), Department / Reports-to in Members (we use Teams), custom/Client roles, bulk select actions.

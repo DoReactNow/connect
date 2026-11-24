@@ -67,7 +67,18 @@ function Root({ themeReady }: { themeReady: boolean }) {
   const { scheme } = useAppearance();
   const { data: session, isPending, refetch } = authClient.useSession();
   const [blocked, setBlocked] = useState(false);
-  useEffect(() => onAccessChange((s) => (s === "blocked" ? setBlocked(true) : s === "signed-out" ? void refetch() : setBlocked(false))), [refetch]);
+  const [needs2fa, setNeeds2fa] = useState(false); // the org requires two-step sign-in and it isn't set up
+  useEffect(
+    () =>
+      onAccessChange((s) => {
+        if (s === "blocked") setBlocked(true);
+        else if (s === "needs-2fa") setNeeds2fa(true);
+        else if (s === "2fa-done") setNeeds2fa(false); // only the set-up screen clears this, so it can show backup codes first
+        else if (s === "signed-out") void refetch();
+        else setBlocked(false);
+      }),
+    [refetch],
+  );
   useEffect(() => {
     if (!isPending && themeReady) SplashScreen.hideAsync();
   }, [isPending, themeReady]);
@@ -82,13 +93,17 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <Stack.Protected guard={signedIn && blocked}>
         <Stack.Screen name="blocked" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !blocked}>
+      <Stack.Protected guard={signedIn && !blocked && needs2fa}>
+        <Stack.Screen name="setup-2fa" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !blocked && !needs2fa}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="thread/[id]" />
         <Stack.Screen name="lead/[id]" />
         <Stack.Screen name="task/[key]" />
         <Stack.Screen name="notifications" />
+        <Stack.Screen name="security" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>
@@ -98,7 +113,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
         <StatusBar key={scheme} style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
-          <MeProvider key={`${session.session.id}:${blocked ? "blocked" : "ok"}`}>
+          <MeProvider key={`${session.session.id}:${blocked ? "blocked" : needs2fa ? "2fa" : "ok"}`}>
             <RealtimeProvider>
               <SignedIn>{stack}</SignedIn>
             </RealtimeProvider>

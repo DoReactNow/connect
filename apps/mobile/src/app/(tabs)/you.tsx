@@ -1,4 +1,5 @@
 import { TIMEZONES, tzLabel } from "@connect/shared";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -156,6 +157,11 @@ export default function You() {
                 <Button kind="secondary" label="Set or change password" onPress={() => setPwOpen(true)} />
               </>
             )}
+          </Section>
+
+          <Section title="Two-step sign-in">
+            <T tone="text2" size={13}>Ask for a code from an authenticator app too, so a stolen password or inbox isn’t enough.</T>
+            <Button kind="secondary" label="Manage two-step sign-in" onPress={() => router.push("/security" as never)} />
           </Section>
 
           {me.appLock === "allowed" && (

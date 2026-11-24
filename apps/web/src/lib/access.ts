@@ -49,16 +49,16 @@ export async function enforceIp(orgId: string, userId: string, role: string) {
 }
 
 /** For API routes: the session + org, or a 401/403 response. */
-export async function apiAuth() {
+export async function apiAuth(opts: { allowMissing2fa?: boolean } = {}) {
   const s = await auth.api.getSession({ headers: await headers() });
   const orgId = s?.session.activeOrganizationId;
   if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
   const m = await getDb().query.members.findFirst({ where: and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, s.user.id)) });
   if (!m) return Response.json({ error: "unauthorized" }, { status: 401 });
   if (m.deactivatedAt) return Response.json({ error: "Your access to this organisation is switched off. Ask an admin to reactivate you." }, { status: 403 });
-  if (!s.user.twoFactorEnabled) {
+  if (!s.user.twoFactorEnabled && !opts.allowMissing2fa) {
     const st = await getDb().query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, orgId), columns: { require2fa: true } });
-    if (st?.require2fa) return Response.json({ error: "Your organisation requires two-step sign-in. Set it up at Settings → Security on the web, then sign in again.", code: "2fa_required" }, { status: 403 });
+    if (st?.require2fa) return Response.json({ error: "Your organisation requires two-step sign-in. Set it up now to keep using Connect.", code: "2fa_required" }, { status: 403 });
   }
   const ip = await clientIp();
   const d = await checkIpAccess(getDb(), orgId, s.user.id, m.role, ip);

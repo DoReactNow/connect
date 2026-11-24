@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { recordTwoFactorChange } from "@/app/(app)/settings/people-actions";
 import { authClient } from "@/lib/auth-client";
@@ -119,8 +120,13 @@ export function TwoFactorSetup({ enabled, hasPassword, onEnabled }: { enabled: b
       <div className="flex flex-col gap-3">
         <ol className="list-decimal pl-5 text-[13px] text-text2">
           <li>Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password…).</li>
-          <li>Add an account → “Enter a setup key”, and type this key (time-based):</li>
+          <li>Add an account and scan this code:</li>
         </ol>
+        {/* Drawn in the browser — the secret never goes to a QR service. White box so it scans in dark mode too. */}
+        <div className="w-fit rounded-xl bg-white p-3 shadow-[inset_0_0_0_1px_var(--c-border)]">
+          <QRCodeSVG value={step.uri} size={168} level="M" aria-label="QR code for your authenticator app" />
+        </div>
+        <p className="text-[12px] text-text2">Can’t scan? Choose “Enter a setup key” (time-based) and type:</p>
         <code className="w-fit rounded-md bg-well px-3 py-2 font-mono text-[15px] tracking-wider select-all">{step.secret.match(/.{1,4}/g)?.join(" ")}</code>
         <p className="text-[12px] text-text2">On this phone? <a href={step.uri} className="font-semibold text-brand-text">Open in authenticator app</a></p>
         <label htmlFor="totp-code" className="text-[13px] font-semibold">3. Enter the 6-digit code it shows</label>

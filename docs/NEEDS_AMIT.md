@@ -35,8 +35,8 @@ All optional; empty = the feature says "not set up".
 - Which "Coming soon" integrations matter.
 
 ## 5. Not built (need the above or are later work)
-2FA setup on the phone, UPI Autopay, Windows desktop build, public beta. (Phone Home/Activity tabs and the daily digest
-were built in the UI steps, 2026-11-24.)
+UPI Autopay, Windows desktop build, public beta. (Phone Home/Activity tabs and the daily digest
+were built in the UI steps, 2026-11-24; 2FA set-up on the phone and the QR code on 2026-11-25.)
 
 ## 6. Sign-up test run (2026-11-25)
 A brand-new company was walked through locally: sign-up → create organisation → invite → teammate joins → first
