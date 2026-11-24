@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { withOrg } from "@connect/db";
 import { TZ_LABEL, leadLabel } from "@connect/db/leads";
-import { AssignControl, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
+import { AssignControl, LeadMoreMenu, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
 import { ReplyTimer } from "@/components/leads/timer";
 import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { Icon } from "@/components/icons";
@@ -99,6 +99,20 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
     <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none text-text2">{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
   );
   const assignee = lead ? members.find((m) => m.userId === lead.assignedTo) : undefined;
+  // "Auto-assigned · round-robin" / "Assigned by Priya" / "Moved after the reply limit" from the latest assignment event
+  const lastAssign = detail ? [...detail.events].reverse().find((e) => e.type === "assigned") : undefined;
+  const reason = String(((lastAssign?.data ?? {}) as Record<string, unknown>).reason ?? "");
+  const assignLine = !lead
+    ? ""
+    : !lead.assignedTo
+      ? "Nobody has this lead yet — assign it before the reply limit"
+      : reason === "round_robin"
+        ? "Auto-assigned · round-robin among people on shift"
+        : reason === "reassigned_after_miss"
+          ? "Moved here automatically after the reply limit was missed"
+          : lastAssign
+            ? `Assigned by ${lastAssign.actorName || lastAssign.actor || "a manager"}`
+            : "Assigned";
   const chip = (on: boolean) => `inline-flex h-[30px] items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`;
 
   return (
@@ -112,7 +126,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
             <LeadsShift orgId={org.id} userId={user.id} />
             <span className="flex-1" />
             <LeadsTabs active="inbox" canManage={canManage} />
-            {canManage && <Link href="/settings/lead-sources" aria-label="Lead sources" title="Lead sources" className={`${btn.secondary} h-8 w-8 px-0`}><Icon name="settings" size={15} /></Link>}
+            {canManage && <Link href="/settings/lead-sources" title="Lead sources" className={`${btn.secondary} h-8 gap-1.5 px-2.5 text-[13px]`}><Icon name="settings" size={15} />Sources</Link>}
           </div>
           <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Lead views">
             {(canManage ? (["open", "unassigned", "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
@@ -193,7 +207,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                 </div>
               </div>
               <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
-              {lead.adminUrl && <a href={lead.adminUrl} target="_blank" rel="noreferrer" title={`Open on ${detail.source.name}`} aria-label={`Open on ${detail.source.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="link" size={18} /></a>}
+              <LeadMoreMenu leadId={lead.id} adminUrl={lead.adminUrl} siteName={detail.source.name} canManage={canManage} />
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
@@ -210,12 +224,16 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
 
               <div className={lab}>Assignment</div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee?.name || assignee?.email)}</span>
+                {assignee ? (
+                  <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
+                ) : (
+                  <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-danger-tint text-danger"><Icon name="users" size={14} /></span>
+                )}
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] font-semibold">{assignee ? assignee.name || assignee.email : "Unassigned"}</span>
-                  {lead.timed && <span className="block text-[12px] text-text2">Round-robin · reassigned automatically if there’s no reply in time</span>}
+                  <span className={`block text-[14px] font-semibold ${assignee ? "" : "text-danger"}`}>{assignee ? assignee.name || assignee.email : "Unassigned"}</span>
+                  <span className="block text-[12px] text-text2">{assignLine}</span>
                 </span>
-                {canManage && <AssignControl leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
+                {canManage && <AssignControl asButton leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
               </div>
               {canEdit && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
 

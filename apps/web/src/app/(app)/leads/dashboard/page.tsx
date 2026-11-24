@@ -4,7 +4,9 @@ import { withOrg } from "@connect/db";
 import { getLeadSettings } from "@connect/db/leads";
 import { btn } from "@/components/ui";
 import { Icon } from "@/components/icons";
+import { Avatar } from "@/components/settings-ui";
 import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
+import { SiteSelect } from "@/components/leads/site-select";
 import { fmtTime, requireLeads } from "@/lib/leads";
 import { fmtDuration, leadStats, RANGES, type Range } from "@/lib/lead-stats";
 
@@ -30,6 +32,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
     return { stats: await leadStats(tx, range, settings, sp.source), limit: settings.replyLimitMinutes };
   });
   const t = stats.totals;
+  const period = range === "shift" ? "tonight" : range === "week" ? "this week" : "this month";
   const th = "px-3 py-2 text-left text-[12px] font-semibold text-text2";
   const td = "border-t border-border px-3 py-2.5 tnum";
   const exportHref = `/leads/export?range=${range}${sp.source ? `&source=${sp.source}` : ""}`;
@@ -46,7 +49,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
           <h1 className="text-[24px] leading-[30px] font-bold">Lead dashboard</h1>
-          <p className="tnum mt-0.5 text-[13px] text-text2">{fmtTime(stats.window.start, TZ, true)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true)} IST{range === "shift" ? " · live" : ""}</p>
+          <p className="tnum mt-0.5 text-[13px] text-text2">{range === "shift" ? "Tonight’s shift · live · " : ""}{fmtTime(stats.window.start, TZ, true)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true)} IST</p>
         </div>
         <LeadsTabs active="dashboard" canManage={canManage} />
         <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
@@ -54,20 +57,17 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
             <Link key={r} href={`/leads/dashboard?range=${r}${sp.source ? `&source=${sp.source}` : ""}`} aria-current={range === r ? "true" : undefined} className={seg(range === r)}>{RANGES[r]}</Link>
           ))}
         </div>
-        <div className="flex flex-wrap gap-1">
-          <Link href={`/leads/dashboard?range=${range}`} className={seg(!sp.source) + " shadow-[inset_0_0_0_1px_var(--c-border)]"}>All websites</Link>
-          {stats.sources.map((s) => <Link key={s.id} href={`/leads/dashboard?range=${range}&source=${s.id}`} className={`${seg(sp.source === s.id)} gap-1.5 pl-1.5 shadow-[inset_0_0_0_1px_var(--c-border)]`}><SiteBadge short={s.short} name={s.name} size={18} />{s.short}</Link>)}
-        </div>
+        <SiteSelect range={range} value={sp.source} sources={stats.sources.map((x) => ({ id: x.id, name: x.name }))} />
         <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {([
-          ["New leads", String(t.total), subPill("neutral", stats.bySource.map((b) => `${b.total} ${b.short}`).join(" · "))],
+          [`New leads ${period}`, String(t.total), subPill("neutral", stats.bySource.map((b) => `${b.total} ${b.short}`).join(" · "))],
           ["Unanswered past limit", String(stats.pastLimit.length), subPill(stats.pastLimit.length ? "danger" : "success", stats.pastLimit.length ? "Needs action now" : "All clear")],
           ["Median first reply", fmtDuration(t.median), subPill("success", `Limit ${limit} min`)],
-          ["Quoted", String(t.quoted), subPill("neutral", t.total ? `${Math.round((t.quoted / t.total) * 100)}% of leads` : "")],
-          ["Won", String(t.won), subPill("success", t.total ? `Lead to sale ${Math.round((t.won / t.total) * 100)}%` : "")],
+          ["Quoted", String(t.quoted), subPill("neutral", t.total ? `${Math.round((t.quoted / t.total) * 100)}% of ${period}` : "")],
+          [`Won ${period}`, String(t.won), subPill("success", t.total ? `Lead to sale ${Math.round((t.won / t.total) * 100)}%` : "")],
         ] as const).map(([k, v, sub], i) => (
           <div key={k} className={`${cardCls} p-4`}>
             <dt className="text-[13px] font-semibold text-text2">{k}</dt>
@@ -81,7 +81,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
           <section className={`${cardCls} p-5`}>
             <div className="mb-3.5 flex items-center gap-4">
-              <h2 className="flex-1 text-[15px] font-bold">Leads by website</h2>
+              <h2 className="flex-1 text-[15px] font-bold">Leads by website · {period}</h2>
               <span className="inline-flex items-center gap-1.5 text-[12px] text-text2"><span className="h-2.5 w-2.5 rounded-[3px] bg-brand" />In time</span>
               <span className="inline-flex items-center gap-1.5 text-[12px] text-text2"><span className="h-2.5 w-2.5 rounded-[3px] bg-danger" />Past limit</span>
             </div>
@@ -101,14 +101,14 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
           </section>
 
           <section className={`${cardCls} overflow-hidden`}>
-            <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">By salesperson</h2>
+            <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">By salesperson · {period}</h2>
             <div className="overflow-x-auto px-2 pb-2">
               <table className="w-full text-[14px]">
                 <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th></tr></thead>
                 <tbody>
                   {stats.byPerson.map((p) => (
                     <tr key={p.userId ?? "none"}>
-                      <td className={`${td} font-semibold`}>{p.userId ? p.name : <span className="text-danger">Unassigned</span>}</td>
+                      <td className={`${td} font-semibold`}>{p.userId ? <span className="inline-flex items-center gap-2"><Avatar name={p.name ?? ""} size={22} />{p.name}</span> : <span className="text-danger">Unassigned</span>}</td>
                       <td className={td}>{p.assigned}</td>
                       <td className={td}>{fmtDuration(p.median)}</td>
                       <td className={td}><span className={`inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold ${p.missed ? "bg-danger-tint text-danger" : "bg-success-tint text-success"}`}>{p.missed}</span></td>
