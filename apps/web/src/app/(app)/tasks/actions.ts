@@ -10,6 +10,8 @@ import {
   deleteTask,
   getTaskForUpdate,
   parseQuickAdd,
+  requestChange,
+  resolveChange,
   setBlockedBy,
   setStatus,
   setWatching,
@@ -20,7 +22,7 @@ import {
   canSeeTask,
   visibleProjects,
 } from "@connect/db/tasks";
-import type { AutomationRule, Recurrence, TaskPriority, TaskStatus, TemplateData } from "@connect/db/schema";
+import type { AutomationRule, ChangeRequestType, Recurrence, TaskPriority, TaskStatus, TemplateData } from "@connect/db/schema";
 import { runChatEffects } from "@/lib/effects";
 import { localToUtc, taskAction, teamsAndPeople, type TaskCtx } from "@/lib/tasks";
 
@@ -148,6 +150,8 @@ export interface TaskPatch {
   labels?: string[];
   recurrence?: Recurrence | null;
   customValues?: Record<string, unknown>;
+  estimateMinutes?: number | null;
+  loggedMinutes?: number;
 }
 
 export async function updateTaskAction(id: string, patch: TaskPatch) {
@@ -169,7 +173,25 @@ export async function updateTaskAction(id: string, patch: TaskPatch) {
       labels: patch.labels,
       recurrence: patch.recurrence,
       customValues: patch.customValues,
+      estimateMinutes: patch.estimateMinutes,
+      loggedMinutes: patch.loggedMinutes,
     });
+  });
+}
+
+/** Assignee "Send back" to the reviewer: reason, what they need, and (for more time) the new due date. */
+export async function requestChangeAction(id: string, input: { type: ChangeRequestType; reason: string; proposedDue?: string | null }) {
+  return taskAction(async ({ tx, fx, ctx }) => {
+    const t = await loadVisible(tx, ctx, id);
+    const tz = t.dueTz || ctx.tz;
+    await requestChange(tx, fx, t, actor(ctx), { type: input.type, reason: input.reason, proposedDueAt: input.proposedDue ? localToUtc(input.proposedDue, tz) : null });
+  });
+}
+
+/** The reviewer accepts the send-back (and its new date) or keeps the original. */
+export async function resolveChangeAction(id: string, accept: boolean) {
+  return taskAction(async ({ tx, fx, ctx }) => {
+    await resolveChange(tx, fx, await loadVisible(tx, ctx, id), actor(ctx), accept, { isAdmin: ctx.isAdmin });
   });
 }
 

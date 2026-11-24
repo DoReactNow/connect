@@ -444,6 +444,7 @@ export async function requestChange(tx: Tx, fx: TaskEffects, task: Task, actor: 
   const reason = input.reason.trim().slice(0, 1000);
   if (!reason) throw new TaskError("Say why you're sending it back");
   if (task.completedAt) throw new TaskError("This task is already done");
+  if (!(await assigneesOf(tx, task.id)).includes(actor.id)) throw new TaskError("Only someone assigned to the task can send it back", 403);
   const to = task.reviewerId ?? task.creatorId;
   if (!to || to === actor.id) throw new TaskError("There's no reviewer to send this back to — set one first");
   const proposed = input.type === "more_time" ? (input.proposedDueAt ?? null) : null;
