@@ -400,7 +400,9 @@ function createTray() {
 
 // ---------- notifications from the web app ----------
 
-const live = new Set<Notification>(); // keep a reference, or the buttons stop working once JS garbage-collects the object
+// Keep a reference to recent notifications, or their buttons stop working once JS garbage-collects the object
+// (on Windows a toast can be answered from the Action Center long after it left the screen).
+const live: Notification[] = [];
 
 ipcMain.on("connect:badge", (e, n: unknown) => {
   if (win && e.sender === win.webContents) setBadge(Number(n));
@@ -427,8 +429,12 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
     hasReply: reply,
     replyPlaceholder: "Reply…",
   });
-  live.add(note);
-  const done = () => live.delete(note);
+  live.push(note);
+  if (live.length > 50) live.shift();
+  const done = () => {
+    const i = live.indexOf(note);
+    if (i >= 0) live.splice(i, 1);
+  };
   const run = (id: NoteAction) => {
     if (id === "open") return url ? openPath(url) : showWindow();
     const ok = id === "mark-read" ? sendCommand({ type: "mark-read", conversationId: chat!.conversationId, notificationId }) : sendCommand({ type: "accept-task", key, notificationId });
@@ -439,7 +445,6 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
     if (url) openPath(url);
     else showWindow();
   });
-  note.on("close", done);
   note.on("action", (details, index) => {
     done();
     const a = buttons[details?.actionIndex ?? index];

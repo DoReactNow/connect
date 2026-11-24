@@ -281,8 +281,12 @@ Razorpay webhook with a locally signed body).
 
 - UPI Autopay / Razorpay Subscriptions (automatic monthly charge) — needs the live account and pricing.
 - Plan limits beyond "Free = 10 people" (history days, project count) are listed but not enforced.
-- Desktop: DND/status and organisation switching from the tray open the app instead of acting natively; the in-app
-  "update ready" banner (DUpdate) is a tray item + native notification for now; Google sign-in may refuse an
+- Desktop (boards DMac … DError, 2026-11-25): tray sets status (Available / Away / Do not disturb — Busy / Invisible
+  not decided), switches organisation and pauses with Custom…; menu-bar red dot, grey paused count on the dock and
+  taskbar; notification Reply / Mark read / Accept; Windows custom 36px title bar with search (`CONNECT_NATIVE_FRAME=1`
+  = normal frame); pop-out 480×760 with Keep on top / Return; in-app update card; offline banner + Reconnecting pill
+  (browser too); Share logs + status link on the error screen. Web side: `apps/web/src/components/desktop/*`.
+  The offline banner says messages can't send (there's no outbox yet). Google sign-in may refuse an
   embedded window — email code / password work. Windows installer: built by GitHub (`.github/workflows/desktop.yml`,
   runs when apps/desktop changes or by hand; download from the run page, kept 30 days) — unsigned until there's a
   certificate. App icon = the phone icon (`apps/desktop/build/icon.png`).
