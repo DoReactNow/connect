@@ -1,33 +1,51 @@
-import Link from "next/link";
 import { getDb, isAdminRole, isFeatureOn } from "@connect/db";
+import { SettingsNav, type SettingsGroup } from "@/components/settings-nav";
 import { requireOrg } from "@/lib/session";
 
+/** Design boards "Settings · …": a 250px settings card + the page, full height beside the rail. */
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const { org, role } = await requireOrg();
   const admin = isAdminRole(role);
   const leads = admin && (await isFeatureOn(getDb(), org.id, "leads"));
-  const tab = "rounded-md px-3 py-1.5 text-[14px] font-semibold text-text2 hover:bg-hover hover:text-text";
+  const groups: SettingsGroup[] = [
+    { label: "My account", items: [
+      { href: "/settings/profile", label: "Profile", icon: "users" },
+      { href: "/settings/notifications", label: "Notifications", icon: "bell" },
+    ] },
+    ...(admin
+      ? [
+          { label: "Organisation", items: [
+            { href: "/settings", label: "General", icon: "building" },
+            { href: "/settings/members", label: "Members", icon: "users" },
+            { href: "/settings/roles", label: "Roles & permissions", icon: "tasks" },
+            { href: "/settings/teams", label: "Teams & locations", icon: "building" },
+            { href: "/settings/chat", label: "Chat", icon: "chat" },
+            { href: "/settings/tasks", label: "Tasks", icon: "checks" },
+            ...(leads ? [{ href: "/settings/leads", label: "Leads", icon: "target" as const }] : []),
+          ] },
+        ] as SettingsGroup[]
+      : []),
+    { label: "Security", items: [
+      { href: "/settings/security", label: "Security & 2FA", icon: "alert" },
+      ...(admin ? [{ href: "/settings/access", label: "Access (IP)", icon: "monitor" as const }, { href: "/settings/audit", label: "Audit log", icon: "list" as const }] : []),
+    ] },
+    ...(admin
+      ? [
+          { label: "Integrations", items: [
+            { href: "/settings/integrations", label: "Apps & integrations", icon: "apps" },
+            ...(leads ? [{ href: "/settings/lead-sources", label: "Lead sources", icon: "target" as const }] : []),
+            { href: "/settings/api", label: "API & webhooks", icon: "code" },
+          ] },
+          { label: "Billing", items: [{ href: "/settings/billing", label: "Plan & billing", icon: "file" }] },
+        ] as SettingsGroup[]
+      : []),
+  ];
   return (
-    <div className="flex flex-col gap-4">
-      <nav aria-label="Settings" className="flex flex-wrap gap-1">
-        <Link href="/settings/profile" className={tab}>My profile</Link>
-        <Link href="/settings/notifications" className={tab}>Notifications</Link>
-        <Link href="/settings/security" className={tab}>Security</Link>
-        {admin && <Link href="/settings" className={tab}>General</Link>}
-        {admin && <Link href="/settings/members" className={tab}>Members</Link>}
-        {admin && <Link href="/settings/roles" className={tab}>Roles</Link>}
-        {admin && <Link href="/settings/audit" className={tab}>Audit log</Link>}
-        {admin && <Link href="/settings/chat" className={tab}>Chat</Link>}
-        {admin && <Link href="/settings/teams" className={tab}>Teams &amp; locations</Link>}
-        {admin && <Link href="/settings/tasks" className={tab}>Tasks</Link>}
-        {admin && <Link href="/settings/access" className={tab}>Access (IP)</Link>}
-        {leads && <Link href="/settings/leads" className={tab}>Leads</Link>}
-        {leads && <Link href="/settings/lead-sources" className={tab}>Lead sources</Link>}
-        {admin && <Link href="/settings/integrations" className={tab}>Apps &amp; integrations</Link>}
-        {admin && <Link href="/settings/api" className={tab}>API &amp; webhooks</Link>}
-        {admin && <Link href="/settings/billing" className={tab}>Plan &amp; billing</Link>}
-      </nav>
-      {children}
+    <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex flex-col bg-bg md:top-0 md:left-16 md:flex-row md:gap-3 md:py-3 md:pl-3">
+      <SettingsNav groups={groups} />
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 md:pt-6 md:pb-10">
+        <div className="max-w-[980px]">{children}</div>
+      </main>
     </div>
   );
 }
