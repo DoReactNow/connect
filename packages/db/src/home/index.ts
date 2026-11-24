@@ -8,7 +8,7 @@ import type { Db } from "../index";
 import type { Tx } from "../leads/core";
 import { leadLabel, leadSummary, leadUrl } from "../leads/core";
 import { conversationUrl, listMyConversations, searchFiles, searchMessages } from "../chat/core";
-import { clipText, plainText } from "../chat/text";
+import { clipText, MENTION_RE, plainText } from "../chat/text";
 import { listTasks, taskUrl, taskPrefix, type TaskRow, type Viewer } from "../tasks/core";
 
 // ---------- time zones ----------
@@ -130,7 +130,8 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       )
       .limit(20);
 
-  const names = await namesOf(tx, [...[...mentions].map((m) => m.author_id ?? ""), ...[...dms].map((d) => d.author_id), ...reviews.flatMap((r) => r.assigneeIds), ...[...dms].flatMap((d) => d.member_ids ?? [])]);
+  const mentioned = [...mentions, ...dms].flatMap((m) => [...m.body.matchAll(MENTION_RE)].map((x) => x[1]!));
+  const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...[...dms].map((d) => d.author_id), ...reviews.flatMap((r) => r.assigneeIds), ...[...dms].flatMap((d) => d.member_ids ?? [])]);
   const prefix = reviews.length ? await taskPrefix(tx, organizationId) : "T";
   const items: InboxItem[] = [];
   const convLabel = (kind: string, name: string | null, members?: string[]) =>
@@ -257,7 +258,7 @@ export async function followedThreads(tx: Tx, organizationId: string, userId: st
       and exists (select 1 from conversation_members cm where cm.conversation_id = r.conversation_id and cm.user_id = ${userId})
     order by r.last_reply_at desc limit ${limit * 2}`);
   const list = [...rows].filter((r) => Number(r.new_count) > 0).slice(0, limit);
-  const names = await namesOf(tx, list.flatMap((r) => r.authors ?? []));
+  const names = await namesOf(tx, [...list.flatMap((r) => r.authors ?? []), ...list.flatMap((r) => [...r.body.matchAll(MENTION_RE)].map((x) => x[1]!))]);
   return list.map((r) => ({
     rootId: r.root_id,
     conversationId: r.conversation_id,
