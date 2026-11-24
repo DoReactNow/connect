@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsc -p tsconfig.json && node --test test/links.test.cjs",
     "start": "pnpm build && electron .",
-    "dev": "pnpm build && CONNECT_URL=http://localhost:3000 electron .",
+    "open:local": "pnpm build && CONNECT_URL=http://localhost:3000 electron .",
     "dist:mac": "pnpm build && electron-builder --mac --publish never",
     "dist:mac:unsigned": "pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir --publish never -c.mac.identity=null -c.mac.hardenedRuntime=false",
     "dist:win": "pnpm build && electron-builder --win --publish never"

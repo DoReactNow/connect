@@ -4,7 +4,7 @@
  * one running copy, connect:// links, pop-out windows, an offline screen and auto-update.
  *
  * Web app ⇄ shell bridge: preload.ts exposes window.connectDesktop (setBadge, notify).
- * App URL: CONNECT_URL env (dev: http://localhost:3000), otherwise https://app.jdconnect.in.
+ * App URL: CONNECT_URL env (open:local = http://localhost:3000), otherwise https://app.jdconnect.in.
  */
 import { app, BrowserWindow, Menu, Notification, Tray, nativeImage, ipcMain, shell, session, screen, type MenuItemConstructorOptions } from "electron";
 import { autoUpdater } from "electron-updater";
