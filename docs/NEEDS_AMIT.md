@@ -1,0 +1,42 @@
+# What's waiting on Amit (Phases 4–6)
+
+Built on 2026-11-24 and merged into `main` on Amit's Mac. **Not pushed, not deployed** (pushing `main` deploys
+app.jdconnect.in). Everything below needs Amit: a sign-in, an account, money, or a business decision.
+Details are in `docs/PHASE4.md`, `docs/PHASE5.md` and `docs/PHASE6.md`.
+
+## 1. Go-ahead to deploy
+- Review, then push `main` → GitHub deploys app.jdconnect.in. Migrations 0012–0014 run on start (a database backup is
+  taken first by the deploy). New features are off or empty by default, so JD Fusion's pilot keeps working as today.
+- The Phase 2/3 pilots are still running (to 2026-12-08). Deploying now adds Home / Activity / Search / Team and the
+  new Settings pages for everyone. Option: deploy after the pilot.
+
+## 2. Phone push (Phase 4)
+- **iPhone:** in `apps/mobile`, run `npx eas-cli@latest credentials` → iOS → Push Notifications key; sign in to the
+  Testorithm Apple account yourself when asked.
+- **Android:** create a free Firebase project (console.firebase.google.com, package `in.jdconnect.app`), download the
+  FCM V1 service-account key, upload it in the same `eas credentials` menu → Android.
+- Then I rebuild: `sh scripts/phone-ios.sh` (iPhone plugged in) and `sh scripts/android-apk.sh`, and send a test.
+- **Back up `~/connect-keys`** (Android signing key — losing it means Android users must reinstall).
+- Store records: App Store Connect + Play Console (`store/SUBMIT-STEPS.md`), reviewer account.
+
+## 3. Settings to add in GitHub (Settings → Secrets and variables → Actions)
+All optional; empty = the feature says "not set up".
+- Secrets: `ANTHROPIC_API_KEY` (AI catch-up), `EXPO_ACCESS_TOKEN` (push security), `RAZORPAY_KEY_ID`,
+  `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (test keys first).
+- Variables: `LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL` (Privacy/Support pages — the deploy rewrites the server's .env, so
+  these must live in GitHub now), `BILLING_LEGAL_NAME`, `BILLING_GSTIN`, `BILLING_STATE`, `BILLING_ADDRESS`.
+
+## 4. Decisions (defaults are built in; change any)
+- **Phase 5:** manager dashboard shows the members of teams a manager manages; AI summaries off by default, never DMs;
+  "needs you" rules; week starts Monday.
+- **Phase 6 people:** anyone can create an organisation (max 5); template contents; invites last 7 days; no public join
+  link; 2FA optional (admins can require it); roles table read-only; SSO later; add a QR code for 2FA setup?
+- **Phase 6 billing:** prices (placeholders ₹0 / ₹79 / ₹149 per active person per month + GST in
+  `packages/db/src/billing/plans.ts`); "active user" = signed in or posted that month; billing enforcement off;
+  JD Fusion exempt; SAC code on invoices (ask your CA).
+- **Desktop:** Electron chosen. Signing needs an Apple Developer ID certificate (Testorithm) and a Windows signing
+  certificate; where to host update files.
+- Which "Coming soon" integrations matter.
+
+## 5. Not built (need the above or are later work)
+Phone Home/Activity tabs, daily digest, 2FA setup on the phone, UPI Autopay, Windows desktop build, public beta.

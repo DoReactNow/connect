@@ -77,7 +77,7 @@ cd apps/mobile && npx eas-cli@latest credentials
 - Android: upload the **FCM V1 service-account key** from a Firebase project (Project settings → Service accounts).
 
 Rebuild the app afterwards. "You → Notifications on this phone" shows ✓ when the phone is registered.
-Optional: an Expo access token as `EXPO_ACCESS_TOKEN` in `/opt/connect-app/.env` (enables push security).
+Optional: an Expo access token as the GitHub secret `EXPO_ACCESS_TOKEN` (enables push security; the deploy writes it to the server).
 
 ## Notes
 

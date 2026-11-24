@@ -93,7 +93,7 @@ Testorithm Expo account is needed. Next (one step at a time, as agreed with Amit
 4. Rebuild + reinstall the iPhone app, rebuild the APK, send a test notification.
 5. ✅ `store/SUBMIT-STEPS.md` (like `../reminder_app/store`); build files go to `builds/`.
 Also waiting on Amit: company name + support email for /privacy and /support (`LEGAL_ENTITY_NAME`,
-`SUPPORT_EMAIL` in /opt/connect-app/.env); App Store Connect + Play Console app records (docs/STORE_LISTING.md).
+`SUPPORT_EMAIL` as GitHub variables — the deploy rewrites the server .env, see docs/NEEDS_AMIT.md); App Store Connect + Play Console app records (docs/STORE_LISTING.md).
 
 Lessons: simulator taps — sheet items sit lower than they look (Photo library ≈ y 702 of 874); the React Native
 DevTools window pauses the dev app (close it); test risky UI in a Release simulator build. Menus are the
