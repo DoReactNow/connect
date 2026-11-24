@@ -4,6 +4,9 @@ import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
 import { AppRail } from "@/components/app-rail";
 import { Logo } from "@/components/logo";
 import { CommandPalette } from "@/components/command-palette";
+import { DesktopChrome } from "@/components/desktop/desktop-chrome";
+import { OfflineBanner } from "@/components/desktop/offline-banner";
+import { UpdateCard } from "@/components/desktop/update-card";
 import { NotificationBell } from "@/components/notification-bell";
 import { OrgSwitcher } from "@/components/org-switcher";
 import { RealtimeProvider } from "@/components/realtime-provider";
@@ -49,7 +52,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
       <ThemeSync saved={theme} />
-      <div className="flex h-dvh bg-bg">
+      <div data-app-root className="flex h-dvh bg-bg">
         <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email }} role={role} isAdmin={isAdminRole(role)} isManager={isManager} leadsOn={leadsOn} status={status} badges={badges} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Phones: the rail is hidden (as in the design), so a compact top bar takes its place. */}
@@ -68,6 +71,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </div>
       <RegisterSW />
       <CommandPalette meId={user.id} />
+      {/* Desktop app chrome (title bar, pop-out, tray bridge) + offline banner + update card — components/desktop */}
+      <DesktopChrome meId={user.id} org={{ id: org.id, name: org.name }} />
+      <OfflineBanner />
+      <UpdateCard />
     </RealtimeProvider>
   );
 }

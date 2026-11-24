@@ -6,48 +6,90 @@
 <title>Connect — can't reach the server</title>
 <link rel="stylesheet" href="tokens.css">
 <style>
-  /* Board DError / DOffline. Colours come from packages/tokens (copied to static/tokens.css at build). */
+  /* Board DError. Colours come from packages/tokens (copied to static/tokens.css at build). */
   html, body { height: 100%; margin: 0; }
-  body { font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--c-bg); color: var(--c-text); display: grid; place-items: center; -webkit-app-region: drag; }
-  .card { -webkit-app-region: no-drag; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; padding: 28px; max-width: 440px; margin: 16px; box-shadow: var(--shadow-overlay); }
-  h1 { font-size: 18px; margin: 0 0 8px; }
-  p { color: var(--c-text2); margin: 0 0 16px; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 0; }
+  body { font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--c-bg); color: var(--c-text); -webkit-app-region: drag; }
+  main { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 16px; }
+  main > * { -webkit-app-region: no-drag; }
+  .tile { position: relative; width: 120px; height: 120px; border-radius: 32px; background: var(--c-surface); border: 1px solid var(--c-border); display: flex; align-items: center; justify-content: center; }
+  .alert { position: absolute; right: -10px; bottom: -10px; width: 40px; height: 40px; border-radius: 50%; background: var(--c-danger-tint); color: var(--c-danger); box-shadow: 0 0 0 4px var(--c-bg); display: flex; align-items: center; justify-content: center; }
+  h1 { margin: 28px 0 8px; font-size: 26px; line-height: 32px; font-weight: 700; }
+  p { margin: 0; max-width: 460px; font-size: 15px; line-height: 22px; color: var(--c-text2); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 24px; }
+  button { font: inherit; font-size: 14px; font-weight: 600; height: 42px; border-radius: 10px; padding: 0 18px; cursor: pointer; border: 0; display: inline-flex; align-items: center; gap: 8px; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
   .primary { background: var(--c-brand); color: var(--c-on-brand); }
   .primary:hover { background: var(--c-brand-hover); }
   .secondary { background: var(--c-surface); color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-border2); }
-  code { display: block; margin-top: 16px; font: 12px ui-monospace, Menlo, monospace; color: var(--c-muted); background: var(--c-well); border-radius: 6px; padding: 8px; word-break: break-all; }
-  .muted { color: var(--c-muted); font-size: 13px; }
+  .secondary:hover { background: var(--c-hover); }
+  .details { margin-top: 28px; padding: 10px 14px; border-radius: 10px; background: var(--c-surface); border: 1px solid var(--c-border); font: 12px/18px ui-monospace, Menlo, Consolas, monospace; color: var(--c-text2); max-width: 640px; word-break: break-all; font-variant-numeric: tabular-nums; }
+  .status { margin-top: 14px; font-size: 13px; font-weight: 600; color: var(--c-brand-text); text-decoration: none; }
+  .status:hover { text-decoration: underline; }
+  .muted { margin-top: 10px; min-height: 18px; color: var(--c-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin svg { animation: spin 1s linear infinite; }
 </style>
 </head>
 <body>
-  <div class="card" role="alert">
-    <h1>Connect couldn’t reach the server</h1>
-    <p>Your messages are safe. Check your internet or VPN, then try again. If your company uses a proxy, it may be blocking <b id="host">app.jdconnect.in</b>.</p>
-    <div class="row">
-      <button class="primary" id="retry">Retry</button>
-      <button class="secondary" id="copy">Copy details</button>
-      <span class="muted" id="count"></span>
-    </div>
-    <code id="details"></code>
+<main role="alert">
+  <div class="tile">
+    <svg width="56" height="56" viewBox="0 0 32 32" aria-label="Connect" role="img">
+      <rect width="32" height="32" rx="9" fill="var(--c-brand)"></rect>
+      <path d="M21.5 10.2A8 8 0 1 0 21.5 21.8" fill="none" stroke="var(--c-on-brand)" stroke-width="3.2" stroke-linecap="round"></path>
+      <circle cx="22.2" cy="16" r="2.2" fill="#FFB38A"></circle>
+    </svg>
+    <span class="alert" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4M12 17h.01"></path></svg>
+    </span>
   </div>
+  <h1>Connect couldn’t reach the server</h1>
+  <p>Your messages are safe. Check your internet or VPN, then try again. If your company uses a proxy, it may be blocking <b id="host">app.jdconnect.in</b>.</p>
+  <div class="row">
+    <button class="primary" id="retry" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"></path><path d="M21 3v5h-5"></path></svg>Retry
+    </button>
+    <button class="secondary" id="logs" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path><path d="M12 15V3"></path></svg>Share logs
+    </button>
+  </div>
+  <div class="muted" id="count"></div>
+  <div class="muted" id="note" aria-live="polite"></div>
+  <div class="details" id="details"></div>
+  <a class="status" id="status" href="#">Check server status</a>
+</main>
 <script>
   const q = new URLSearchParams(location.search);
   const url = q.get("url") || "";
-  try { document.getElementById("host").textContent = new URL(url).host; } catch {}
+  const desktop = window.connectDesktop;
+  let origin = "https://app.jdconnect.in";
+  try { origin = new URL(url).origin; document.getElementById("host").textContent = new URL(url).host; } catch {}
   const when = new Date().toLocaleTimeString("en-IN", { hour12: false, timeZone: "Asia/Kolkata" });
   const details = `${q.get("desc") || "ERR"} (${q.get("code") || "?"}) · ${url} · Connect ${q.get("version") || ""} (desktop) · ${when} IST`;
   document.getElementById("details").textContent = details;
   if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
-  const retry = () => window.connectDesktop ? window.connectDesktop.retry(url) : location.assign(url);
-  document.getElementById("retry").onclick = retry;
-  document.getElementById("copy").onclick = () => navigator.clipboard.writeText(details);
+  const count = document.getElementById("count");
+  const note = document.getElementById("note");
+  const retryBtn = document.getElementById("retry");
+  const retry = () => {
+    retryBtn.classList.add("spin");
+    desktop ? desktop.retry(url) : location.assign(url);
+  };
+  retryBtn.onclick = retry;
+  // Share logs: save a text file (desktop app) — otherwise copy the details
+  document.getElementById("logs").onclick = async () => {
+    try {
+      if (desktop && desktop.saveLog) { if (await desktop.saveLog(details)) note.textContent = "Log saved — attach it when you write to support."; }
+      else { await navigator.clipboard.writeText(details); note.textContent = "Details copied."; }
+    } catch { note.textContent = "Couldn’t save the log."; }
+  };
+  const status = document.getElementById("status");
+  status.href = `${origin}/api/health`;
+  status.onclick = (e) => { if (desktop && desktop.openStatus) { e.preventDefault(); desktop.openStatus(); } };
   // Retry by itself with a growing wait (8 s, 16 s, … up to 2 min), and as soon as the network comes back.
   let wait = 8, left = wait;
   const tick = () => {
     left -= 1;
-    document.getElementById("count").textContent = `Retrying in ${left}s`;
+    count.textContent = `Retrying in ${left}s`;
     if (left <= 0) { wait = Math.min(wait * 2, 120); left = wait; retry(); }
   };
   setInterval(tick, 1000);
