@@ -1,0 +1,202 @@
+/** Phase 5 integration tests (Home inbox, search permissions, dashboard scope, activity) — need a migrated, disposable DATABASE_URL. */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { closeDb, getDb, schema, withOrg } from "../src/index";
+import { createChannel, newChatEffects, openDirect, sendMessage, toggleReaction } from "../src/chat/index";
+import { createTask, getTaskForUpdate, newTaskEffects, setStatus, viewerFor } from "../src/tasks/index";
+import {
+  activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, markThreadRead, messagesForSummary, needsYou, peopleStats,
+  searchEverything, searchableTypes, snoozeItem,
+} from "../src/home/index";
+
+const db = getDb();
+const run = Date.now().toString(36);
+const A = `horg_a_${run}`, B = `horg_b_${run}`;
+const boss = `hu_boss_${run}`, mgr = `hu_mgr_${run}`, ana = `hu_ana_${run}`, kar = `hu_kar_${run}`, gue = `hu_gue_${run}`, other = `hu_oth_${run}`;
+const SRC = `hsrc_${run}`;
+const on = { leadsOn: true, tasksOn: true };
+const V = (uid: string, role: string) => withOrg(A, (tx) => viewerFor(tx, A, uid, role));
+let pub = "", priv = "", teamId = "";
+
+before(async () => {
+  await db.insert(schema.organizations).values([{ id: A, name: "A", slug: `ha-${run}` }, { id: B, name: "B", slug: `hb-${run}` }]);
+  await db.insert(schema.users).values([
+    { id: boss, name: "Boss Admin", email: `boss-${run}@t.test` }, { id: mgr, name: "Mona Manager", email: `mgr-${run}@t.test` },
+    { id: ana, name: "Ananya", email: `ana-${run}@t.test` }, { id: kar, name: "Karan", email: `kar-${run}@t.test` },
+    { id: gue, name: "Gita Guest", email: `gue-${run}@t.test` }, { id: other, name: "Other Org", email: `oth-${run}@t.test` },
+  ]);
+  await db.insert(schema.members).values([
+    { id: `hm1${run}`, organizationId: A, userId: boss, role: "admin" }, { id: `hm2${run}`, organizationId: A, userId: mgr, role: "manager" },
+    { id: `hm3${run}`, organizationId: A, userId: ana, role: "member" }, { id: `hm4${run}`, organizationId: A, userId: kar, role: "member" },
+    { id: `hm5${run}`, organizationId: A, userId: gue, role: "guest" }, { id: `hm6${run}`, organizationId: B, userId: other, role: "owner" },
+  ]);
+  await db.insert(schema.leadSources).values({ id: SRC, organizationId: A, name: "Junkyard Gold", short: "JG", domain: "junkyardgold.com", secret: "s" });
+  await withOrg(A, async (tx) => {
+    const fx = newChatEffects();
+    pub = (await createChannel(tx, fx, { organizationId: A, createdBy: boss, creatorRole: "admin", name: `pricing-${run}`, kind: "channel", memberIds: [ana, mgr] })).id;
+    priv = (await createChannel(tx, fx, { organizationId: A, createdBy: boss, creatorRole: "admin", name: `secret-pricing-${run}`, kind: "private", memberIds: [mgr] })).id;
+    const [team] = await tx.insert(schema.teams).values({ organizationId: A, name: `Night ${run}` }).returning();
+    teamId = team!.id;
+    await tx.insert(schema.teamMembers).values([{ organizationId: A, teamId, userId: mgr, role: "manager" }, { organizationId: A, teamId, userId: ana, role: "member" }]);
+  });
+});
+after(() => closeDb());
+
+test("dayBounds: today and Monday in the person's own time zone", () => {
+  const now = new Date("2026-11-25T20:30:00Z"); // Thu 26 Nov 02:00 in IST, Wed 25 Nov 15:30 in New York
+  const ist = dayBounds("Asia/Kolkata", now);
+  assert.equal(ist.start.toISOString(), "2026-11-25T18:30:00.000Z");
+  assert.equal(ist.end.toISOString(), "2026-11-26T18:30:00.000Z");
+  assert.equal(ist.weekStart.toISOString(), "2026-11-22T18:30:00.000Z"); // Mon 23 Nov 00:00 IST
+  const ny = dayBounds("America/New_York", now);
+  assert.equal(ny.start.toISOString(), "2026-11-25T05:00:00.000Z");
+});
+
+test("Needs you: unanswered mention + waiting DM; replying, reacting and snoozing clear them", async () => {
+  const fx = newChatEffects();
+  const m1 = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> can we move the GST note above the price?` }));
+  const m2 = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> and the logo?` }));
+  const dm = await withOrg(A, (tx) => openDirect(tx, fx, A, kar, [boss]));
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: dm.id, authorId: kar, body: "Can we sync on hiring?" }));
+  const bv = await V(boss, "admin");
+  let items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.deepEqual(items.filter((i) => i.kind === "mention").map((i) => i.key).sort(), [`mention:${m1.id}`, `mention:${m2.id}`].sort());
+  const dmItem = items.find((i) => i.kind === "dm");
+  assert.ok(dmItem && dmItem.actorName === "Karan" && dmItem.body?.includes("hiring"));
+  // a reaction acknowledges m2; snooze the DM
+  await withOrg(A, (tx) => toggleReaction(tx, fx, m2.id, boss, "👍"));
+  await withOrg(A, (tx) => snoozeItem(tx, A, boss, dmItem.key, new Date(Date.now() + 3600_000)));
+  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.deepEqual(items.map((i) => i.key), [`mention:${m1.id}`]);
+  // replying in the channel answers the mention
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: boss, body: "Done." }));
+  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.equal(items.length, 0);
+  // a new DM message comes back even though the old one was snoozed
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: dm.id, authorId: kar, body: "Ping?" }));
+  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.equal(items.filter((i) => i.kind === "dm").length, 1);
+  // other org sees none of it
+  const ov = await withOrg(B, (tx) => viewerFor(tx, B, other, "owner"));
+  assert.equal((await withOrg(B, (tx) => needsYou(tx, B, ov, on))).length, 0);
+});
+
+test("Needs you: reviews and late leads (only with the leads module)", async () => {
+  const t = await withOrg(A, (tx) => createTask(tx, newTaskEffects(), A, { id: mgr, label: "Mona" }, { title: "Refund policy page", assigneeIds: [ana], reviewerId: mgr, requiresReview: true }));
+  await withOrg(A, async (tx) => setStatus(tx, newTaskEffects(), (await getTaskForUpdate(tx, t.id))!, "done", { id: ana, label: "Ananya" }));
+  const now = Date.now();
+  await withOrg(A, (tx) =>
+    tx.insert(schema.leads).values([
+      { organizationId: A, sourceId: SRC, externalId: `late-${run}`, number: 1, name: "Sarah Collins", partType: "Engine", timed: true, assignedTo: mgr, receivedAt: new Date(now - 20 * 60000), replyDueAt: new Date(now - 5 * 60000) },
+      { organizationId: A, sourceId: SRC, externalId: `far-${run}`, number: 2, name: "Not yet", timed: true, assignedTo: mgr, replyDueAt: new Date(now + 30 * 60000) },
+      { organizationId: A, sourceId: SRC, externalId: `ana-${run}`, number: 3, name: "Ananya's lead", vehicle: "2015 Honda Accord", timed: false, assignedTo: ana },
+    ]),
+  );
+  const mv = await V(mgr, "manager");
+  const items = await withOrg(A, (tx) => needsYou(tx, A, mv, on));
+  assert.ok(items.some((i) => i.kind === "review" && i.taskId === t.id));
+  const leads = items.filter((i) => i.kind === "lead");
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0]!.late, true);
+  assert.equal(items[0]!.kind, "lead"); // late leads first
+  assert.equal((await withOrg(A, (tx) => needsYou(tx, A, mv, { ...on, leadsOn: false }))).filter((i) => i.kind === "lead").length, 0);
+});
+
+test("Search respects private channels, guests and lead visibility", async () => {
+  const fx = newChatEffects();
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: priv, authorId: mgr, body: "Secret pricing for Accord engines" }));
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: "Public pricing for Accord engines" }));
+  await withOrg(A, (tx) => createTask(tx, newTaskEffects(), A, { id: boss, label: "Boss" }, { title: "Accord engine quote", assigneeIds: [kar] }));
+  const s = async (uid: string, role: string, q: string) => withOrg(A, async (tx) => searchEverything(tx, A, await viewerFor(tx, A, uid, role), { q }, on));
+
+  const ana1 = await s(ana, "member", "Accord");
+  assert.deepEqual(ana1.messages.map((m) => m.body), ["Public pricing for Accord engines"]); // not the private channel
+  assert.deepEqual(ana1.leads.map((l) => l.name), ["Ananya's lead"]); // members: only their own leads
+  assert.equal(ana1.tasks.length, 0); // not involved in the task
+  const ch = await s(ana, "member", "pricing");
+  assert.deepEqual(ch.channels.map((c) => c.name), [`pricing-${run}`]); // can't see the private one
+
+  const mgr1 = await s(mgr, "manager", "Accord");
+  assert.equal(mgr1.messages.length, 2);
+  assert.ok(mgr1.leads.length >= 1); // managers see all leads
+  assert.equal((await s(mgr, "manager", "pricing")).channels.length, 2);
+
+  const boss1 = await s(boss, "admin", "Accord");
+  assert.equal(boss1.tasks.length, 1);
+
+  // guest: no tasks, no leads, no public channels they aren't in, only people they share a conversation with
+  assert.deepEqual(searchableTypes("guest", on), ["messages", "files", "people", "channels"]);
+  const g = await s(gue, "guest", "Accord");
+  assert.equal(g.messages.length + g.tasks.length + g.leads.length, 0);
+  assert.equal((await s(gue, "guest", "pricing")).channels.length, 0);
+  assert.deepEqual((await s(gue, "guest", "a")).people.map((p) => p.id), [gue]);
+  // leads switched off → no leads for anyone
+  const off = await withOrg(A, async (tx) => searchEverything(tx, A, await viewerFor(tx, A, boss, "admin"), { q: "Accord" }, { leadsOn: false, tasksOn: true }));
+  assert.equal(off.leads.length, 0);
+  // from / date filters
+  const filtered = await withOrg(A, async (tx) => searchEverything(tx, A, await viewerFor(tx, A, mgr, "manager"), { q: "Accord", from: ana, after: new Date(Date.now() - 3600_000), before: new Date(Date.now() + 60_000) }, on));
+  assert.deepEqual(filtered.messages.map((m) => m.body), ["Public pricing for Accord engines"]);
+  const future = await withOrg(A, async (tx) => searchEverything(tx, A, await viewerFor(tx, A, mgr, "manager"), { q: "Accord", after: new Date(Date.now() + 3600_000) }, on));
+  assert.equal(future.messages.length, 0);
+  assert.ok(!off.types.includes("leads"));
+});
+
+test("Dashboard scope: managers see direct reports only; admins everyone (no guests); members nobody", async () => {
+  const m = await withOrg(A, (tx) => dashboardScope(tx, A, mgr, "manager"));
+  assert.deepEqual(m, { mode: "reports", userIds: [ana] });
+  const a = await withOrg(A, (tx) => dashboardScope(tx, A, boss, "admin"));
+  assert.equal(a.mode, "everyone");
+  assert.deepEqual([...a.userIds].sort(), [ana, boss, kar, mgr].sort());
+  assert.deepEqual(await withOrg(A, (tx) => dashboardScope(tx, A, kar, "member")), { mode: "none", userIds: [] });
+  // a manager without teams has no reports
+  await db.insert(schema.users).values({ id: `hu_m2_${run}`, name: "M2", email: `m2-${run}@t.test` });
+  assert.deepEqual((await withOrg(A, (tx) => dashboardScope(tx, A, `hu_m2_${run}`, "manager"))).userIds, []);
+
+  const stats = await withOrg(A, (tx) => peopleStats(tx, A, [ana, kar], { since: new Date(Date.now() - 7 * 86400000), leadsOn: true }));
+  const ananya = stats.find((x) => x.userId === ana)!;
+  assert.equal(ananya.doneWeek, 0); // the review task is waiting, not done
+  assert.equal(ananya.inReview, 1);
+  assert.deepEqual(ananya.teams, [`Night ${run}`]);
+  assert.equal(stats.find((x) => x.userId === kar)!.open, 1);
+  const active = await lastActive(db, A, [ana, gue]);
+  assert.ok(active.get(ana)); // she sent messages
+  assert.equal(active.get(gue), undefined);
+});
+
+test("Threads you follow + summary input (never DMs, members only)", async () => {
+  const fx = newChatEffects();
+  const root = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: boss, body: "Offsite on 5 Dec?" }));
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: "Works for me", threadRootId: root.id }));
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: mgr, body: "Me too", threadRootId: root.id }));
+  let threads = await withOrg(A, (tx) => followedThreads(tx, A, boss));
+  const t = threads.find((x) => x.rootId === root.id);
+  assert.equal(t?.newCount, 2);
+  assert.deepEqual(t!.authors.map((a) => a.name).sort(), ["Ananya", "Mona Manager"]);
+
+  const sum = await withOrg(A, (tx) => messagesForSummary(tx, boss, { conversationId: pub, threadRootId: root.id }));
+  assert.equal(sum?.unread, true);
+  assert.deepEqual(sum!.messages.map((m) => m.text), ["Offsite on 5 Dec?", "Works for me", "Me too"]);
+  await withOrg(A, (tx) => markThreadRead(tx, root.id, boss));
+  threads = await withOrg(A, (tx) => followedThreads(tx, A, boss));
+  assert.ok(!threads.some((x) => x.rootId === root.id));
+
+  assert.equal(await withOrg(A, (tx) => messagesForSummary(tx, kar, { conversationId: priv })), null); // not a member
+  const dm = await withOrg(A, (tx) => openDirect(tx, fx, A, kar, [boss]));
+  assert.equal(await withOrg(A, (tx) => messagesForSummary(tx, boss, { conversationId: dm.id })), null); // never DMs
+  const chan = await withOrg(A, (tx) => messagesForSummary(tx, ana, { conversationId: pub }));
+  assert.ok(chan && chan.messages.length > 0 && chan.messages.every((m) => !m.text.includes("<@")));
+});
+
+test("Activity filters, unread counts", async () => {
+  const N = (kind: string, read = false) => ({ organizationId: A, userId: gue, kind, title: kind, readAt: read ? new Date() : null });
+  await withOrg(A, (tx) => tx.insert(schema.notifications).values([N("chat.mention"), N("chat.thread"), N("chat.dm", true), N("task.assigned"), N("task.overdue"), N("lead.missed")]));
+  const c = await withOrg(A, (tx) => activityUnread(tx, A, gue));
+  assert.deepEqual(c, { all: 5, mentions: 1, threads: 1, dms: 0, tasks: 2, leads: 1 });
+  const tasks = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "tasks" }));
+  assert.deepEqual(tasks.rows.map((r) => r.kind).sort(), ["task.assigned", "task.overdue"]);
+  const unread = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "dms", unreadOnly: true }));
+  assert.equal(unread.rows.length, 0);
+  const page = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all", limit: 4 }));
+  assert.equal(page.rows.length, 4);
+  assert.equal(page.more, true);
+});
