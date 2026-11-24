@@ -18,7 +18,7 @@ export function Switch({ checked, onChange, label, disabled, title }: { checked:
       onClick={() => onChange?.(!checked)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${checked ? "bg-brand" : "bg-border2"}`}
     >
-      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-surface shadow-[0_1px_2px_rgba(0,0,0,.25)] transition-all ${checked ? "left-[18px]" : "left-0.5"}`} />
+      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-on-brand shadow-sm transition-all ${checked ? "left-[18px]" : "left-0.5"}`} />
     </button>
   );
 }

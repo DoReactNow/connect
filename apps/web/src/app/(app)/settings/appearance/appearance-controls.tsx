@@ -103,7 +103,7 @@ export function SaveSegment({ label, options, value, action }: { label: string; 
                 if (!r.ok) { setV(before); setError(r.error ?? "Couldn’t save"); } else router.refresh();
               });
             }}
-            className={`h-8 rounded-[8px] px-3 text-[13px] font-semibold ${v === k ? "bg-surface text-text shadow-[0_1px_2px_rgba(0,0,0,.12)]" : "text-text2 hover:text-text"}`}
+            className={`h-8 rounded-[8px] px-3 text-[13px] font-semibold ${v === k ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}
           >
             {l}
           </button>
