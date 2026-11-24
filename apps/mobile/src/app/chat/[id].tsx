@@ -1,21 +1,25 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Platform, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, KeyboardAvoidingView, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { MessageRow } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
-import { Empty, Screen } from "@/components/ui";
+import { Empty, Screen, T } from "@/components/ui";
+import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
-import { useRealtime } from "@/lib/realtime";
+import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
 
 /** A conversation (design MConversation): live messages, threads, long-press menu, attachments. */
 export default function Conversation() {
-  const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
+  const { id, title, other } = useLocalSearchParams<{ id: string; title?: string; other?: string }>();
+  const c = useTheme();
+  const dot = usePresence()(other);
+  const dotLabel = dot === "online" ? "Online" : dot === "away" ? "Away" : dot === "busy" ? "Do not disturb" : dot === "offline" ? "Offline" : null;
   const { me } = useMe();
   const people = usePeople();
   const [msgs, setMsgs] = useState<ChatMessagePayload[] | null>(null);
@@ -88,7 +92,27 @@ export default function Conversation() {
 
   return (
     <Screen>
-      <Stack.Screen options={{ headerShown: true, title: title ?? "Conversation", headerBackTitle: "Chats" }} />
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          title: title ?? "Conversation",
+          headerBackTitle: "Chats",
+          // Direct messages: show whether the other person is around, with the same dot colours as their avatar.
+          ...(dotLabel
+            ? {
+                headerTitle: () => (
+                  <View style={{ alignItems: "center" }}>
+                    <T size={16} weight="700" numberOfLines={1}>{title}</T>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot === "online" ? c.online : dot === "away" ? c.away : dot === "busy" ? c.busy : c.offline }} />
+                      <T size={12} tone="text2">{dotLabel}</T>
+                    </View>
+                  </View>
+                ),
+              }
+            : {}),
+        }}
+      />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
         <FlatList
           ref={listRef}

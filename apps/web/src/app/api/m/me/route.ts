@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, isFeatureOn, schema, withOrg } from "@connect/db";
 import { apiAuth } from "@/lib/access";
+import { statusesOf } from "@/lib/chat";
 import { userTimezone } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
@@ -17,13 +18,14 @@ export async function GET() {
     .innerJoin(schema.organizations, eq(schema.organizations.id, schema.members.organizationId))
     .where(eq(schema.members.userId, uid));
   const data = await withOrg(a.orgId, async (tx) => {
-    const [settings, prefs, status, tz] = await Promise.all([
+    const [settings, prefs, status, tz, statuses] = await Promise.all([
       tx.query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, a.orgId) }),
       tx.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, a.orgId), eq(schema.notificationPrefs.userId, uid)) }),
       tx.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, a.orgId), eq(schema.memberStatus.userId, uid)) }),
       userTimezone(tx, uid),
+      statusesOf(tx, a.orgId),
     ]);
-    return { settings, prefs, status, tz };
+    return { settings, prefs, status, tz, statuses };
   });
   const p = data.prefs;
   return Response.json({
@@ -33,6 +35,8 @@ export async function GET() {
     role: a.role,
     timezone: data.tz,
     theme: (await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true } }))?.theme ?? "system",
+    // Everyone's own status (Away / Do not disturb) for the presence dots; live online/offline comes from realtime.
+    statuses: Object.fromEntries(Object.entries(data.statuses).map(([id, s]) => [id, s.status])),
     status: { status: data.status?.status ?? "available", text: data.status?.statusText ?? null, emoji: data.status?.statusEmoji ?? null },
     features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) },
     appLock: data.settings?.appLock ?? "allowed",

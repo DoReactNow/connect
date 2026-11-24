@@ -14,6 +14,7 @@ export type Me = {
   timezone: string;
   theme: "system" | "light" | "dark";
   status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null };
+  statuses?: Record<string, string>; // userId → "available" | "away" | "dnd"
   features: { leads: boolean };
   appLock: "allowed" | "off";
   alerts: Alerts;

@@ -8,12 +8,12 @@ import { Avatar, Chip, CountBadge, OrgBadge, SectionLabel } from "@/components/k
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe, usePeople } from "@/lib/me";
-import { useRealtime } from "@/lib/realtime";
+import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 
-type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
+type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
 const plain = (b: string | null, name: (id: string) => string) => (b ?? "").replace(/<@([^>]+)>/g, (_, id: string) => `@${name(id)}`).replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
 
 function when(iso: string | null) {
@@ -37,6 +37,7 @@ export default function Chats() {
   const c = useTheme();
   const { me } = useMe();
   const people = usePeople();
+  const presenceOf = usePresence();
   const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[] }>("/api/chat/conversations");
   useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
   useRealtime(RealtimeEvent.ChatConversation, () => void refresh());
@@ -57,18 +58,23 @@ export default function Chats() {
   const dms = shown.filter((cv) => cv.kind === "dm" || cv.kind === "group");
   const unreadN = all.filter((cv) => cv.unread > 0).length;
   const mentionN = all.reduce((n, cv) => n + (cv.mentions ?? 0), 0);
-  const open = (cv: Conv) => router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv) } });
+  const open = (cv: Conv) => {
+    const other = cv.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : undefined;
+    router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv), ...(other ? { other } : {}) } });
+  };
   const newDm = () =>
     showSheet(
       "New message to…",
       people.list.filter((p) => p.id !== uid && p.role !== "guest").map((p) => ({
         label: p.name,
-        onPress: () => void rpc<{ id: string }>("chat.openDirect", [p.id]).then((r) => router.push({ pathname: "/chat/[id]", params: { id: r.id, title: p.name } })),
+        onPress: () => void rpc<{ id: string }>("chat.openDirect", [p.id]).then((r) => router.push({ pathname: "/chat/[id]", params: { id: r.id, title: p.name, other: p.id } })),
       })),
     );
   const preview = (cv: Conv) => {
+    const body = plain(cv.last_body, people.name);
+    if (!body) return cv.last_kind === "card" ? "Task card" : "No messages yet"; // same wording as the website
     const who = cv.last_author ? `${cv.last_author === uid ? "You" : people.name(cv.last_author).split(" ")[0]}: ` : "";
-    return `${who}${plain(cv.last_body, people.name) || "No messages yet"}`;
+    return `${who}${body}`;
   };
 
   const row = (cv: Conv) => {
@@ -83,7 +89,7 @@ export default function Chats() {
             {cv.kind === "private" ? <T size={18}>🔒</T> : <Icon name="hash" size={22} color={c.brandText} strokeWidth={1.8} />}
           </View>
         ) : (
-          <Avatar id={other ?? cv.id} name={title(cv)} size={44} />
+          <Avatar id={other ?? cv.id} name={title(cv)} size={44} presence={other ? presenceOf(other) : null} />
         )}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
