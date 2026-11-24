@@ -10,7 +10,7 @@ Connect (jdconnect.in): team chat + task management + lead intake. Built for **J
 - Never commit secrets (.env, API keys, passwords). Use `.env.example` for placeholders.
 
 ## Where things are
-- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 2 — Core chat**, built; pilot week (2.11) waits on Amit (`docs/PHASE2.md`). Phase 1 pilot runs to 2026-12-08. Phase 1 — Leads, built and live (see `docs/PHASE1.md`, `docs/LEAD_SYNC_API.md`; Phase 0 complete). All three sites connected (2026-11-24); pilot (1.11) next. The three site repos are siblings of this folder (`../junkyard_v2/junkyardgold`, `../tagore_fusion`, `../UsedEngineTransmission/web`); pushing their `main` deploys to production — get Amit's go-ahead first.
+- `docs/BUILD_PLAN.md` — phases 0–6. Current: **Phase 2 — Core chat**, live; pilot week 2026-11-24 → 2026-12-01 (`docs/PHASE2.md`). Phase 1 pilot runs to 2026-12-08. Phase 1 — Leads, built and live (see `docs/PHASE1.md`, `docs/LEAD_SYNC_API.md`; Phase 0 complete). All three sites connected (2026-11-24); pilot (1.11) next. The three site repos are siblings of this folder (`../junkyard_v2/junkyardgold`, `../tagore_fusion`, `../UsedEngineTransmission/web`); pushing their `main` deploys to production — get Amit's go-ahead first.
 - `docs/DECISIONS.md` — decisions already made; don't re-open them without asking.
 - `docs/STACK.md` — proposed stack; **step 0.2 = confirm it with Amit before scaffolding.**
 - `design/boards/*.dc.html` — every screen (source of truth for UI). `design/generator/` regenerates them.

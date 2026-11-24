@@ -46,7 +46,9 @@ Related choices (Claude, because the VPS is short on memory — see DEPLOY.md):
   count, desktop notifications (already working).
 - [x] **2.10 Admin**: create/archive channels, add/remove people, default channels for new members, who can create
   channels; audit log entries.
-- [ ] **2.11 Pilot week**: JD Fusion uses Connect instead of Cliq for one full week — **starts when Amit says so** (after the team has signed in and installed the app).
+- [~] **2.11 Pilot week** — **running 2026-11-24 → 2026-12-01.** JD Fusion uses Connect instead of Cliq for all team chat.
+  Daily: everyone signed in, desktop notifications on, nothing posted in Cliq. Note problems in #general (or tell Claude).
+  Phase 2 is done when the week passes with the team working in Connect only.
 
 ## Not in Phase 2
 Calls (decision: no calls), message import from Cliq/Slack (decision R05), AI summaries (Phase 6), mobile apps
