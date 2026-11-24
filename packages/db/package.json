@@ -10,7 +10,8 @@
     "./chat": "./src/chat/index.ts",
     "./access": "./src/access/index.ts",
     "./tasks": "./src/tasks/index.ts",
-    "./quickadd": "./src/tasks/quickadd.ts"
+    "./quickadd": "./src/tasks/quickadd.ts",
+    "./people": "./src/people/index.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",
@@ -19,8 +20,8 @@
     "studio": "drizzle-kit studio",
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --import tsx --test test/shift.test.ts test/ip.test.ts test/quickadd.test.ts",
-    "test:db": "node --import tsx --test --test-concurrency=1 test/leads.test.ts test/chat.test.ts test/tasks.test.ts"
+    "test": "node --import tsx --test test/shift.test.ts test/ip.test.ts test/quickadd.test.ts test/csv.test.ts",
+    "test:db": "node --import tsx --test --test-concurrency=1 test/leads.test.ts test/chat.test.ts test/tasks.test.ts test/people.test.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
