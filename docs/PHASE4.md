@@ -79,15 +79,16 @@ tab), iOS privacy manifest + "no special encryption" flag, version 1.0.0 / build
 Live: web incl. password sign-in, theme, /privacy, /support. App on Amit's iPhone (release, Testorithm team
 YN5CZT6KW4); Android test APK at `builds/Connect-android-test.apk` (not yet tried on a real Android phone).
 
-**Push is blocked on the Expo account.** The Mac's Expo login is `doreactnow` and it belongs to **no** Expo
-organisation (checked via the Expo API). Amit is an admin of Testorithm's *Apple / Google* developer accounts
-(contact@testorithm.com), which is separate from Expo (expo.dev). Next:
-1. Amit signs in at expo.dev as contact@testorithm.com (create the Expo account/organisation if it doesn't exist) and
-   invites doreactnow as Admin — or runs `npx eas-cli@latest login` in `apps/mobile` as Testorithm.
-2. `npx eas-cli@latest init --account <testorithm expo account>` in `apps/mobile` (adds projectId to app.json).
-3. `eas credentials`: iOS push key (Apple team YN5CZT6KW4); Android FCM V1 key (needs a Firebase project).
-4. Rebuild + reinstall iPhone (`xcodebuild … -allowProvisioningUpdates DEVELOPMENT_TEAM=YN5CZT6KW4`, then
-   `xcrun devicectl device install app`), rebuild APK, send a test notification.
+**Push: Expo project linked (2026-11-24), same setup as Mr Remind.** The Expo project is `@doreactnow/connect`
+(id `a9ce0016-c52e-4d29-a534-1718bcdf64fd`, `owner: doreactnow` in `apps/mobile/app.json`), under Amit's own Expo
+account like Mr Remind. The Testorithm team (YN5CZT6KW4) is used only for Apple signing and the store accounts, so no
+Testorithm Expo account is needed. Next (one step at a time, as agreed with Amit):
+2. Mr Remind-style scripts in `apps/mobile/scripts/` (`phone-ios.sh`, `android-apk.sh`, `ios-store.sh`, `ota.sh`)
+   and a real Android release key in `~/connect-keys` (outside the repo; today's APK uses the debug key).
+3. Push keys in the Expo project: iOS APNs key (`eas credentials`, Amit signs in to Apple himself); Android FCM V1
+   key (needs a Firebase project; Mr Remind never needed this because it has no server push).
+4. Rebuild + reinstall the iPhone app, rebuild the APK, send a test notification.
+5. `store/` folder with SUBMIT-STEPS.md + build files, like `../reminder_app/store`.
 Also waiting on Amit: company name + support email for /privacy and /support (`LEGAL_ENTITY_NAME`,
 `SUPPORT_EMAIL` in /opt/connect-app/.env); App Store Connect + Play Console app records (docs/STORE_LISTING.md).
 
