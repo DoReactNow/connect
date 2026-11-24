@@ -40,7 +40,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Build Linux packages (AppImage + deb)
+    name: Build Linux package (deb)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,6 @@ jobs:
         with:
           name: Connect-Linux-${{ github.sha }}
           path: |
-            apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
           retention-days: 30
           if-no-files-found: error

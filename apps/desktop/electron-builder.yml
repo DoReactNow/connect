@@ -30,8 +30,9 @@ win:
   target: [nsis]
   # Signing: Azure Trusted Signing or an EV/OV certificate — see docs/PHASE6.md
 linux:
-  # AppImage: one file that runs on almost any Linux (no install). deb: installs on Ubuntu / Debian / Mint.
-  target: [AppImage, deb]
+  # deb: installs on Ubuntu / Debian / Mint (add AppImage here for other Linux). executableName: Linux needs a plain name.
+  target: [deb]
+  executableName: connect
   category: Network;Chat;Office
   maintainer: JD Fusion
   synopsis: Team chat, tasks and leads
