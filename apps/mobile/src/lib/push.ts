@@ -3,8 +3,10 @@ import * as Application from "expo-application";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
+import { router } from "expo-router";
 import { Platform } from "react-native";
 import { api } from "./api";
+import { rpc } from "./rpc";
 
 // Show banners while the app is open too (leads can't wait).
 Notifications.setNotificationHandler({
@@ -16,16 +18,32 @@ export const currentPushToken = () => lastToken;
 
 export type PushHealth = { permission: string; registered: boolean; reason?: string };
 
-/** Ask permission, set up Android channels + the lead Open / Call buttons, and register this phone with Connect. */
+/**
+ * Lock-screen buttons (design MLock / MLeadPush). The worker picks the category per notification:
+ * lead → Open lead / Call; chat → Reply (typed right on the notification) / Mark read; new task → Accept / Open.
+ */
+async function registerCategories() {
+  await Notifications.setNotificationCategoryAsync("lead", [
+    { identifier: "open", buttonTitle: "Open lead", options: { opensAppToForeground: true } },
+    { identifier: "call", buttonTitle: "Call", options: { opensAppToForeground: true } },
+  ]);
+  await Notifications.setNotificationCategoryAsync("chat", [
+    { identifier: "reply", buttonTitle: "Reply", textInput: { submitButtonTitle: "Send", placeholder: "Reply…" }, options: { opensAppToForeground: true } },
+    { identifier: "markread", buttonTitle: "Mark read", options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync("task", [
+    { identifier: "accept", buttonTitle: "Accept", options: { opensAppToForeground: true } },
+    { identifier: "open", buttonTitle: "Open", options: { opensAppToForeground: true } },
+  ]);
+}
+
+/** Ask permission, set up Android channels + the notification buttons, and register this phone with Connect. */
 export async function registerForPush(): Promise<PushHealth> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("leads", { name: "New leads", importance: AndroidImportance.MAX, vibrationPattern: [0, 300, 200, 300], sound: "default" });
     await Notifications.setNotificationChannelAsync("default", { name: "Messages and tasks", importance: AndroidImportance.HIGH });
   }
-  await Notifications.setNotificationCategoryAsync("lead", [
-    { identifier: "open", buttonTitle: "Open", options: { opensAppToForeground: true } },
-    { identifier: "call", buttonTitle: "Call", options: { opensAppToForeground: true } },
-  ]);
+  await registerCategories().catch(() => {});
   let { status } = await Notifications.getPermissionsAsync();
   if (status !== "granted") status = (await Notifications.requestPermissionsAsync()).status;
   if (status !== "granted") return { permission: status, registered: false, reason: "Notifications are switched off for Connect in the phone's Settings." };
@@ -45,4 +63,57 @@ export async function registerForPush(): Promise<PushHealth> {
 export async function unregisterPush() {
   if (lastToken) await api("/api/m/devices", { method: "DELETE", body: JSON.stringify({ token: lastToken }) }).catch(() => {});
   lastToken = null;
+}
+
+/** Open the right screen for a notification URL from the server (same links as the website). */
+export function openPushUrl(url: string | null | undefined, action?: string) {
+  if (!url) return;
+  const lead = url.match(/^\/leads\?id=([0-9a-f-]{36})/i);
+  if (lead) return router.push({ pathname: "/lead/[id]", params: { id: lead[1]!, ...(action === "call" ? { call: "1" } : {}) } });
+  const chat = url.match(/^\/chat\/([0-9a-f-]{36})/i);
+  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]! } });
+  const task = url.match(/[?&]t=([A-Za-z]+-\d+)/);
+  if (task) return router.push(`/task/${task[1]}`);
+  if (url.startsWith("/tasks")) return router.push("/tasks");
+  if (url.startsWith("/leads")) return router.push("/leads");
+}
+
+// A tap can arrive twice (the live listener and "last response" on start-up): run each one once.
+const handled = new Set<string>();
+
+/** A tap on a notification or one of its buttons. */
+export async function handlePushResponse(r: Notifications.NotificationResponse) {
+  const req = r.notification.request;
+  const id = `${req.identifier}:${r.actionIdentifier}`;
+  if (handled.has(id)) return;
+  handled.add(id);
+  const data = (req.content.data ?? {}) as { url?: string; kind?: string };
+  const url = data.url ?? "";
+  const conv = url.match(/^\/chat\/([0-9a-f-]{36})/i)?.[1];
+  const msg = url.match(/[?&]m=([0-9a-f-]{36})/i)?.[1];
+  try {
+    if (r.actionIdentifier === "reply" && conv) {
+      const body = r.userText?.trim();
+      if (body) await rpc("chat.send", { conversationId: conv, body, clientId: `n${Date.now()}`, ...(data.kind === "chat.thread" && msg ? { threadRootId: msg } : {}) });
+      return openPushUrl(data.kind === "chat.thread" && msg ? `/chat/${conv}` : url);
+    }
+    if (r.actionIdentifier === "markread" && conv) {
+      const m = await api<{ messages: { seq: number }[] }>(`/api/chat/conversations/${conv}/messages`);
+      const seq = m.messages.reduce((x, y) => Math.max(x, y.seq), 0);
+      if (seq) await rpc("chat.read", conv, seq);
+      if (data.kind === "chat.thread" && msg) await api(`/api/chat/threads/${msg}`).catch(() => {}); // opening a thread marks it read
+      return;
+    }
+    if (r.actionIdentifier === "accept") {
+      const key = url.match(/[?&]t=([A-Za-z]+-\d+)/)?.[1];
+      if (key) {
+        const t = await api<{ task: { id: string; status: string } }>(`/api/tasks/${encodeURIComponent(key)}`);
+        if (t.task.status === "todo") await rpc("task.status", t.task.id, "in_progress");
+      }
+      return openPushUrl(url);
+    }
+  } catch {
+    // Fall through to opening the screen, where the person can try again.
+  }
+  openPushUrl(url, r.actionIdentifier);
 }

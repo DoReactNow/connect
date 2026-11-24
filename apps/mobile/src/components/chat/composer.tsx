@@ -1,19 +1,43 @@
-import { useState } from "react";
-import { ActivityIndicator, Alert, Pressable, TextInput, View } from "react-native";
+import { router } from "expo-router";
+import { useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { T } from "@/components/ui";
-import { Radius, Spacing } from "@/constants/theme";
+import { Icon } from "@/components/icon";
+import { IconButton } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
-import { showSheet } from "@/lib/sheet";
+import { useMe, usePeople } from "@/lib/me";
+import { EMOJI, showSheet } from "@/lib/sheet";
 import { pickAndUpload, type Uploaded } from "@/lib/upload";
 
-/** Message box: text, attachments (camera / photos / files ≤ 2 MB), and edit mode. */
-export function Composer({ conversationId, placeholder, onSend, editing, onCancelEdit }: { conversationId: string; placeholder: string; onSend: (body: string, attachmentIds: string[]) => Promise<void>; editing?: { body: string } | null; onCancelEdit?: () => void }) {
+/** "@Ravi Kumar" typed or picked → the <@id> token the server reads as a mention (longest names first). */
+export function toMentions(text: string, people: { id: string; name: string }[]) {
+  let out = text;
+  for (const p of [...people].sort((a, b) => b.name.length - a.name.length)) {
+    if (!p.name) continue;
+    const esc = p.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(^|\\s)@${esc}(?=$|[\\s.,!?:;])`, "g"), `$1<@${p.id}>`);
+  }
+  return out;
+}
+/** The reverse, for editing a message: <@id> → "@Name". */
+export const fromMentions = (text: string, name: (id: string) => string) => text.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`);
+
+/**
+ * Message box (design p6.py → mcomposer): round attach button, rounded field with an Emoji button, round Send button.
+ * Attach opens the 5-tile sheet (design MAttach): Camera, Photos, File, Task, Mention. Files ≤ 2 MB.
+ */
+export function Composer({ conversationId, placeholder, onSend, editing, onCancelEdit, onTyping, allowTask = true, top }: {
+  conversationId: string; placeholder: string; onSend: (body: string, attachmentIds: string[]) => Promise<void>; editing?: { body: string } | null; onCancelEdit?: () => void; onTyping?: () => void; allowTask?: boolean; top?: React.ReactNode;
+}) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const [text, setText] = useState(editing?.body ?? "");
+  const people = usePeople();
+  const { me } = useMe();
+  const taskOk = allowTask && me?.role !== "guest";
+  const [text, setText] = useState(editing ? fromMentions(editing.body, people.name) : "");
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [busy, setBusy] = useState(false);
+  const input = useRef<TextInputInstance>(null);
   const attach = (kind: "photo" | "camera" | "file") =>
     void (async () => {
       try {
@@ -26,8 +50,24 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
         setBusy(false);
       }
     })();
+  const insert = (s: string) => {
+    setText((t) => (t && !/\s$/.test(t) ? `${t} ${s}` : `${t}${s}`));
+    setTimeout(() => input.current?.focus(), 80);
+  };
+  const mention = () =>
+    showSheet("Mention someone", people.list.map((p) => ({ label: p.name, icon: "at" as const, onPress: () => insert(`@${p.name} `) })));
+  const openAttach = () =>
+    showSheet(undefined, [], {
+      tiles: [
+        { label: "Camera", icon: "camera", tone: "success", onPress: () => attach("camera") },
+        { label: "Photos", icon: "image", tone: "brand", onPress: () => attach("photo") },
+        { label: "File", icon: "file", tone: "info", onPress: () => attach("file") },
+        ...(taskOk ? [{ label: "Task", icon: "newtask" as const, tone: "warning" as const, onPress: () => router.push({ pathname: "/new-task", params: { conversationId } }) }] : []),
+        { label: "Mention", icon: "at", tone: "danger", onPress: mention },
+      ],
+    });
   const send = async () => {
-    const body = text.trim();
+    const body = toMentions(text.trim(), people.list);
     if (!body && !files.length) return;
     setBusy(true);
     try {
@@ -40,32 +80,49 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
       setBusy(false);
     }
   };
+  const canSend = !!text.trim() || files.length > 0;
   return (
-    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: Spacing.three, paddingTop: Spacing.two, paddingBottom: Math.max(insets.bottom, Spacing.two) }}>
+    <View style={{ borderTopWidth: top ? 0 : 1, borderColor: c.border, backgroundColor: c.surface, paddingBottom: Math.max(insets.bottom, 8) }}>
+      {top}
       {editing && (
-        <View style={{ flexDirection: "row", justifyContent: "space-between", paddingBottom: 4 }}>
-          <T tone="brandText" size={13} weight="600">Editing message</T>
-          <Pressable onPress={onCancelEdit}><T tone="text2" size={13}>Cancel</T></Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
+          <Icon name="edit" size={14} color={c.brandText} />
+          <Text style={{ flex: 1, color: c.brandText, fontSize: 13, fontWeight: "600" }}>Editing message</Text>
+          <Pressable onPress={onCancelEdit} hitSlop={8}><Text style={{ color: c.text2, fontSize: 13 }}>Cancel</Text></Pressable>
         </View>
       )}
       {files.length > 0 && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 12, paddingTop: 8 }}>
           {files.map((f) => (
-            <Pressable key={f.id} onPress={() => setFiles((x) => x.filter((y) => y.id !== f.id))} style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.sm, backgroundColor: c.well }}>
-              <T size={12}>📎 {f.name} ✕</T>
+            <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Remove ${f.name}`} onPress={() => setFiles((x) => x.filter((y) => y.id !== f.id))} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: c.well, borderWidth: 1, borderColor: c.border }}>
+              <Icon name={f.mime.startsWith("image/") ? "image" : "file"} size={14} color={c.text2} />
+              <Text style={{ color: c.text, fontSize: 12, maxWidth: 160 }} numberOfLines={1}>{f.name}</Text>
+              <Icon name="x" size={13} color={c.muted} />
             </Pressable>
           ))}
         </View>
       )}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: Spacing.two }}>
-        {!editing && (
-          <Pressable accessibilityLabel="Attach" onPress={() => showSheet("Attach", [{ label: "Take photo", onPress: () => attach("camera") }, { label: "Photo library", onPress: () => attach("photo") }, { label: "File", onPress: () => attach("file") }])} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
-            <T size={24} tone="text2">＋</T>
-          </Pressable>
-        )}
-        <TextInput accessibilityLabel={placeholder} value={text} onChangeText={setText} placeholder={placeholder} placeholderTextColor={c.muted} multiline style={{ flex: 1, minHeight: 40, maxHeight: 140, borderRadius: Radius.md, borderWidth: 1, borderColor: c.border2, paddingHorizontal: Spacing.three, paddingTop: 10, paddingBottom: 10, color: c.text, fontSize: 16, backgroundColor: c.bg, letterSpacing: 0 }} />
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? "Save" : "Send"} onPress={() => void send()} disabled={busy} style={{ height: 40, paddingHorizontal: Spacing.three, borderRadius: Radius.md, backgroundColor: c.brand, alignItems: "center", justifyContent: "center" }}>
-          {busy ? <ActivityIndicator color={c.onBrand} /> : <T weight="700" style={{ color: c.onBrand }}>{editing ? "Save" : "Send"}</T>}
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8 }}>
+        {!editing && <IconButton icon="plus" label="Add attachment" round filled="hover" onPress={openAttach} />}
+        <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", minHeight: 40, paddingLeft: 14, paddingRight: 4, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2 }}>
+          <TextInput
+            ref={input}
+            accessibilityLabel={placeholder}
+            value={text}
+            onChangeText={(v) => {
+              setText(v);
+              if (v) onTyping?.();
+            }}
+            placeholder={placeholder}
+            placeholderTextColor={c.muted}
+            multiline
+            style={{ flex: 1, minHeight: 38, maxHeight: 140, paddingTop: 9, paddingBottom: 9, color: c.text, fontSize: 15, letterSpacing: 0 }}
+          />
+          <IconButton icon="smile" label="Emoji" size={32} onPress={() => showSheet("Emoji", [], { emojiGrid: { emojis: EMOJI, onPick: (e) => insert(e) } })} />
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? "Save" : "Send"} onPress={() => void send()} disabled={busy || !canSend}
+          style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, backgroundColor: pressed ? c.brandHover : c.brand, alignItems: "center", justifyContent: "center", opacity: canSend || busy ? 1 : 0.5 })}>
+          {busy ? <ActivityIndicator color={c.onBrand} /> : <Icon name={editing ? "check" : "send"} size={18} color={c.onBrand} strokeWidth={2} />}
         </Pressable>
       </View>
     </View>

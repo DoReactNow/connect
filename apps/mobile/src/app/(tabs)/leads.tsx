@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { OrgBadge } from "@/components/kit";
+import { OrgBadge, SiteBadge } from "@/components/kit";
 import { LeadTimer } from "@/components/lead-timer";
 import { Empty, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
@@ -26,8 +26,6 @@ export default function Leads() {
   useRealtime(RealtimeEvent.LeadChanged, () => void refresh().then(() => setNow(Date.now())));
   if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title="Leads aren’t switched on for you" /></SafeAreaView></Screen>;
   const views: [string, string][] = data?.canManage ? [["open", "All open"], ["unassigned", "Unassigned"], ["late", "Late"], ["mine", "Mine"], ["won", "Won"]] : [["open", "My open leads"], ["late", "Late"], ["won", "Won"]];
-  // Site badges as on the web (design: Junkyard Gold amber, Tagore Fusion green, Used Engine Transmission blue)
-  const siteColor = (short: string) => (short === "JG" ? c.warning : short === "TF" ? c.success : short === "UE" || short === "UET" ? c.info : c.brand);
   const statusTone: Record<string, [string, string]> = { new: [c.tint, c.brandText], contacted: [c.infoTint, c.info], quoted: [c.warnTint, c.warning], won: [c.successTint, c.success], lost: [c.dangerTint, c.danger] };
   const ago = (iso: string) => {
     const m = Math.round((now - new Date(iso).getTime()) / 60000);
@@ -60,7 +58,7 @@ export default function Leads() {
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : "transparent" })}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
-                <View style={{ width: 30, height: 30, borderRadius: 8, backgroundColor: siteColor(item.sourceShort), alignItems: "center", justifyContent: "center" }}><T size={12} weight="700" style={{ color: c.surface }}>{item.sourceShort.slice(0, 2)}</T></View>
+                <SiteBadge short={item.sourceShort} />
                 <T weight="700" size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || "Customer"}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
                 {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
                   <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>

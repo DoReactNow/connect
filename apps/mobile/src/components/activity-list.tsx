@@ -1,10 +1,13 @@
 import { RealtimeEvent } from "@connect/shared";
+import { Stack } from "expo-router";
 import { useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
-import { Chip, SectionLabel, initials } from "@/components/kit";
+import { Avatar, Btn, Chip, SectionLabel, TopBar } from "@/components/kit";
 import { Empty, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
+import { api } from "@/lib/api";
+import { badgesChanged } from "@/lib/badges";
 import { useMe } from "@/lib/me";
 import { openUrl } from "@/lib/open-url";
 import { useRealtime } from "@/lib/realtime";
@@ -13,14 +16,20 @@ import { useApi } from "@/lib/use-api";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
 type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number };
+// The board also has "Reactions", but Connect doesn't send reaction notifications, so there's nothing to filter.
 const TYPES = [["all", "All"], ["mentions", "Mentions"], ["threads", "Threads"], ["dms", "DMs"], ["tasks", "Tasks"], ["leads", "Leads"]] as const;
 
-/** Activity feed (design board "Mobile · Activity"): filter chips, Today / Yesterday, kind badges, unread dots. */
-export function ActivityList() {
+/**
+ * Activity feed (design board "Mobile · Activity"): org badge + "Mark all read", filter chips, Today / Yesterday,
+ * the person's avatar with a kind badge, unread rows tinted with a dot.
+ * `tab`: shown as the Activity tab (own title row); otherwise opened from Home's bell (native header).
+ */
+export function ActivityList({ tab }: { tab?: boolean }) {
   const c = useTheme();
-  const { me } = useMe();
+  const { me, meta } = useMe();
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
   const { data, refreshing, reload, refresh, loading } = useApi<{ items: Item[]; counts: Counts }>(`/api/m/activity?type=${type}`);
+  const [marking, setMarking] = useState(false);
   useRealtime(RealtimeEvent.NotificationNew, () => void refresh());
   const tz = me?.timezone ?? "Asia/Kolkata";
   const kind = (k: string): { icon: IconName; color: string } =>
@@ -31,52 +40,81 @@ export function ActivityList() {
   const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? "Today" : k === yestK ? "Yesterday" : new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "short" }).format(new Date(iso)); };
   const items = data?.items ?? [];
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
+  // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
+  const byName = [...(meta?.people ?? [])].sort((a, b) => b.name.length - a.name.length);
+  const actorOf = (title: string) => byName.find((p) => p.name && title.startsWith(p.name)) ?? null;
   const open = (n: Item) => {
-    if (!n.read) void rpc("activity.read", [n.id]).then(refresh);
+    if (!n.read) void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
     if (n.url) openUrl(n.url);
   };
+  const unread = data?.counts.all ?? 0;
+  const markAll = async () => {
+    setMarking(true);
+    try {
+      // The server takes up to 200 ids at a time; a few rounds cover a long backlog.
+      for (let i = 0; i < 5; i++) {
+        const r = await api<{ items: Item[]; counts: Counts }>("/api/m/activity?type=all");
+        const ids = r.items.filter((x) => !x.read).map((x) => x.id);
+        if (!ids.length) break;
+        await rpc("activity.read", ids);
+      }
+      await refresh();
+      badgesChanged();
+    } catch (e) {
+      Alert.alert("Couldn't mark read", e instanceof Error ? e.message : "Try again");
+    } finally {
+      setMarking(false);
+    }
+  };
+  const markBtn = <Btn label="Mark all read" kind="g" height={36} disabled={!unread} busy={marking} onPress={() => void markAll()} />;
   let last = "";
   return (
-    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 32 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingVertical: 10 }}>
-        {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
-      </ScrollView>
-      {items.map((n) => {
-        const d = label(n.at);
-        const header = d !== last ? ((last = d), <SectionLabel key={`h-${n.id}`}>{d}</SectionLabel>) : null;
-        const k = kind(n.kind);
-        return (
-          <View key={n.id}>
-            {header}
-            <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : "Unread: "}${n.title}`}
-              style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
-              {n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? (
-                <View style={{ alignSelf: "flex-start", width: 42, height: 42, borderRadius: 21, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
-                  <Icon name={k.icon} size={20} color={k.color} strokeWidth={2} />
+    <>
+      {tab ? <TopBar title="Activity" org={me?.org.name} right={markBtn} /> : <Stack.Screen options={{ headerRight: () => markBtn }} />}
+      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 32 }} style={{ backgroundColor: c.surface }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
+          {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
+        </ScrollView>
+        {items.map((n) => {
+          const d = label(n.at);
+          const header = d !== last ? ((last = d), <SectionLabel key={`h-${n.id}`}>{d}</SectionLabel>) : null;
+          const k = kind(n.kind);
+          const actor = n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? null : actorOf(n.title);
+          const rest = actor ? n.title.slice(actor.name.length) : null;
+          return (
+            <View key={n.id}>
+              {header}
+              <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : "Unread: "}${n.title}`}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
+                {actor ? (
+                  <View>
+                    <Avatar id={actor.id} name={actor.name} size={40} ring={n.read ? c.surface : c.tint} />
+                    <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
+                      <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
+                    <Icon name={k.icon} size={20} color={k.color} strokeWidth={2} />
+                  </View>
+                )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontSize: 14, lineHeight: 19, color: c.text }} numberOfLines={2}>
+                    {actor ? <Text style={{ fontWeight: "700" }}>{actor.name}</Text> : null}
+                    <Text style={{ fontWeight: actor ? "400" : n.read ? "400" : "700" }}>{actor ? rest : n.title}</Text>
+                  </Text>
+                  {n.body ? <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{n.body}</T> : null}
                 </View>
-              ) : (
-              <View style={{ alignSelf: "flex-start" }}>
-                <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
-                  <T size={14} weight="700" tone="text2">{initials(n.title)}</T>
-                </View>
-                <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: c.surface }}>
-                  <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />
-                </View>
-              </View>
-              )}
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <T size={15} weight={n.read ? "400" : "700"} style={{ flex: 1 }} numberOfLines={2}>{n.title}</T>
+                <View style={{ alignItems: "flex-end", gap: 6 }}>
                   <T size={12} tone="muted">{new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(n.at))}</T>
+                  {!n.read && <View accessibilityLabel="Unread" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
                 </View>
-                {n.body ? <T size={14} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{n.body}</T> : null}
-              </View>
-              {!n.read && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand, marginTop: 6 }} />}
-            </Pressable>
-          </View>
-        );
-      })}
-      {!loading && !items.length && <Empty title="You’re all caught up" />}
-    </ScrollView>
+              </Pressable>
+            </View>
+          );
+        })}
+        {!loading && !items.length && <Empty title="You’re all caught up" />}
+      </ScrollView>
+    </>
   );
 }

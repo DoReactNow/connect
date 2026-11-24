@@ -66,7 +66,9 @@ async function deliver(notificationId: string) {
   let pushed = 0;
   const prefs = await db.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, n.organizationId), eq(schema.notificationPrefs.userId, n.userId)) });
   const status = await db.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, n.organizationId), eq(schema.memberStatus.userId, n.userId)) });
-  const quiet = (inDnd(prefs) || status?.status === "dnd") && !n.kind.startsWith("lead."); // lead alerts always go through
+  // Do not disturb with a "clear after" time (the phone's "Pause notifications for 1 hour") stops silencing once it passes.
+  const dndOn = status?.status === "dnd" && !(status.statusExpiresAt && status.statusExpiresAt.getTime() < Date.now());
+  const quiet = (inDnd(prefs) || dndOn) && !n.kind.startsWith("lead."); // lead alerts always go through
   if (vapidOk && !quiet && pushAllowed(prefs, n.kind, "desktop")) {
     const subs = await db.query.pushSubscriptions.findMany({ where: eq(schema.pushSubscriptions.userId, n.userId) });
     for (const s of subs) {
@@ -108,7 +110,9 @@ async function pushToPhones(userId: string, p: NotificationPayload) {
     sound: "default",
     priority: p.priority === "high" || lead ? "high" : "default",
     channelId: lead ? "leads" : "default",
-    categoryId: lead && /^\/leads\?id=/.test(p.url ?? "") ? "lead" : undefined,
+    // Lock-screen buttons (design MLock / MLeadPush), registered by the app in src/lib/push.ts:
+    // lead → Open lead / Call; chat → Reply (typed) / Mark read; new task → Accept / Open.
+    categoryId: lead && /^\/leads\?id=/.test(p.url ?? "") ? "lead" : p.kind.startsWith("chat.") && /^\/chat\//.test(p.url ?? "") ? "chat" : p.kind === "task.assigned" && /[?&]t=/.test(p.url ?? "") ? "task" : undefined,
     interruptionLevel: lead ? "time-sensitive" : "active",
     ttl: 60 * 60,
   }));

@@ -13,13 +13,29 @@ export type Me = {
   role: string;
   timezone: string;
   theme: "system" | "light" | "dark";
-  status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null };
+  status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null; expiresAt?: string | null };
   statuses?: Record<string, string>; // userId → "available" | "away" | "dnd"
   features: { leads: boolean };
   appLock: "allowed" | "off";
   alerts: Alerts;
 };
-export type Person = { id: string; name: string; email: string; role: string };
+/** You → Pause notifications sets Do not disturb with this status text and an end time. */
+export const PAUSE_TEXT = "Notifications paused";
+/** Paused right now? Returns the end time. */
+export const pausedUntil = (me: Me | null) => {
+  const st = me?.status;
+  if (st?.status !== "dnd" || st.text !== PAUSE_TEXT || !st.expiresAt) return null;
+  const d = new Date(st.expiresAt);
+  return d.getTime() > Date.now() ? d : null;
+};
+/** Custom status text, unless it has expired (the server keeps it until it's replaced). */
+export const liveStatusText = (me: Me | null) => {
+  const st = me?.status;
+  if (!st?.text) return null;
+  if (st.expiresAt && new Date(st.expiresAt).getTime() < Date.now()) return null;
+  return st.text;
+};
+export type Person ={ id: string; name: string; email: string; role: string };
 export type Project = { id: string; name: string; color: string };
 type Meta = { people: Person[]; projects: Project[]; prefix: string; tz: string };
 

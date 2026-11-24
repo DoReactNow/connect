@@ -1,10 +1,10 @@
 import { RealtimeEvent } from "@connect/shared";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Platform, Pressable, RefreshControl, ScrollView, TextInput, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
-import { Avatar, Chip, CountBadge, OrgBadge, SectionLabel } from "@/components/kit";
+import { Avatar, Chip, CountBadge, Fab, IconButton, OrgBadge, SectionLabel } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe, usePeople } from "@/lib/me";
@@ -31,8 +31,14 @@ function when(iso: string | null) {
 }
 
 type Filter = "all" | "unread" | "mentions";
+type Kind = "all" | "channels" | "dms";
+const ANDROID = Platform.OS === "android";
 
-/** Chats (design board "Mobile · Chats"): org badge, search, All / Unread / Mentions, Channels + Direct messages, compose button. */
+/**
+ * Chats (design boards "Mobile · Chats" and "Mobile · Android Chats"): org badge, search, All / Unread / Mentions,
+ * Channels + Direct messages, compose button. Android: 64 px header with Search and More (search opens on tap) and a
+ * wide "New chat" button.
+ */
 export default function Chats() {
   const c = useTheme();
   const { me } = useMe();
@@ -43,7 +49,10 @@ export default function Chats() {
   useRealtime(RealtimeEvent.ChatConversation, () => void refresh());
   useRealtime(RealtimeEvent.ChatRead, () => void refresh());
   const [filter, setFilter] = useState<Filter>("all");
+  const [kind, setKind] = useState<Kind>("all");
   const [q, setQ] = useState("");
+  const [searching, setSearching] = useState(!ANDROID);
+  const search = useRef<TextInputInstance>(null);
   const uid = me?.user.id;
   const title = (cv: Conv) =>
     cv.kind === "channel" || cv.kind === "private" ? cv.name ?? "channel" : (cv.member_ids ?? []).filter((x) => x !== uid).map((x) => people.name(x)).join(", ") || "Note to self";
@@ -54,13 +63,14 @@ export default function Chats() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [all, filter, q, uid, people.list.length],
   );
-  const channels = shown.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-  const dms = shown.filter((cv) => cv.kind === "dm" || cv.kind === "group");
+  const channels = kind === "dms" ? [] : shown.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const dms = kind === "channels" ? [] : shown.filter((cv) => cv.kind === "dm" || cv.kind === "group");
   const unreadN = all.filter((cv) => cv.unread > 0).length;
   const mentionN = all.reduce((n, cv) => n + (cv.mentions ?? 0), 0);
   const open = (cv: Conv) => {
     const other = cv.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : undefined;
-    router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv), ...(other ? { other } : {}) } });
+    const isChannel = cv.kind === "channel" || cv.kind === "private";
+    router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: isChannel ? `# ${cv.name}` : title(cv), ...(other ? { other } : {}), ...(isChannel && cv.member_ids ? { members: String(cv.member_ids.length) } : {}) } });
   };
   const newDm = () =>
     showSheet(
@@ -70,6 +80,13 @@ export default function Chats() {
         onPress: () => void rpc<{ id: string }>("chat.openDirect", [p.id]).then((r) => router.push({ pathname: "/chat/[id]", params: { id: r.id, title: p.name, other: p.id } })),
       })),
     );
+  const filters = () =>
+    showSheet("Show", [
+      { label: "All conversations", icon: "chat", checked: kind === "all", onPress: () => setKind("all") },
+      { label: "Channels", icon: "hash", checked: kind === "channels", onPress: () => setKind("channels") },
+      { label: "Direct messages", icon: "users", checked: kind === "dms", onPress: () => setKind("dms") },
+      { label: "New message", icon: "compose", onPress: newDm },
+    ]);
   const preview = (cv: Conv) => {
     const body = plain(cv.last_body, people.name);
     if (!body) return cv.last_kind === "card" ? "Task card" : "No messages yet"; // same wording as the website
@@ -85,56 +102,72 @@ export default function Chats() {
       <Pressable key={cv.id} onPress={() => open(cv)} accessibilityRole="button" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.hover : "transparent" })}>
         {isChannel ? (
-          <View style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
-            <Icon name={cv.kind === "private" ? "lock" : "hash"} size={cv.kind === "private" ? 20 : 22} color={c.brandText} strokeWidth={1.8} />
+          <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
+            <Icon name={cv.kind === "private" ? "lock" : "hash"} size={cv.kind === "private" ? 20 : 22} color={c.brandText} strokeWidth={2} />
           </View>
         ) : (
-          <Avatar id={other ?? cv.id} name={title(cv)} size={44} presence={other ? presenceOf(other) : null} />
+          <Avatar id={other ?? cv.id} name={title(cv)} size={46} presence={other ? presenceOf(other) : null} />
         )}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-            <T weight="700" size={16} numberOfLines={1} style={{ flex: 1 }}>{title(cv)}{cv.muted ? " 🔕" : ""}</T>
-            <T size={12} tone={bold ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at)}</T>
+            <T weight={bold ? "700" : "600"} size={16} numberOfLines={1} style={{ flex: 1 }}>{title(cv)}{cv.muted ? " 🔕" : ""}</T>
+            <T size={12} tone={bold && !isChannel ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at)}</T>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T size={14} tone={bold ? "text" : "text2"} numberOfLines={1} style={{ flex: 1 }}>{preview(cv)}</T>
-            {(cv.mentions ?? 0) > 0 ? <CountBadge n={cv.mentions!} tone="danger" /> : <CountBadge n={cv.muted ? 0 : cv.unread} />}
+            {(cv.mentions ?? 0) > 0 ? <CountBadge n={cv.mentions!} tone="danger" /> : <CountBadge n={cv.muted ? 0 : cv.unread} tone={isChannel ? "muted" : "brand"} />}
           </View>
         </View>
       </Pressable>
     );
   };
 
+  const searchField = (
+    <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 42, borderRadius: 12, backgroundColor: c.well, paddingHorizontal: 12 }}>
+        <Icon name="search" size={18} color={c.muted} />
+        <TextInput ref={search} value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={c.muted} accessibilityLabel="Search chats" returnKeyType="search" style={{ flex: 1, fontSize: 15, color: c.text, letterSpacing: 0 }} />
+        {ANDROID || q ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Close search" hitSlop={8} onPress={() => { setQ(""); if (ANDROID) setSearching(false); }}>
+            <Icon name="x" size={18} color={c.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+
   return (
     <Screen style={{ backgroundColor: c.surface }}>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 }}>
-          <OrgBadge name={me?.org.name} />
-          <T size={28} weight="700" style={{ flex: 1 }}>Chats</T>
-        </View>
-        <View style={{ paddingHorizontal: 16 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 44, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.well, paddingHorizontal: 12 }}>
-            <Icon name="search" size={18} color={c.muted} />
-            <TextInput value={q} onChangeText={setQ} placeholder="Search" placeholderTextColor={c.muted} accessibilityLabel="Search chats" style={{ flex: 1, fontSize: 16, color: c.text, letterSpacing: 0 }} />
+        {ANDROID ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 64, paddingLeft: 16, paddingRight: 8 }}>
+            <OrgBadge name={me?.org.name} size={36} />
+            <T size={22} weight="600" style={{ flex: 1, marginLeft: 8 }}>Chats</T>
+            <IconButton icon="search" label="Search" size={48} onPress={() => { setSearching(true); setTimeout(() => search.current?.focus(), 60); }} />
+            <IconButton icon="more" label="More" size={48} onPress={filters} />
           </View>
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 6 }}>
-            <Chip label="All" on={filter === "all"} onPress={() => setFilter("all")} />
-            <Chip label="Unread" on={filter === "unread"} onPress={() => setFilter("unread")} count={unreadN} />
-            <Chip label="Mentions" on={filter === "mentions"} onPress={() => setFilter("mentions")} count={mentionN} />
+        ) : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 }}>
+            <OrgBadge name={me?.org.name} size={36} />
+            <T size={26} weight="700" style={{ flex: 1, fontWeight: "800" }}>Chats</T>
+            <IconButton icon="settings" label="Filters" onPress={filters} color={kind === "all" ? undefined : c.brandText} />
           </View>
+        )}
+        {searching && searchField}
+        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+          <Chip label="All" on={filter === "all"} onPress={() => setFilter("all")} />
+          <Chip label="Unread" on={filter === "unread"} onPress={() => setFilter("unread")} count={unreadN} />
+          <Chip label="Mentions" on={filter === "mentions"} onPress={() => setFilter("mentions")} count={mentionN} />
         </View>
         <View style={{ height: 1, backgroundColor: c.border }} />
-        <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
           {channels.length > 0 && <SectionLabel>Channels</SectionLabel>}
           {channels.map(row)}
           {dms.length > 0 && <SectionLabel>Direct messages</SectionLabel>}
           {dms.map(row)}
-          {!loading && !shown.length && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
+          {!loading && !channels.length && !dms.length && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
         </ScrollView>
-        <Pressable onPress={newDm} accessibilityRole="button" accessibilityLabel="New message"
-          style={({ pressed }) => ({ position: "absolute", right: 18, bottom: 104, width: 58, height: 58, borderRadius: 29, backgroundColor: pressed ? c.brandHover : c.brand, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 })}>
-          <Icon name="compose" size={24} color={c.onBrand} strokeWidth={2} />
-        </Pressable>
+        <Fab icon="compose" label={ANDROID ? "New chat" : "New message"} extended={ANDROID} onPress={newDm} />
       </SafeAreaView>
     </Screen>
   );

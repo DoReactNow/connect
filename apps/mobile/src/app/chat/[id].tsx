@@ -3,30 +3,41 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Composer } from "@/components/chat/composer";
-import { MessageRow } from "@/components/chat/message";
+import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
-import { usePresence, useRealtime } from "@/lib/realtime";
+import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
+type Item = { k: string; type: "date"; label: string } | { k: string; type: "new" } | { k: string; type: "msg"; m: ChatMessagePayload; compact: boolean };
 
-/** A conversation (design MConversation): live messages, threads, long-press menu, attachments. */
+/**
+ * A conversation (design MConversation): bubbles with avatars, date and "New messages" dividers, typing line, "Read"
+ * on my newest message, live updates, threads, long-press menu, attachments.
+ */
 export default function Conversation() {
-  const { id, title, other } = useLocalSearchParams<{ id: string; title?: string; other?: string }>();
+  const { id, title, other, members } = useLocalSearchParams<{ id: string; title?: string; other?: string; members?: string }>();
   const c = useTheme();
-  const dot = usePresence()(other);
+  const presenceOf = usePresence();
+  const dot = presenceOf(other);
   const dotLabel = dot === "online" ? "Online" : dot === "away" ? "Away" : dot === "busy" ? "Do not disturb" : dot === "offline" ? "Offline" : null;
   const { me } = useMe();
+  const uid = me?.user.id;
   const people = usePeople();
   const [msgs, setMsgs] = useState<ChatMessagePayload[] | null>(null);
+  const [readSeqs, setReadSeqs] = useState<Record<string, number>>({});
+  const [memberCount, setMemberCount] = useState<number | null>(members ? Number(members) : null);
+  const [firstUnread, setFirstUnread] = useState<number | null>(null); // my read position when the chat opened
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const done = useRef(false);
   const lastRead = useRef(0);
+  const isChannel = (title ?? "").startsWith("#");
+  const { typingIds, ping } = useTyping(id, uid);
 
   const markRead = useCallback((list: ChatMessagePayload[]) => {
     const seq = list.reduce((m, x) => Math.max(m, x.seq), 0);
@@ -37,11 +48,14 @@ export default function Conversation() {
   }, [id]);
 
   useEffect(() => {
-    void api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages`).then((r) => {
+    void api<{ messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number }>(`/api/chat/conversations/${id}/messages`).then((r) => {
       setMsgs(r.messages);
+      if (r.readSeqs) setReadSeqs(r.readSeqs);
+      if (r.memberCount) setMemberCount(r.memberCount);
+      if (uid && r.readSeqs?.[uid] != null) setFirstUnread(r.readSeqs[uid]!);
       markRead(r.messages);
     }).catch(() => setMsgs([]));
-  }, [id, markRead]);
+  }, [id, markRead, uid]);
 
   const upsert = (m: ChatMessagePayload) =>
     setMsgs((list) => {
@@ -51,7 +65,7 @@ export default function Conversation() {
       return [...list, m].sort((a, b) => a.seq - b.seq);
     });
   useRealtime<ChatMessagePayload>(RealtimeEvent.ChatMessage, (m) => {
-    if (m.conversationId !== id || m.threadRootId) return;
+    if (m.conversationId !== id || m.threadRootId) return; // the server re-sends the root with its new reply count
     upsert(m);
     markRead([m]);
   });
@@ -60,6 +74,9 @@ export default function Conversation() {
   });
   useRealtime<{ messageId: string; conversationId: string; reactions: ChatMessagePayload["reactions"] }>(RealtimeEvent.ChatReactions, (p) => {
     if (p.conversationId === id) setMsgs((l) => l?.map((x) => (x.id === p.messageId ? { ...x, reactions: p.reactions } : x)) ?? l);
+  });
+  useRealtime<{ conversationId: string; userId: string; seq: number }>(RealtimeEvent.ChatRead, (p) => {
+    if (p.conversationId === id && p.userId) setReadSeqs((r) => ({ ...r, [p.userId]: Math.max(r[p.userId] ?? 0, p.seq) }));
   });
 
   const older = async () => {
@@ -71,9 +88,30 @@ export default function Conversation() {
     setLoadingOlder(false);
   };
 
-  // Normal (not inverted) list that starts at the newest message — inverted lists trip the iOS 26 edge blur.
-  const data = useMemo(() => msgs ?? [], [msgs]);
-  const listRef = useRef<FlatList<ChatMessagePayload>>(null);
+  // Rows: date dividers between days, "New messages" before the first unread message from someone else.
+  const items = useMemo(() => {
+    const out: Item[] = [];
+    let newShown = false;
+    (msgs ?? []).forEach((m, i) => {
+      const prev = msgs![i - 1];
+      const day = dayLabel(m.createdAt);
+      const newDay = !prev || dayLabel(prev.createdAt) !== day;
+      if (newDay) out.push({ k: `d-${m.id}`, type: "date", label: day });
+      const isNew = !newShown && firstUnread != null && m.seq > firstUnread && m.authorId !== uid && m.kind !== "system";
+      if (isNew) {
+        newShown = true;
+        out.push({ k: `n-${m.id}`, type: "new" });
+      }
+      const compact = !newDay && !isNew && !!prev && prev.authorId === m.authorId && prev.kind !== "system" && m.kind !== "system" && !prev.deletedAt && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000;
+      out.push({ k: m.id, type: "msg", m, compact });
+    });
+    return out;
+  }, [msgs, firstUnread, uid]);
+  // "Read" / "Sent" under my newest message (someone else has read up to it)
+  const myLast = useMemo(() => [...(msgs ?? [])].reverse().find((m) => m.authorId === uid && !m.deletedAt), [msgs, uid]);
+  const readByOthers = myLast ? Object.entries(readSeqs).some(([u, s]) => u !== uid && s >= myLast.seq) : false;
+
+  const listRef = useRef<FlatList<Item>>(null);
   const nearBottom = useRef(true);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -86,55 +124,70 @@ export default function Conversation() {
       setEditing(null);
       return;
     }
+    nearBottom.current = true;
     const r = await rpc<ChatMessagePayload>("chat.send", { conversationId: id, body, attachmentIds, clientId: `m${Date.now()}` });
     if (r && (r as ChatMessagePayload).id) upsert(r as ChatMessagePayload);
   };
+  const subtitle = dotLabel ?? (memberCount ? `${memberCount} ${memberCount === 1 ? "member" : "members"}` : null);
+  const typingNames = typingIds.map((u) => people.name(u).split(" ")[0]!);
+  const threadChannel = isChannel ? title : undefined;
 
   return (
-    <Screen>
+    <Screen style={{ backgroundColor: c.well }}>
       <Stack.Screen
         options={{
           headerShown: true,
           title: title ?? "Conversation",
           headerBackTitle: "Chats",
-          // Direct messages: show whether the other person is around, with the same dot colours as their avatar.
-          ...(dotLabel
-            ? {
-                headerTitle: () => (
-                  <View style={{ alignItems: "center" }}>
-                    <T size={16} weight="700" numberOfLines={1}>{title}</T>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot === "online" ? c.online : dot === "away" ? c.away : dot === "busy" ? c.busy : c.offline }} />
-                      <T size={12} tone="text2">{dotLabel}</T>
-                    </View>
-                  </View>
-                ),
-              }
-            : {}),
+          headerTitle: () => (
+            <View style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
+              <T size={17} weight="700" numberOfLines={1}>{title ?? "Conversation"}</T>
+              {subtitle ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  {dotLabel ? <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: dot === "online" ? c.online : dot === "away" ? c.away : dot === "busy" ? c.busy : c.offline }} /> : null}
+                  <T size={12} tone="text2">{subtitle}</T>
+                </View>
+              ) : null}
+            </View>
+          ),
         }}
       />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
         <FlatList
           ref={listRef}
-          data={data}
-          keyExtractor={(m) => m.id}
+          data={items}
+          keyExtractor={(x) => x.k}
           onScroll={onScroll}
           scrollEventThrottle={100}
           onContentSizeChange={() => {
             if (nearBottom.current) setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 60);
           }}
-          contentContainerStyle={{ paddingBottom: 12 }}
+          contentContainerStyle={{ paddingTop: 4, paddingBottom: 10 }}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           onStartReached={() => void older()}
           onStartReachedThreshold={0.2}
           ListEmptyComponent={msgs ? <Empty title="No messages yet" body="Say hello 👋" /> : undefined}
-          renderItem={({ item, index }) => {
-            const prev = data[index - 1];
-            const compact = !!prev && prev.authorId === item.authorId && prev.kind === "text" && item.kind === "text" && new Date(item.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000;
-            return <MessageRow m={item} me={me?.user.id} name={people.name} compact={compact} onOpenThread={(m) => router.push(`/thread/${m.id}`)} onLongPress={(m) => messageMenu(m, { me: me?.user.id, isAdmin, name: people.name, onEdit: setEditing })} />;
+          ListFooterComponent={<TypingLine names={typingNames} />}
+          renderItem={({ item }) => {
+            if (item.type === "date") return <DateDivider label={item.label} />;
+            if (item.type === "new") return <NewDivider />;
+            const m = item.m;
+            return (
+              <MessageRow
+                m={m}
+                me={uid}
+                name={people.name}
+                compact={item.compact}
+                presence={m.authorId ? presenceOf(m.authorId) : null}
+                receipt={myLast && m.id === myLast.id ? (readByOthers ? "read" : "sent") : null}
+                onReact={(x, e) => void rpc("chat.react", x.id, e).catch(() => {})}
+                onOpenThread={(x) => router.push({ pathname: "/thread/[id]", params: { id: x.id, ...(threadChannel ? { channel: threadChannel } : {}) } })}
+                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing })}
+              />
+            );
           }}
         />
-        <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} />
+        <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping} />
       </KeyboardAvoidingView>
     </Screen>
   );
