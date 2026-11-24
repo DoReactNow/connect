@@ -133,8 +133,8 @@ export function logError(service: ServiceName, message: string, err?: unknown, e
 }
 
 export function installCrashLogging(service: ServiceName) {
-  process.on("unhandledRejection", (reason) => logError(service, "unhandledRejection", reason));
-  process.on("uncaughtException", (err) => {
+  process.on("unhandledRejection", (reason: unknown) => logError(service, "unhandledRejection", reason));
+  process.on("uncaughtException", (err: Error) => {
     logError(service, "uncaughtException", err);
     process.exit(1);
   });

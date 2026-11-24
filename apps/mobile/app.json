@@ -17,7 +17,12 @@
           "tel",
           "telprompt"
         ],
-        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock the app when you switch on App lock."
+        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock the app when you switch on App lock.",
+        "NSCameraUsageDescription": "Connect uses the camera so you can send photos in chat.",
+        "NSPhotoLibraryUsageDescription": "Connect lets you share photos from your library in chat."
+      },
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {
@@ -40,7 +45,27 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "color": "#5B4FE9",
+          "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Connect uses Face ID to unlock the app when you switch on App lock."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Connect lets you share photos from your library in chat.",
+          "cameraPermission": "Connect uses the camera so you can send photos in chat."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

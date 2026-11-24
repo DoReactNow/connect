@@ -181,3 +181,14 @@ export async function saveTaskPrefix(form: FormData): Promise<R> {
   revalidatePath("/settings/tasks");
   return { ok: true, message: `Tasks are now numbered ${prefix}-1, ${prefix}-2, …` };
 }
+
+// ---------- phone app ----------
+
+export async function saveAppLockPolicy(form: FormData): Promise<R> {
+  const { org, user } = await requireAdmin();
+  const appLock = form.get("appLock") === "off" ? "off" : "allowed";
+  await withOrg(org.id, (tx) => tx.insert(schema.orgSettings).values({ organizationId: org.id, appLock }).onConflictDoUpdate({ target: schema.orgSettings.organizationId, set: { appLock, updatedAt: new Date() } }));
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "access.app_lock_saved", data: { appLock } });
+  revalidatePath("/settings/access");
+  return { ok: true, message: appLock === "off" ? "App lock is switched off for everyone." : "People can switch on App lock in the phone app." };
+}

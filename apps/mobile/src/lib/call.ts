@@ -1,0 +1,25 @@
+import { Alert, Linking, Platform } from "react-native";
+import { showSheet } from "./sheet";
+
+/**
+ * Call a customer (decision 4): offer RingCentral when it's installed, the phone's dialer, and — on Android — the
+ * system chooser so any other calling app can be picked. Calls `after` once the person comes back, to log the call.
+ */
+export async function callNumber(phone: string, after?: () => void) {
+  const num = phone.replace(/[^\d+]/g, "");
+  const rc = `rcmobile://call?number=${encodeURIComponent(num)}`;
+  const hasRc = await Linking.canOpenURL(rc).catch(() => false);
+  const open = async (url: string) => {
+    try {
+      await Linking.openURL(url);
+      after?.();
+    } catch {
+      Alert.alert("Couldn't start the call", "That calling app isn't available on this phone.");
+    }
+  };
+  const options: { label: string; url: string }[] = [];
+  if (hasRc || Platform.OS === "android") options.push({ label: "RingCentral", url: rc });
+  options.push({ label: Platform.OS === "ios" ? "Phone" : "Phone / other calling app", url: `tel:${num}` });
+  if (options.length === 1) return open(options[0]!.url);
+  showSheet(`Call ${phone} with…`, options.map((o) => ({ label: o.label, onPress: () => void open(o.url) })));
+}

@@ -30,3 +30,6 @@ next-env.d.ts
 apps/mobile/ios/
 apps/mobile/android/
 apps/mobile/.expo/
+
+# Test app files (APK / IPA) — large, not in git
+builds/

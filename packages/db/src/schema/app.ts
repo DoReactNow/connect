@@ -86,3 +86,24 @@ export const pushSubscriptions = pgTable(
   },
   (t) => [uniqueIndex("push_subscriptions_endpoint_uniq").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
 );
+
+/** Phone app installs (Phase 4) — push goes through Expo's push service to Apple (APNs) / Google (FCM). */
+export const mobileDevices = pgTable(
+  "mobile_devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    token: text("token").notNull(), // ExponentPushToken[…]
+    platform: text("platform").notNull(), // "ios" | "android"
+    deviceName: text("device_name"),
+    appVersion: text("app_version"),
+    createdAt: createdAt(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    lastError: text("last_error"),
+  },
+  (t) => [uniqueIndex("mobile_devices_token_uniq").on(t.token), index("mobile_devices_user_idx").on(t.userId)],
+);
+

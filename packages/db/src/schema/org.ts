@@ -88,6 +88,7 @@ export const orgSettings = pgTable("org_settings", {
   ipMode: text("ip_mode").notNull().default("off"), // "off" | "allowlist" (block rules always apply)
   ipExemptRoles: text("ip_exempt_roles").array().notNull().default(sql`'{owner}'::text[]`),
   ipExemptUserIds: text("ip_exempt_user_ids").array().notNull().default(sql`'{}'::text[]`),
+  appLock: text("app_lock").$type<"allowed" | "off">().notNull().default("allowed"), // phone app fingerprint/face/PIN lock
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });

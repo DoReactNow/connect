@@ -1,33 +1,134 @@
-import { ScrollView, View } from "react-native";
+import { TIMEZONES, tzLabel } from "@connect/shared";
+import { useEffect, useState } from "react";
+import { Alert, Linking, Platform, Pressable, ScrollView, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Card, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 import { authClient } from "@/lib/auth-client";
 import { API_URL } from "@/lib/config";
-import { useApi } from "@/lib/use-api";
+import { useAppLock } from "@/lib/lock";
+import { useMe, type Alerts } from "@/lib/me";
+import { registerForPush, unregisterPush, type PushHealth } from "@/lib/push";
+import { rpc } from "@/lib/rpc";
+import { showSheet } from "@/lib/sheet";
 
 const ROLES: Record<string, string> = { owner: "Owner", admin: "Admin", manager: "Manager", member: "Member", guest: "Guest" };
+const STATUS: [("available" | "away" | "dnd"), string, string][] = [["available", "🟢", "Available"], ["away", "🟡", "Away — no new leads"], ["dnd", "⛔", "Do not disturb"]];
 
-/** You (4.1 shell — status, time zone, notifications and app lock come in 4.6). */
+/** You (design MYou): status, time zone, notifications, app lock, organisation, sign out. */
 export default function You() {
-  const { data: session } = authClient.useSession();
-  const meta = useApi<{ role: string; tz: string }>("/api/tasks/meta");
+  const c = useTheme();
+  const { me, reload } = useMe();
+  const lock = useAppLock();
+  const [health, setHealth] = useState<PushHealth | null>(null);
+  useEffect(() => {
+    void registerForPush().then(setHealth);
+  }, []);
+  if (!me) return <Screen />;
+  const fail = (e: unknown) => Alert.alert("Couldn't save", e instanceof Error ? e.message : "Try again");
+  const save = (fn: () => Promise<unknown>) => void fn().then(() => reload()).catch(fail);
+  const setAlert = (k: keyof Alerts, v: boolean) => {
+    const a = { ...me.alerts, [k]: v };
+    const task = k.startsWith("task");
+    save(() => (task ? rpc("me.taskAlerts", { taskAssigned: a.taskAssigned, taskDueSoon: a.taskDueSoon, taskOverdue: a.taskOverdue, taskComments: a.taskComments, taskReview: a.taskReview }) : rpc("me.chatAlerts", { ...a, keywords: a.keywords.join(", "), dndDays: a.dndDays })));
+  };
+  const setStatus = (s: "available" | "away" | "dnd") =>
+    save(async () => {
+      await rpc("me.status", { status: s });
+      if (me.features.leads && s !== "dnd") await rpc("lead.availability", s);
+    });
+  const sw = (label: string, k: keyof Alerts, hint?: string) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.three }}>
+      <View style={{ flex: 1 }}>
+        <T>{label}</T>
+        {hint ? <T tone="text2" size={12}>{hint}</T> : null}
+      </View>
+      <Switch accessibilityLabel={label} value={Boolean(me.alerts[k])} onValueChange={(v) => setAlert(k, v)} trackColor={{ true: c.brand }} />
+    </View>
+  );
+  const signOut = async () => {
+    await unregisterPush();
+    await authClient.signOut();
+  };
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ padding: Spacing.four, gap: Spacing.four }}>
+        <ScrollView contentContainerStyle={{ padding: Spacing.four, gap: Spacing.four, paddingBottom: 120 }}>
           <T size={30} weight="700">You</T>
-          <Card style={{ gap: Spacing.two }}>
-            <T size={18} weight="700">{session?.user.name || session?.user.email}</T>
-            <T tone="text2">{session?.user.email}</T>
-            {meta.data && <T tone="text2">{ROLES[meta.data.role] ?? meta.data.role} · Time zone {meta.data.tz}</T>}
+          <Card style={{ gap: 4 }}>
+            <T size={18} weight="700">{me.user.name || me.user.email}</T>
+            <T tone="text2">{me.user.email}</T>
+            <T tone="text2">{ROLES[me.role] ?? me.role} at {me.org.name}</T>
           </Card>
-          <View style={{ gap: Spacing.two }}>
-            <Button kind="secondary" label="Sign out" onPress={() => void authClient.signOut()} />
-            <T tone="muted" size={12} style={{ textAlign: "center" }}>Connected to {API_URL.replace(/^https?:\/\//, "")}</T>
-          </View>
+
+          <Section title="Status">
+            {STATUS.map(([k, dot, label]) => (
+              <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: me.status.status === k }} onPress={() => setStatus(k)} style={{ flexDirection: "row", gap: Spacing.two, paddingVertical: 6 }}>
+                <T>{dot}</T>
+                <T weight={me.status.status === k ? "700" : "400"} style={{ flex: 1 }}>{label}</T>
+                {me.status.status === k && <T tone="brandText">✓</T>}
+              </Pressable>
+            ))}
+          </Section>
+
+          <Section title="Time zone">
+            <T tone="text2" size={13}>Due dates and reminders use this. Working the US shift from India? Pick the US zone you work in.</T>
+            <Button kind="secondary" label={tzLabel(me.timezone)} onPress={() => showSheet("Time zone", TIMEZONES.map((z) => ({ label: z.label, onPress: () => save(() => rpc("me.personal", { timezone: z.id })) })))} />
+          </Section>
+
+          <Section title="Notifications on this phone">
+            {health && (
+              <T tone={health.registered ? "success" : "danger"} size={13}>
+                {health.registered ? "✓ This phone gets push notifications" : `Not receiving push: ${health.reason ?? health.permission}`}
+              </T>
+            )}
+            {health && !health.registered && health.permission !== "granted" && <Button kind="secondary" label="Open Settings" onPress={() => void Linking.openSettings()} />}
+            {Platform.OS === "android" && (
+              <View style={{ gap: 4 }}>
+                <T tone="text2" size={13}>Xiaomi, Oppo, Vivo, Realme: allow Connect to run in the background, or lead alerts can arrive late. Settings → Apps → Connect → Battery → No restrictions / Allow background activity.</T>
+                <Button kind="secondary" label="Open app settings" onPress={() => void Linking.openSettings()} />
+              </View>
+            )}
+            {sw("Direct messages", "dms")}
+            {sw("Mentions", "mentions", "@you, @here, @channel")}
+            {sw("Thread replies", "threadReplies")}
+            {sw("Tasks assigned to me", "taskAssigned")}
+            {sw("Task due in 1 hour", "taskDueSoon")}
+            {sw("Overdue tasks", "taskOverdue")}
+            {sw("Task comments", "taskComments")}
+            {sw("Reviews", "taskReview")}
+            <T tone="muted" size={12}>Lead alerts always come through. Quiet hours are set on the website (Settings → Notifications).</T>
+          </Section>
+
+          {me.appLock === "allowed" && (
+            <Section title="App lock">
+              <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.three }}>
+                <T style={{ flex: 1 }}>Ask for Face ID / fingerprint / PIN when Connect opens</T>
+                <Switch accessibilityLabel="App lock" value={lock.enabled} trackColor={{ true: c.brand }} onValueChange={(v) => void lock.setEnabled(v).then((err) => err && Alert.alert(err))} />
+              </View>
+            </Section>
+          )}
+
+          {me.orgs.length > 1 && (
+            <Section title="Organisation">
+              <Button kind="secondary" label={`${me.org.name} ▾`} onPress={() => showSheet("Switch organisation", me.orgs.map((o) => ({ label: o.name, onPress: () => void authClient.organization.setActive({ organizationId: o.id }).then(() => reload()) })))} />
+            </Section>
+          )}
+
+          <Button kind="secondary" label="Sign out" onPress={() => void signOut()} />
+          <T tone="muted" size={12} style={{ textAlign: "center" }}>Connected to {API_URL.replace(/^https?:\/\//, "")}</T>
         </ScrollView>
       </SafeAreaView>
     </Screen>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <Card style={{ gap: Spacing.three }}>
+      <T size={16} weight="700">{title}</T>
+      {children}
+    </Card>
   );
 }

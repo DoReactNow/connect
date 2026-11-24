@@ -28,20 +28,33 @@ lock screen, dark mode.
 - [x] **4.0 Phone sign-in + API**: email-code sign-in that keeps phones signed in (session in the phone's secure
   storage); the same IP rules and roles as the web ("not available on this network" screen). Device registration
   for push moves to 4.2.
-- [~] **4.1 App shell** (`apps/mobile`): Expo SDK 58, tabs (Chats, Leads, Tasks, You), Connect colours from
-  `packages/tokens`, light/dark — done and tested in the iPhone simulator. Still to add: org switcher, offline banner.
-- [ ] **4.2 Push notifications** (Android FCM; Apple APNs when iOS starts): new lead (high priority, with
+- [x] **4.1 App shell** (`apps/mobile`): Expo SDK 58, tabs (Chats, Leads, Tasks, You), Connect colours from
+  `packages/tokens`, light/dark, organisation switcher, offline banner, Connect bottom-sheet menus.
+- [~] **4.2 Push notifications** — built: phone registration (`mobile_devices`), the worker sends through Expo's
+  push service with the same quiet-hours rules, lead alerts as time-sensitive with **Open** / **Call** buttons,
+  tapping a notification opens the lead / chat / task, Notification health in You, background-activity help on
+  Android. **Needs the Testorithm Expo account once** (`apps/mobile/README.md` → 3) before phones receive push.
+  Spec: (Android FCM; Apple APNs when iOS starts): new lead (high priority, with
   **Open** / **Call**), DMs and mentions, task reminders. Notification health + the one-time
   "Allow background activity" step for Xiaomi / Oppo / Vivo phones.
-- [ ] **4.3 Chats**: chat list, conversation, threads, long-press menu (reply, react, copy, pin, create task),
+- [x] **4.3 Chats**: chat list, conversation, threads, long-press menu (reply, react, copy, pin, create task),
   attachments (camera, photos, files ≤ 2 MB), live updates.
-- [ ] **4.4 Leads**: lead list (agents: their own leads), lead detail, reply timer, mark replied / log call,
+- [x] **4.4 Leads**: lead list (agents: their own leads), lead detail, reply timer, mark replied / log call,
   status, notes, follow-up date.
-- [ ] **4.5 Tasks**: My tasks with swipe (done / tomorrow), task detail, quick add with the same `@ # ! +` chips.
-- [ ] **4.6 You**: status (Available / Away), time zone, notification settings, app lock, sign out.
-- [ ] **4.7 iPhone build**: install on Amit's iPhone (Testorithm team), then TestFlight / App Store.
-- [ ] **4.8 Android build**: APK for testing on a colleague's phone, then Play Store.
+- [x] **4.5 Tasks**: My tasks with swipe (done / tomorrow), task detail, quick add with the same `@ # ! +` chips.
+- [x] **4.6 You**: status (Available / Away), time zone, notification settings, app lock, sign out.
+- [~] **4.7 iPhone build**: runs in the iPhone simulator (tested). Install on Amit's iPhone with the Testorithm
+  team — needs the iPhone connected to the Mac (`apps/mobile/README.md` → 2). Then TestFlight / App Store.
+- [~] **4.8 Android build**: test APK built on this Mac (`builds/Connect-android-test.apk`, talks to
+  app.jdconnect.in). Play Store build with Testorithm's upload key after testing.
 - [ ] **4.9 Pilot**: the night shift answers leads from their phones; check every timed lead got a reply in time.
+
+Built and tested 2026-11-24 in the iPhone simulator against the demo seed: sign-in, chats list (live), conversation
+(live messages, reactions, long-press menu, threads, read state), leads (views, reply timer, I called / I texted,
+status, history), My tasks (sections, swipe done / tomorrow, quick add with chips), task detail, You (status, time
+zone, alerts, app lock switch), IP rules ("not available on this network" + recovery), dark mode. Server: `/api/m/rpc`
+(whitelisted website actions), `/api/m/me`, `/api/m/devices`, `/api/leads`, `/api/leads/[id]`; admin setting
+Settings → Access → Phone app lock.
 
 ## Testing
 

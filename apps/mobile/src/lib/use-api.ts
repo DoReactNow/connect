@@ -6,6 +6,7 @@ export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!!path);
+  const [refreshing, setRefreshing] = useState(false);
   const fetchIt = useCallback(async () => {
     if (!path) return;
     try {
@@ -28,9 +29,13 @@ export function useApi<T>(path: string | null) {
       live = false;
     };
   }, [path]);
+  /** Pull-to-refresh: shows the spinner. */
   const reload = useCallback(async () => {
-    setLoading(true);
+    setRefreshing(true);
     await fetchIt();
+    setRefreshing(false);
   }, [fetchIt]);
-  return { data, error, loading, reload };
+  /** Quiet refresh for live updates (no spinner). */
+  const refresh = fetchIt;
+  return { data, error, loading, refreshing, reload, refresh };
 }

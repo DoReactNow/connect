@@ -7,7 +7,7 @@ import { card, fieldBase } from "@/components/ui";
 import { clientIp } from "@/lib/access";
 import { requireOrg } from "@/lib/session";
 import { teamsAndPeople } from "@/lib/tasks";
-import { addIpRule, saveIpPolicy } from "../org-actions";
+import { addIpRule, saveAppLockPolicy, saveIpPolicy } from "../org-actions";
 import { IpRuleRow } from "./rule-row";
 
 const REASONS: Record<string, string> = {
@@ -85,6 +85,14 @@ export default async function AccessSettings() {
           </label>
         </ActionForm>
         <p className="mt-3 text-[12px] text-muted">Tip: open this page from the office and add the address shown above — that’s the office’s internet address. Changes apply within 30 seconds.</p>
+      </section>
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Phone app lock</h2>
+        <p className="mt-1 text-[13px] text-text2">App lock asks for Face ID, fingerprint or the phone’s PIN when Connect opens. It’s optional — each person switches it on in the app (You → App lock).</p>
+        <ActionForm action={saveAppLockPolicy} submitLabel="Save" className="mt-4 flex flex-col gap-2 text-[14px]">
+          <label className="flex items-center gap-3"><input type="radio" name="appLock" value="allowed" defaultChecked={(s?.appLock ?? "allowed") === "allowed"} className={box} />Let people switch on App lock</label>
+          <label className="flex items-center gap-3"><input type="radio" name="appLock" value="off" defaultChecked={s?.appLock === "off"} className={box} />Switch App lock off for everyone</label>
+        </ActionForm>
       </section>
       <p className="text-[12px] text-muted">Locked out? The server administrator can switch IP rules off with CONNECT_IP_RULES_OFF=1 (see DEPLOY.md).</p>
     </div>

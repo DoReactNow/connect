@@ -85,7 +85,54 @@ async function deliver(notificationId: string) {
       }
     }
   }
-  return { pushed, quiet };
+  // 3. Phone app (Phase 4): Expo push service → Apple / Google. Same quiet rules; lead alerts always go through.
+  let phones = 0;
+  if (!quiet) phones = await pushToPhones(n.userId, payload);
+  return { pushed, phones, quiet };
+}
+
+/** Send to every phone the person is signed in on. Lead alerts get Open / Call buttons (category "lead"). */
+async function pushToPhones(userId: string, p: NotificationPayload) {
+  const devices = await db.query.mobileDevices.findMany({ where: eq(schema.mobileDevices.userId, userId) });
+  if (!devices.length) return 0;
+  const lead = p.kind.startsWith("lead.");
+  const messages = devices.map((d) => ({
+    to: d.token,
+    title: p.title,
+    body: p.body ?? undefined,
+    data: { id: p.id, kind: p.kind, url: p.url },
+    sound: "default",
+    priority: p.priority === "high" || lead ? "high" : "default",
+    channelId: lead ? "leads" : "default",
+    categoryId: lead && /^\/leads\?id=/.test(p.url ?? "") ? "lead" : undefined,
+    interruptionLevel: lead ? "time-sensitive" : "active",
+    ttl: 60 * 60,
+  }));
+  try {
+    const res = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
+      body: JSON.stringify(messages),
+    });
+    const json = (await res.json().catch(() => ({}))) as { data?: { status: string; message?: string; details?: { error?: string } }[]; errors?: unknown };
+    if (!res.ok) throw new Error(`Expo push ${res.status}: ${JSON.stringify(json.errors ?? json).slice(0, 300)}`);
+    let ok = 0;
+    for (const [i, t] of (json.data ?? []).entries()) {
+      const d = devices[i]!;
+      if (t.status === "ok") {
+        ok++;
+        await db.update(schema.mobileDevices).set({ lastSuccessAt: new Date(), lastError: null }).where(eq(schema.mobileDevices.id, d.id));
+      } else if (t.details?.error === "DeviceNotRegistered") {
+        await db.delete(schema.mobileDevices).where(eq(schema.mobileDevices.id, d.id)); // app removed / token expired
+      } else {
+        await db.update(schema.mobileDevices).set({ lastError: (t.message ?? t.details?.error ?? "error").slice(0, 300) }).where(eq(schema.mobileDevices.id, d.id));
+      }
+    }
+    return ok;
+  } catch (err) {
+    logError("worker", "phone push failed", err, { userId });
+    return 0;
+  }
 }
 
 const worker = new Worker<DeliverNotificationJob>(
@@ -117,6 +164,9 @@ async function runEffects(fx: Effects) {
 class Permanent extends UnrecoverableError {} // 4xx from the site: BullMQ won't retry
 
 async function syncLead(leadId: string) {
+  // Demo leads (seed) must never reach the real websites
+  const l = await db.query.leads.findFirst({ where: eq(schema.leads.id, leadId), columns: { externalId: true } });
+  if (l?.externalId?.startsWith("seed-")) return { skipped: "demo lead" };
   const req = await buildSyncRequest(db, leadId, appUrl);
   if (!req) return { skipped: true };
   let res: Response;

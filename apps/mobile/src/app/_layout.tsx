@@ -1,11 +1,53 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import * as Notifications from "expo-notifications";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
 import { useColorScheme } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { OfflineBanner } from "@/components/offline-banner";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { AppLock } from "@/lib/lock";
+import { MeProvider, useMe } from "@/lib/me";
+import { registerForPush } from "@/lib/push";
+import { RealtimeProvider } from "@/lib/realtime";
+import { SheetHost } from "@/lib/sheet";
 
 SplashScreen.preventAutoHideAsync();
+
+/** Open the right screen for a notification URL from the server (same links as the website). */
+function openUrl(url: string | null | undefined, action?: string) {
+  if (!url) return;
+  const lead = url.match(/^\/leads\?id=([0-9a-f-]{36})/i);
+  if (lead) return router.push({ pathname: "/lead/[id]", params: { id: lead[1]!, ...(action === "call" ? { call: "1" } : {}) } });
+  const chat = url.match(/^\/chat\/([0-9a-f-]{36})/i);
+  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]! } });
+  const task = url.match(/[?&]t=([A-Za-z]+-\d+)/);
+  if (task) return router.push(`/task/${task[1]}`);
+  if (url.startsWith("/tasks")) return router.push("/tasks");
+  if (url.startsWith("/leads")) return router.push("/leads");
+}
+
+/** Signed-in extras: notification taps, app lock, menus, offline banner. */
+function SignedIn({ children }: { children: React.ReactNode }) {
+  const { me } = useMe();
+  const last = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    void registerForPush();
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => openUrl(r.notification.request.content.data?.url as string | undefined, r.actionIdentifier));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (last) openUrl(last.notification.request.content.data?.url as string | undefined, last.actionIdentifier); // opened from a notification while closed
+  }, [last]);
+  return (
+    <AppLock allowed={me?.appLock !== "off"}>
+      {children}
+      <OfflineBanner />
+      <SheetHost />
+    </AppLock>
+  );
+}
 
 export default function RootLayout() {
   const scheme = useColorScheme();
@@ -17,19 +59,37 @@ export default function RootLayout() {
   }, [isPending]);
   if (isPending) return null;
   const signedIn = !!session;
+  // One stack; guards decide which screens exist (sign-in / blocked by IP rules / the app).
+  const stack = (
+    <Stack screenOptions={{ headerShown: false, headerBackTitle: "Back", headerTransparent: false }}>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && blocked}>
+        <Stack.Screen name="blocked" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !blocked}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="thread/[id]" />
+        <Stack.Screen name="lead/[id]" />
+        <Stack.Screen name="task/[key]" />
+      </Stack.Protected>
+    </Stack>
+  );
   return (
-    <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" />
-        </Stack.Protected>
-        <Stack.Protected guard={signedIn && blocked}>
-          <Stack.Screen name="blocked" options={{ gestureEnabled: false }} />
-        </Stack.Protected>
-        <Stack.Protected guard={signedIn && !blocked}>
-          <Stack.Screen name="(tabs)" />
-        </Stack.Protected>
-      </Stack>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={scheme === "dark" ? DarkTheme : DefaultTheme}>
+        {signedIn ? (
+          <MeProvider key={`${session.session.id}:${blocked ? "blocked" : "ok"}`}>
+            <RealtimeProvider>
+              <SignedIn>{stack}</SignedIn>
+            </RealtimeProvider>
+          </MeProvider>
+        ) : (
+          stack
+        )}
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
