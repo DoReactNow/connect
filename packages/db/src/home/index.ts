@@ -597,3 +597,75 @@ export async function activityUnread(tx: Tx, organizationId: string, userId: str
     .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt)));
   return r!;
 }
+
+// ───────────── Activity preview (design board "Activity": right-hand card) ─────────────
+
+export interface ActivityPreview {
+  conversationId: string;
+  title: string; // "#sales" / "Ravi Kumar" / "Group"
+  kind: string;
+  focusId: string | null;
+  messages: { id: string; authorId: string | null; authorName: string; body: string; at: Date; reactions: { emoji: string; n: number }[] }[];
+}
+
+/**
+ * The conversation around the message an Activity item points to (`/chat/<id>?m=<msgId>`): two messages before it,
+ * the message, and one after — or, for a thread root, the root and its latest replies. Null when the link isn't a
+ * chat link or the person can't read the conversation.
+ */
+export async function activityPreview(tx: Tx, organizationId: string, userId: string, url: string | null): Promise<ActivityPreview | null> {
+  const m = url?.match(/^\/chat\/([0-9a-f-]{36})(?:\?m=([0-9a-f-]{36}))?/i);
+  if (!m) return null;
+  const [, convId, msgId] = m as unknown as [string, string, string | undefined];
+  const conv = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.id, convId), eq(schema.conversations.organizationId, organizationId)) });
+  if (!conv) return null;
+  const member = await tx.query.conversationMembers.findFirst({ where: and(eq(schema.conversationMembers.conversationId, convId), eq(schema.conversationMembers.userId, userId)) });
+  if (!member && conv.kind !== "channel") return null;
+
+  let rows: (typeof schema.messages.$inferSelect)[] = [];
+  const focus = msgId ? await tx.query.messages.findFirst({ where: and(eq(schema.messages.id, msgId), eq(schema.messages.conversationId, convId)) }) : undefined;
+  if (focus && !focus.threadRootId && focus.replyCount > 0) {
+    // thread root: the root + its latest replies
+    const replies = await tx.select().from(schema.messages).where(eq(schema.messages.threadRootId, focus.id)).orderBy(sql`${schema.messages.seq} desc`).limit(3);
+    rows = [focus, ...replies.reverse()];
+  } else if (focus) {
+    const scope = focus.threadRootId ? eq(schema.messages.threadRootId, focus.threadRootId) : isNull(schema.messages.threadRootId);
+    const before = await tx.select().from(schema.messages).where(and(eq(schema.messages.conversationId, convId), scope, lt(schema.messages.seq, focus.seq))).orderBy(sql`${schema.messages.seq} desc`).limit(2);
+    const after = await tx.select().from(schema.messages).where(and(eq(schema.messages.conversationId, convId), scope, gt(schema.messages.seq, focus.seq))).orderBy(sql`${schema.messages.seq} asc`).limit(1);
+    rows = [...before.reverse(), focus, ...after];
+  } else {
+    rows = (await tx.select().from(schema.messages).where(and(eq(schema.messages.conversationId, convId), isNull(schema.messages.threadRootId))).orderBy(sql`${schema.messages.seq} desc`).limit(4)).reverse();
+  }
+  rows = rows.filter((r) => !r.deletedAt && r.kind !== "system");
+
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (r.authorId) ids.add(r.authorId);
+    for (const x of r.body.matchAll(MENTION_RE)) ids.add(x[1]!);
+  }
+  const people = ids.size ? await tx.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, [...ids])) : [];
+  const names = new Map(people.map((p) => [p.id, p.name || p.email]));
+  const rx = rows.length
+    ? await tx.select({ messageId: schema.reactions.messageId, emoji: schema.reactions.emoji, n: sql<number>`count(*)::int` }).from(schema.reactions).where(inArray(schema.reactions.messageId, rows.map((r) => r.id))).groupBy(schema.reactions.messageId, schema.reactions.emoji)
+    : [];
+  let title = conv.name ? `#${conv.name}` : "Conversation";
+  if (conv.kind === "dm" || conv.kind === "group") {
+    const others = (await tx.select({ u: schema.conversationMembers.userId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.conversationId, convId))).map((r) => r.u).filter((u) => u !== userId);
+    const on = others.length ? await tx.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, others)) : [];
+    title = conv.name || on.map((p) => p.name || p.email).join(", ") || "Direct message";
+  }
+  return {
+    conversationId: convId,
+    title,
+    kind: conv.kind,
+    focusId: focus?.id ?? null,
+    messages: rows.map((r) => ({
+      id: r.id,
+      authorId: r.authorId,
+      authorName: r.authorId ? names.get(r.authorId) ?? "Former member" : (r.data as { bot?: { name?: string } } | null)?.bot?.name ?? "Connect",
+      body: plainText(r.body, names).replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/(^|\s)_([^_\n]+)_(?=\s|$)/g, "$1$2").replace(/~([^~\n]+)~/g, "$1").replace(/`([^`\n]+)`/g, "$1"),
+      at: r.createdAt,
+      reactions: rx.filter((x) => x.messageId === r.id).map((x) => ({ emoji: x.emoji, n: x.n })),
+    })),
+  };
+}

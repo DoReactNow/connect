@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
-import { ACTIVITY_TYPES, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
-import { card } from "@/components/ui";
+import { ACTIVITY_TYPES, activityPreview, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
+import { and, eq, isNull } from "drizzle-orm";
+import { schema } from "@connect/db";
+import { Icon, type IconName } from "@/components/icons";
+import { btn } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
 import { MarkAllRead } from "./mark-all-read";
@@ -9,10 +12,20 @@ import { MarkOneRead, MarkShownRead } from "./mark-read";
 
 export const dynamic = "force-dynamic";
 
-const ICON = (k: string) =>
-  k.startsWith("lead.") ? "📋" : k.startsWith("task.") ? "☑" : k === "chat.mention" || k === "task.mention" ? "@" : k === "chat.thread" ? "💬" : k === "chat.dm" ? "✉" : k === "chat.keyword" ? "🔎" : "🔔";
+const KIND_LABEL = (k: string) =>
+  k.startsWith("lead.") ? "Lead" : k === "chat.mention" || k === "task.mention" ? "Mention" : k === "chat.thread" ? "Thread reply" : k === "chat.dm" ? "Direct message" : k.startsWith("task.") ? "Task" : k === "chat.keyword" ? "Keyword" : "Notice";
 
-export default async function Activity({ searchParams }: { searchParams: Promise<{ tab?: string; unread?: string; before?: string }> }) {
+/** Kind → badge icon + colour (design: avatar with a small coloured badge). */
+const KIND = (k: string): { icon: IconName; cls: string } =>
+  k.startsWith("lead.") ? { icon: "target", cls: "bg-danger" }
+  : k === "chat.mention" || k === "task.mention" ? { icon: "at", cls: "bg-brand" }
+  : k === "chat.thread" ? { icon: "thread", cls: "bg-info" }
+  : k === "chat.dm" ? { icon: "chat", cls: "bg-success" }
+  : k.startsWith("task.") ? { icon: "tasks", cls: "bg-info" }
+  : k === "chat.keyword" ? { icon: "search", cls: "bg-warning" }
+  : { icon: "bell", cls: "bg-text2" };
+
+export default async function Activity({ searchParams }: { searchParams: Promise<{ tab?: string; unread?: string; before?: string; n?: string }> }) {
   const sp = await searchParams;
   const { org, user, role } = await requireOrg();
   const db = getDb();
@@ -22,17 +35,27 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const tab = (sp.tab && types.includes(sp.tab as ActivityType) ? sp.tab : "all") as ActivityType;
   const unreadOnly = sp.unread === "1";
   const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? new Date(sp.before) : undefined;
-  const { list, counts, tz } = await withOrg(org.id, async (tx) => ({
-    list: await listActivity(tx, org.id, user.id, { type: tab, unreadOnly, before }),
-    counts: await activityUnread(tx, org.id, user.id),
-    tz: await userTimezone(tx, user.id),
-  }));
-  const href = (p: { tab?: ActivityType; unread?: boolean; before?: string }) => {
+  const selId = sp.n && /^[0-9a-f-]{36}$/i.test(sp.n) ? sp.n : null;
+  const { list, counts, tz, selected, preview } = await withOrg(org.id, async (tx) => {
+    // Opening an item in the preview marks it read
+    if (selId) await tx.update(schema.notifications).set({ readAt: new Date() }).where(and(eq(schema.notifications.id, selId), eq(schema.notifications.userId, user.id), isNull(schema.notifications.readAt)));
+    const list = await listActivity(tx, org.id, user.id, { type: tab, unreadOnly, before });
+    const selected = selId ? (list.rows.find((r) => r.id === selId) ?? (await tx.query.notifications.findFirst({ where: and(eq(schema.notifications.id, selId), eq(schema.notifications.userId, user.id)) })) ?? null) : null;
+    return {
+      list,
+      counts: await activityUnread(tx, org.id, user.id),
+      tz: await userTimezone(tx, user.id),
+      selected,
+      preview: selected ? await activityPreview(tx, org.id, user.id, selected.url) : null,
+    };
+  });
+  const href = (p: { tab?: ActivityType; unread?: boolean; before?: string; n?: string }) => {
     const q = new URLSearchParams();
     const t = p.tab ?? tab;
     if (t !== "all") q.set("tab", t);
     if (p.unread ?? unreadOnly) q.set("unread", "1");
-    if (p.before) q.set("before", p.before);
+    if (p.before ?? (p.n ? sp.before : undefined)) q.set("before", (p.before ?? sp.before)!);
+    if (p.n) q.set("n", p.n);
     const s = q.toString();
     return `/activity${s ? `?${s}` : ""}`;
   };
@@ -51,59 +74,118 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   }
   const unreadShown = list.rows.filter((n) => !n.readAt).map((n) => n.id);
 
+  const time = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+  const ini = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-2 text-[22px] font-bold">Activity</h1>
-        <span className="ml-auto flex items-center gap-1">
-          {tab !== "all" || unreadOnly ? <MarkShownRead ids={unreadShown} /> : null}
-          <MarkAllRead />
-        </span>
-      </div>
-      <nav aria-label="Filter activity" className="flex flex-wrap items-center gap-1.5">
-        {types.map((k) => (
-          <Link key={k} href={href({ tab: k })} aria-current={tab === k ? "page" : undefined} className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ${tab === k ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
-            {ACTIVITY_TYPES[k]}
-            {counts[k] > 0 && <span className="rounded-full bg-brand px-1.5 text-[11px] font-bold text-on-brand tnum">{counts[k]}</span>}
-          </Link>
-        ))}
-        <Link href={href({ unread: !unreadOnly })} role="switch" aria-checked={unreadOnly} className="ml-auto inline-flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-semibold text-text2 hover:bg-hover">
-          <span className={`relative h-5 w-9 rounded-full transition-colors ${unreadOnly ? "bg-brand" : "bg-border2"}`}>
-            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow ${unreadOnly ? "left-[18px]" : "left-0.5"}`} />
-          </span>
-          Unread only
-        </Link>
-      </nav>
-      <section className={`${card} overflow-hidden`}>
-        {groups.map((g) => (
-          <div key={g.label}>
-            <h2 className="bg-well px-4 py-1.5 text-[12px] font-semibold text-muted">{g.label}</h2>
-            <ul>
-              {g.items.map((n) => (
-                <li key={n.id} className={`group flex items-center border-t border-border ${n.readAt ? "" : "bg-tint/40"}`}>
-                  <a href={`/activity/open/${n.id}`} className="flex min-w-0 flex-1 gap-3 px-4 py-3 hover:bg-hover">
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-well text-[14px]" aria-hidden>{ICON(n.kind)}</span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className={`truncate text-[14px] ${n.readAt ? "font-medium" : "font-semibold"}`}>{!n.readAt && <span className="sr-only">Unread: </span>}{n.title}</span>
-                        <span className="shrink-0 text-[12px] text-muted">{new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(n.createdAt)}</span>
-                      </div>
-                      {n.body && <p className="truncate text-[13px] text-text2">{n.body}</p>}
-                    </div>
-                  </a>
-                  {!n.readAt && <span className="pr-3"><MarkOneRead id={n.id} /></span>}
-                </li>
-              ))}
-            </ul>
+    // Design board "Activity": the feed card (460px) + a preview of the selected item, full height beside the rail
+    <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
+      <section aria-label="Activity" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:w-[460px] md:flex-none md:rounded-2xl md:border md:border-border ${selected ? "hidden lg:flex" : ""}`}>
+        <div className="border-b border-border px-4 pt-4 pb-3">
+          <div className="flex items-center gap-2">
+            <h1 className="flex-1 text-[18px] leading-6 font-bold">Activity</h1>
+            {tab !== "all" || unreadOnly ? <MarkShownRead ids={unreadShown} /> : null}
+            <MarkAllRead />
+            <Link href={href({ unread: !unreadOnly })} role="switch" aria-checked={unreadOnly} aria-label="Unread only" title="Unread only"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] ${unreadOnly ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
+              <Icon name="list" size={16} />
+            </Link>
           </div>
-        ))}
-        {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? "No unread activity. " : ""}You’re all caught up.</p>}
+          <nav aria-label="Filter activity" className="mt-3 flex flex-wrap gap-1.5">
+            {types.map((k) => (
+              <Link key={k} href={href({ tab: k })} aria-current={tab === k ? "page" : undefined}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${tab === k ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+                {ACTIVITY_TYPES[k]}
+                {counts[k] > 0 && <span className={`tnum text-[11px] ${tab === k ? "text-brand-text" : "text-muted"}`}>{counts[k]}</span>}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {groups.map((g) => (
+            <div key={g.label}>
+              <h2 className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{g.label}</h2>
+              <ul>
+                {g.items.map((n) => {
+                  const k = KIND(n.kind);
+                  const on = selected?.id === n.id;
+                  return (
+                    <li key={n.id} className="group relative">
+                      {!n.readAt && <span aria-hidden className="absolute top-1/2 left-0.5 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-brand" />}
+                      <Link href={href({ n: n.id })} aria-current={on ? "true" : undefined} className={`flex gap-3 rounded-xl py-2.5 pr-3 pl-3.5 ${on ? "bg-tint" : "hover:bg-hover"}`}>
+                        <span className="relative mt-0.5 inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-hover text-[12px] font-bold text-text2">
+                          {ini(n.title)}
+                          <span aria-hidden className={`absolute -right-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white ring-2 ring-surface ${k.cls}`}><Icon name={k.icon} size={11} strokeWidth={2.4} /></span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className={`min-w-0 flex-1 text-[14px] leading-5 ${n.readAt ? "font-medium text-text" : "font-semibold text-text"}`}>{!n.readAt && <span className="sr-only">Unread: </span>}{n.title}</span>
+                            <span className="tnum shrink-0 text-[12px] text-muted">{time(n.createdAt)}</span>
+                          </span>
+                          {n.body && <span className="mt-0.5 block truncate text-[13px] text-text2">{n.body}</span>}
+                        </span>
+                      </Link>
+                      {!n.readAt && !on && <span className="absolute top-2 right-2 hidden group-hover:block"><MarkOneRead id={n.id} /></span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? "No unread activity. " : ""}You’re all caught up.</p>}
+          {list.more && (
+            <div className="py-3 text-center"><Link href={href({ before: list.rows.at(-1)!.createdAt.toISOString() })} className="text-[13px] font-semibold text-brand-text">Older activity →</Link></div>
+          )}
+        </div>
       </section>
-      {list.more && (
-        <Link href={href({ before: list.rows.at(-1)!.createdAt.toISOString() })} className="self-center text-[13px] font-semibold text-brand-text">
-          Older activity →
-        </Link>
-      )}
+
+      <main className={`min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${selected ? "flex" : "hidden lg:flex"}`}>
+        {!selected ? (
+          <div className="flex h-full items-center justify-center text-[14px] text-muted">Select an item to see it here.</div>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 border-b border-border px-5 py-3.5">
+              <Link href={href({})} aria-label="Back to activity" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+              {preview ? (preview.kind === "dm" || preview.kind === "group" ? <Icon name="chat" size={19} strokeWidth={2} className="text-text2" /> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />) : <Icon name={KIND(selected.kind).icon} size={19} strokeWidth={2} className="text-text2" />}
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-[16px] font-bold">{preview ? preview.title.replace(/^#/, "") : selected.title}</h2>
+                <p className="truncate text-[12px] text-text2">{KIND_LABEL(selected.kind)} · {dayLabel(selected.createdAt)}, {time(selected.createdAt)}</p>
+              </div>
+              <a href={`/activity/open/${selected.id}`} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}>{preview ? "Jump to message" : "Open"}<Icon name="right" size={15} /></a>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-well px-6 py-4">
+              {preview ? (
+                <div className="flex flex-col gap-1">
+                  {preview.messages.map((m) => (
+                    <div key={m.id} className={`-mx-3 flex gap-3 rounded-xl px-3 py-2 ${m.id === preview.focusId ? "bg-tint/70" : ""}`}>
+                      <span className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-full bg-surface text-[12px] font-bold text-text2 ring-1 ring-border">{ini(m.authorName)}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-1 flex items-baseline gap-2"><span className="text-[14px] font-bold">{m.authorName}</span><span className="tnum text-[12px] text-muted">{time(m.at)}</span></div>
+                        <div className="inline-block max-w-[560px] rounded-[4px_14px_14px_14px] border border-border bg-surface px-3.5 py-2.5 text-[14px] leading-5 break-words whitespace-pre-wrap">{m.body || "(attachment)"}</div>
+                        {m.reactions.length > 0 && <div className="mt-1.5 flex gap-1.5">{m.reactions.map((r) => <span key={r.emoji} className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-surface px-[9px] text-[12px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]"><span className="text-[14px]">{r.emoji}</span>{r.n}</span>)}</div>}
+                      </div>
+                    </div>
+                  ))}
+                  {!preview.messages.length && <p className="text-[13px] text-muted">The message isn’t available any more.</p>}
+                </div>
+              ) : (
+                <div className="max-w-[560px] rounded-xl border border-border bg-surface p-4">
+                  <div className="text-[15px] font-bold">{selected.title}</div>
+                  {selected.body && <p className="mt-1 text-[14px] text-text2">{selected.body}</p>}
+                </div>
+              )}
+            </div>
+            {preview && (
+              <div className="border-t border-border px-5 py-3">
+                <a href={`/activity/open/${selected.id}`} className="flex h-11 items-center gap-2 rounded-xl border border-border2 bg-surface px-3.5 text-[14px] text-muted hover:border-brand">
+                  <span className="flex-1">Reply in {preview.title}…</span>
+                  <span className="inline-flex h-8 w-9 items-center justify-center rounded-[10px] bg-brand text-on-brand"><Icon name="send" size={15} strokeWidth={2} /></span>
+                </a>
+              </div>
+            )}
+          </>
+        )}
+      </main>
     </div>
   );
 }

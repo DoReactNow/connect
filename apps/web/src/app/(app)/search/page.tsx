@@ -4,8 +4,9 @@ import { listMyConversations, plainText } from "@connect/db/chat";
 import { dayBounds, searchEverything, type SearchType } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
-import { btn, card, fieldBase } from "@/components/ui";
+import { btn } from "@/components/ui";
 import { orgDirectory } from "@/lib/chat";
+import { Icon } from "@/components/icons";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
 
@@ -71,7 +72,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
   const anything = q || sp.from || sp.mentions || sp.has;
   const total = Object.values(count).reduce((a, b) => a + b, 0);
-  const sel = `${fieldBase} h-8 text-[13px]`;
+  const sel = "h-8 cursor-pointer appearance-none rounded-full border border-border bg-surface pr-7 pl-3 text-[12px] font-semibold text-text2 hover:bg-hover bg-[length:12px] bg-[right_10px_center] bg-no-repeat bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%235A6275%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')]";
+  const chipCheck = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-[12px] font-semibold text-text2 hover:bg-hover has-[:checked]:border-tint has-[:checked]:bg-tint has-[:checked]:text-brand-text";
   const show = (t: SearchType) => (tab === "all" || tab === t) && res.types.includes(t);
   const cap = (t: SearchType) => (tab === "all" ? 5 : 100);
   const more = (t: SearchType) => tab === "all" && count[t] > cap(t) ? <Link href={link({ type: t })} className="mt-2 inline-block text-[13px] font-semibold text-brand-text">All {count[t]} {LABEL[t].toLowerCase()} →</Link> : null;
@@ -79,65 +81,71 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Design board "Search · results": big search field + Close, result tabs with counts, filter chips */}
       <form action="/search" className="flex flex-col gap-3">
-        <div className="flex gap-2">
+        <div className="flex items-center gap-3">
           <label htmlFor="sq" className="sr-only">Search</label>
-          <input id="sq" name="q" type="search" defaultValue={q} autoFocus placeholder={`Search messages, files, people, channels${res.types.includes("tasks") ? ", tasks" : ""}${res.types.includes("leads") ? ", leads" : ""}`} className={`${fieldBase} h-11 w-full text-[15px]`} />
-          <button className={`${btn.primary} h-11 px-4 text-[14px]`}>Search</button>
+          <div className="relative flex-1">
+            <Icon name="search" size={18} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
+            <input id="sq" name="q" type="search" defaultValue={q} autoFocus placeholder={`Search messages, files, people, channels${res.types.includes("tasks") ? ", tasks" : ""}${res.types.includes("leads") ? ", leads" : ""}`}
+              className="h-12 w-full rounded-xl border-2 border-brand bg-surface pr-4 pl-11 text-[15px] outline-none ring-[3px] ring-tint" />
+          </div>
+          <Link href="/" className="inline-flex items-center gap-2 text-[13px] font-semibold text-text2 hover:text-text">Close <kbd className="rounded-md border border-border2 bg-surface px-1.5 font-sans text-[11px]">Esc</kbd></Link>
         </div>
         {tab !== "all" && <input type="hidden" name="type" value={tab} />}
+        <nav aria-label="Result types" className="flex gap-6 overflow-x-auto border-b border-border">
+          {types.map((t) => (
+            <Link key={t} href={link({ type: t === "all" ? "" : t })} aria-current={tab === t ? "page" : undefined} className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-[14px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`}>
+              {LABEL[t]} {t !== "all" && anything ? <span className={`tnum rounded-full px-[7px] py-px text-[11px] font-bold ${tab === t ? "bg-tint text-brand-text" : "bg-hover text-text2"}`}>{count[t]}</span> : null}
+            </Link>
+          ))}
+        </nav>
         <fieldset className="flex flex-wrap items-center gap-2" aria-label="Message filters">
-          <select name="from" aria-label="From" defaultValue={sp.from ?? ""} className={sel}>
-            <option value="">From: anyone</option>
+          <select name="from" aria-label="From" defaultValue={sp.from ?? ""} className={`${sel} ${sp.from ? "border-tint bg-tint text-brand-text" : ""}`}>
+            <option value="">From</option>
             {people.map((p) => <option key={p.id} value={p.id}>From: {p.id === user.id ? "me" : p.name}</option>)}
           </select>
-          <select name="in" aria-label="In" defaultValue={sp.in ?? ""} className={sel}>
-            <option value="">In: anywhere</option>
+          <select name="in" aria-label="In" defaultValue={sp.in ?? ""} className={`${sel} ${sp.in ? "border-tint bg-tint text-brand-text" : ""}`}>
+            <option value="">In</option>
             {convs.map((c) => <option key={c.id} value={c.id}>In: {convName(c.id)}</option>)}
           </select>
-          <select name="date" aria-label="Date" defaultValue={sp.date ?? ""} className={sel}>
-            {Object.entries(DATES).map(([k, l]) => <option key={k} value={k}>Date: {l}</option>)}
+          <select name="date" aria-label="Date" defaultValue={sp.date ?? ""} className={`${sel} ${sp.date ? "border-tint bg-tint text-brand-text" : ""}`}>
+            {Object.entries(DATES).map(([k, l]) => <option key={k} value={k}>{k ? `Date: ${l}` : "Date"}</option>)}
           </select>
-          <label className="flex items-center gap-1 text-[13px] text-text2">After <input type="date" name="after" defaultValue={dateOk(sp.after) ?? ""} className={sel} /></label>
-          <label className="flex items-center gap-1 text-[13px] text-text2">Before <input type="date" name="before" defaultValue={dateOk(sp.before) ?? ""} className={sel} /></label>
-          <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="has" value="file" defaultChecked={sp.has === "file"} /> Has a file</label>
-          <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="mentions" value="me" defaultChecked={sp.mentions === "me"} /> Mentions me</label>
-          <button className={`${btn.secondary} h-8 px-3 text-[13px]`}>Apply</button>
-          {(sp.from || sp.in || sp.date || sp.after || sp.before || sp.has || sp.mentions) && <Link href={link({ from: "", in: "", date: "", after: "", before: "", has: "", mentions: "" })} className="text-[13px] font-semibold text-text2 hover:text-text">Clear filters</Link>}
+          <label className="flex items-center gap-1 text-[12px] font-semibold text-text2">After <input type="date" name="after" defaultValue={dateOk(sp.after) ?? ""} className="h-8 rounded-full border border-border bg-surface px-2.5 text-[12px]" /></label>
+          <label className="flex items-center gap-1 text-[12px] font-semibold text-text2">Before <input type="date" name="before" defaultValue={dateOk(sp.before) ?? ""} className="h-8 rounded-full border border-border bg-surface px-2.5 text-[12px]" /></label>
+          <label className={chipCheck}><input type="checkbox" name="has" value="file" defaultChecked={sp.has === "file"} className="sr-only" /><Icon name="file" size={13} />Has a file</label>
+          <label className={chipCheck}><input type="checkbox" name="mentions" value="me" defaultChecked={sp.mentions === "me"} className="sr-only" /><Icon name="at" size={13} />Mentions me</label>
+          <button className={`${btn.primary} h-8 px-3.5 text-[12px]`}>Apply</button>
+          {(sp.from || sp.in || sp.date || sp.after || sp.before || sp.has || sp.mentions) && <Link href={link({ from: "", in: "", date: "", after: "", before: "", has: "", mentions: "" })} className="text-[12px] font-semibold text-text2 hover:text-text">Clear filters</Link>}
+          {anything ? <span className="tnum ml-auto text-[12px] text-text2">{total} {total === 1 ? "result" : "results"}</span> : null}
         </fieldset>
       </form>
-
-      <nav aria-label="Result types" className="flex gap-4 overflow-x-auto border-b border-border">
-        {types.map((t) => (
-          <Link key={t} href={link({ type: t === "all" ? "" : t })} aria-current={tab === t ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-1 pb-2 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`}>
-            {LABEL[t]} {t !== "all" && anything ? <span className="rounded-full bg-well px-1.5 text-[11px] text-muted tnum">{count[t]}</span> : null}
-          </Link>
-        ))}
-      </nav>
 
       {!anything ? (
         <p className="p-8 text-center text-[13px] text-muted">Type something and press Enter. Tip: use the filters to search one person’s messages or one channel.</p>
       ) : !total ? (
         <p className="p-8 text-center text-[13px] text-muted">Nothing matches “{q}”. Check the spelling, or try fewer filters.</p>
       ) : (
-        <div className={`grid items-start gap-4 ${tab === "all" ? "lg:grid-cols-[minmax(0,1fr)_300px]" : ""}`}>
+        <div className={`grid items-start gap-4 ${tab === "all" ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
           <div className="flex min-w-0 flex-col gap-4">
             {show("messages") && res.messages.length > 0 && (
               <section aria-label="Messages">
                 {tab === "all" && <h2 className={h2}>Messages</h2>}
                 <ul className="flex flex-col gap-2">
                   {res.messages.slice(0, cap("messages")).map((m) => (
-                    <li key={m.id} className={`${card} p-3`}>
-                      <div className="mb-1.5 flex items-center gap-2 text-[12px] text-muted">
-                        <span className="font-semibold text-text2">{convName(m.conversationId)}</span> · {fmtDay(new Date(m.createdAt))}
-                        <Link href={`/chat/${m.conversationId}?m=${m.threadRootId ?? m.id}`} className="ml-auto font-semibold text-brand-text">Jump to message</Link>
+                    <li key={m.id} className="rounded-2xl border border-border bg-surface px-4 py-3.5">
+                      <div className="mb-2 flex items-center gap-1.5 text-[12px] text-text2">
+                        <Icon name="hash" size={13} strokeWidth={2} className="text-muted" />
+                        <span className="font-semibold text-text">{convName(m.conversationId).replace(/^#/, "")}</span> <span className="text-muted">· {fmtDay(new Date(m.createdAt))}</span>
+                        <Link href={`/chat/${m.conversationId}?m=${m.threadRootId ?? m.id}`} className="ml-auto inline-flex items-center gap-1 font-bold text-brand-text">Jump to message<Icon name="right" size={13} /></Link>
                       </div>
                       <div className="flex gap-2.5">
                         <Initials id={m.authorId ?? "x"} name={names.get(m.authorId ?? "") ?? "?"} size={28} />
                         <div className="min-w-0 text-[14px]">
-                          <span className="font-semibold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="text-[12px] text-muted">{fmtTime(new Date(m.createdAt))}</span>
+                          <span className="font-bold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="tnum text-[12px] text-muted">{fmtTime(new Date(m.createdAt))}</span>
                           {m.threadRootId && <span className="ml-1 text-[12px] text-muted">· in a thread</span>}
-                          <p className="break-words whitespace-pre-wrap"><Hl text={plainText(m.body, names)} q={q} /></p>
+                          <p className="mt-0.5 break-words whitespace-pre-wrap"><Hl text={plainText(m.body, names)} q={q} /></p>
                           {m.attachments.length > 0 && <p className="mt-1 text-[12px] text-text2">📎 {m.attachments.map((a) => a.name).join(", ")}</p>}
                         </div>
                       </div>
@@ -148,9 +156,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </section>
             )}
             {show("tasks") && res.tasks.length > 0 && (
-              <section aria-label="Tasks" className={tab === "all" ? "" : `${card} overflow-hidden`}>
+              <section aria-label="Tasks" className={tab === "all" ? "" : `rounded-2xl border border-border bg-surface overflow-hidden`}>
                 {tab === "all" && <h2 className={h2}>Tasks</h2>}
-                <ul className={tab === "all" ? `${card} overflow-hidden` : ""}>
+                <ul className={tab === "all" ? `rounded-2xl border border-border bg-surface overflow-hidden` : ""}>
                   {res.tasks.slice(0, cap("tasks")).map((t) => (
                     <li key={t.id} className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-[13px] first:border-0">
                       <span className="w-14 shrink-0 font-mono text-[12px] text-muted">{t.key}</span>
@@ -166,7 +174,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             {show("leads") && res.leads.length > 0 && (
               <section aria-label="Leads">
                 {tab === "all" && <h2 className={h2}>Leads</h2>}
-                <ul className={`${card} overflow-hidden`}>
+                <ul className={`rounded-2xl border border-border bg-surface overflow-hidden`}>
                   {res.leads.slice(0, cap("leads")).map((l) => (
                     <li key={l.id} className="flex items-center gap-3 border-t border-border px-4 py-2.5 text-[13px] first:border-0">
                       <span className="w-16 shrink-0 font-mono text-[12px] text-muted">{l.label}</span>
@@ -199,8 +207,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
 function Box({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <section className={`${card} p-4`}>
-      {title && <h2 className="mb-2 text-[12px] font-bold tracking-wide text-muted uppercase">{title}</h2>}
+    <section className="rounded-2xl border border-border bg-surface p-4">
+      {title && <h2 className="mb-3 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{title}</h2>}
       {children}
     </section>
   );
@@ -212,7 +220,7 @@ function FileList({ files, convName, q, names, title, moreHref, total }: { files
       <ul className="flex flex-col gap-2">
         {files.map((f) => (
           <li key={f.id} className="flex items-center gap-2 text-[13px]">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-well text-[10px] font-bold text-text2 uppercase">{f.name.split(".").pop()?.slice(0, 4)}</span>
+            <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${/\.(png|jpe?g|gif|webp|heic)$/i.test(f.name) ? "bg-tint text-brand-text" : "bg-danger-tint text-danger"}`}><Icon name={/\.(png|jpe?g|gif|webp|heic)$/i.test(f.name) ? "image" : "file"} size={15} /></span>
             <div className="min-w-0">
               <a href={`/api/chat/files/${f.id}`} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:text-brand-text"><Hl text={f.name} q={q} /></a>
               <span className="text-[12px] text-muted">{names.get(f.uploaderId ?? "")?.split(" ")[0] ?? "Someone"} · {convName(f.conversationId)} · {Math.max(1, Math.round(f.size / 1024))} KB</span>
@@ -251,7 +259,7 @@ function ChannelList({ channels, q, title }: { channels: { id: string; kind: str
       <ul className="flex flex-col gap-2">
         {channels.map((c) => (
           <li key={c.id} className="flex items-center justify-between gap-2 text-[13px]">
-            <Link href={`/chat/${c.id}`} className="truncate font-semibold hover:text-brand-text">{c.kind === "private" ? "🔒 " : "# "}<Hl text={c.name} q={q} /></Link>
+            <Link href={`/chat/${c.id}`} className="flex min-w-0 items-center gap-1.5 truncate font-semibold hover:text-brand-text">{c.kind === "private" ? <span className="text-[11px]">🔒</span> : <Icon name="hash" size={14} strokeWidth={2} className="text-muted" />}<Hl text={c.name} q={q} /></Link>
             <span className="shrink-0 text-[12px] text-muted">{c.members} members{c.is_member ? "" : " · not joined"}</span>
           </li>
         ))}

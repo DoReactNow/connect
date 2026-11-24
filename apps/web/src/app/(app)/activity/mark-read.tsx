@@ -12,7 +12,7 @@ export function MarkOneRead({ id }: { id: string }) {
       onClick={() => start(() => markNotificationsRead([id]))}
       aria-label="Mark as read"
       title="Mark as read"
-      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[13px] text-text2 hover:bg-hover hover:text-text"
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-surface text-[13px] text-text2 shadow-sm hover:bg-hover hover:text-text"
     >
       ✓
     </button>
