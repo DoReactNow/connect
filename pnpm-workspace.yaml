@@ -6,3 +6,5 @@ packages:
 allowBuilds:
   esbuild: true
   msgpackr-extract: true
+  electron: true # apps/desktop: downloads the Electron runtime
+  electron-winstaller: false # Squirrel installer, not used (NSIS)

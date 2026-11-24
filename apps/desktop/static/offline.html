@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Connect — can't reach the server</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Board DError / DOffline. Colours come from packages/tokens (copied to static/tokens.css at build). */
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--c-bg); color: var(--c-text); display: grid; place-items: center; -webkit-app-region: drag; }
+  .card { -webkit-app-region: no-drag; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 14px; padding: 28px; max-width: 440px; margin: 16px; box-shadow: var(--shadow-overlay); }
+  h1 { font-size: 18px; margin: 0 0 8px; }
+  p { color: var(--c-text2); margin: 0 0 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 0; }
+  .primary { background: var(--c-brand); color: var(--c-on-brand); }
+  .primary:hover { background: var(--c-brand-hover); }
+  .secondary { background: var(--c-surface); color: var(--c-text); box-shadow: inset 0 0 0 1px var(--c-border2); }
+  code { display: block; margin-top: 16px; font: 12px ui-monospace, Menlo, monospace; color: var(--c-muted); background: var(--c-well); border-radius: 6px; padding: 8px; word-break: break-all; }
+  .muted { color: var(--c-muted); font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="card" role="alert">
+    <h1>Connect couldn’t reach the server</h1>
+    <p>Your messages are safe. Check your internet or VPN, then try again. If your company uses a proxy, it may be blocking <b id="host">app.jdconnect.in</b>.</p>
+    <div class="row">
+      <button class="primary" id="retry">Retry</button>
+      <button class="secondary" id="copy">Copy details</button>
+      <span class="muted" id="count"></span>
+    </div>
+    <code id="details"></code>
+  </div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const url = q.get("url") || "";
+  try { document.getElementById("host").textContent = new URL(url).host; } catch {}
+  const when = new Date().toLocaleTimeString("en-IN", { hour12: false, timeZone: "Asia/Kolkata" });
+  const details = `${q.get("desc") || "ERR"} (${q.get("code") || "?"}) · ${url} · Connect ${q.get("version") || ""} (desktop) · ${when} IST`;
+  document.getElementById("details").textContent = details;
+  if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+  const retry = () => window.connectDesktop ? window.connectDesktop.retry(url) : location.assign(url);
+  document.getElementById("retry").onclick = retry;
+  document.getElementById("copy").onclick = () => navigator.clipboard.writeText(details);
+  // Retry by itself with a growing wait (8 s, 16 s, … up to 2 min), and as soon as the network comes back.
+  let wait = 8, left = wait;
+  const tick = () => {
+    left -= 1;
+    document.getElementById("count").textContent = `Retrying in ${left}s`;
+    if (left <= 0) { wait = Math.min(wait * 2, 120); left = wait; retry(); }
+  };
+  setInterval(tick, 1000);
+  addEventListener("online", retry);
+</script>
+</body>
+</html>
