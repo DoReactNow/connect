@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { archiveProjectAction } from "@/app/(app)/tasks/actions";
+import { NewTaskButton } from "./new-task-button";
 import { NewProjectDialog } from "./project-dialog";
 import { QuickAdd } from "./quick-add";
 import { TaskBoard } from "./task-board";
@@ -19,11 +20,23 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
   const [assignee, setAssignee] = useState("");
   const [priority, setPriority] = useState("");
   const [showDone, setShowDone] = useState(false);
+  const [label, setLabel] = useState("");
+  const [status, setStatus] = useState("");
+  const [sort, setSort] = useState<"manual" | "due" | "priority" | "newest">("manual");
   const [settings, setSettings] = useState(false);
   const [, start] = useTransition();
   const q = `scope=project&projectId=${project.id}${assignee ? `&assignee=${assignee}` : ""}${priority ? `&priority=${priority}` : ""}${view !== "list" || showDone ? "&includeDone=1" : "&doneDays=3"}`;
   const { tasks, setTasks } = useTaskList(q);
-  const all = tasks ?? [];
+  const loaded = tasks ?? [];
+  const labels = [...new Set(loaded.flatMap((t) => t.labels))].sort();
+  const PRI_RANK: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
+  const all = loaded
+    .filter((t) => (!label || t.labels.includes(label)) && (!status || t.status === status))
+    .sort((a, b) =>
+      sort === "due" ? (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999")
+      : sort === "priority" ? (PRI_RANK[a.priority] ?? 9) - (PRI_RANK[b.priority] ?? 9)
+      : sort === "newest" ? b.number - a.number
+      : a.position - b.position);
   const done = all.filter((t) => t.status === "done").length;
   const pct = all.length ? Math.round((done / all.length) * 100) : 0;
   const tab = (v: View, label: string) => <button type="button" onClick={() => setView(v)} className={`border-b-2 px-1 pb-2 text-[14px] font-semibold ${view === v ? "border-brand text-text" : "border-transparent text-text2"}`}>{label}</button>;
@@ -37,12 +50,15 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         {project.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] text-muted">Archived</span>}
         <span className="text-[13px] text-text2">{all.length} tasks · {pct}% done</span>
         <Faces ids={memberIds} />
+        <div className="ml-auto flex gap-2">
+          {!project.archived && <NewTaskButton projectId={project.id} />}
         {canAdmin && (
-          <div className="ml-auto flex gap-2">
+          <>
             <button type="button" onClick={() => setSettings(true)} className="rounded-md px-3 py-1.5 text-[13px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">Settings</button>
             <button type="button" onClick={() => { if (confirm(project.archived ? "Unarchive this project?" : "Archive this project? Its tasks stay, but it leaves the menu.")) start(async () => { await archiveProjectAction(project.id, !project.archived); router.refresh(); }); }} className="rounded-md px-3 py-1.5 text-[13px] font-semibold text-text2 hover:bg-hover">{project.archived ? "Unarchive" : "Archive"}</button>
-          </div>
+          </>
         )}
+        </div>
       </div>
       {project.description && <p className="mt-1 text-[13px] text-text2">{project.description}</p>}
       <div className="mt-3 flex flex-wrap items-end gap-4 border-b border-border">
@@ -56,6 +72,26 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
             <option value="">Any priority</option>
             {Object.entries(PRIORITY).filter(([k]) => k !== "none").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
+          {labels.length > 0 && (
+            <select aria-label="Filter by label" value={label} onChange={(e) => setLabel(e.target.value)} className={sel}>
+              <option value="">Any label</option>
+              {labels.map((l) => <option key={l} value={l}>+{l}</option>)}
+            </select>
+          )}
+          {view !== "board" && (
+            <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className={sel}>
+              <option value="">Any status</option>
+              {STATUS_ORDER.map((st) => <option key={st} value={st}>{STATUS[st]!.label}</option>)}
+            </select>
+          )}
+          {view === "list" && (
+            <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as never)} className={sel}>
+              <option value="manual">Sort: manual</option>
+              <option value="due">Sort: due date</option>
+              <option value="priority">Sort: priority</option>
+              <option value="newest">Sort: newest</option>
+            </select>
+          )}
           {view === "list" && <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Show all done</label>}
         </div>
       </div>

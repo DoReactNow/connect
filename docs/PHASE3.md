@@ -46,7 +46,7 @@ Sources: [ClickUp review of monday](https://clickup.com/learn/topic/project-mana
 
 ## Steps
 
-Built 2026-11-24 (3.0–3.11). Checks: typecheck, 10 unit + 20 database tests, production build, browser test (quick add, drawer, review, `/task` card in chat, dashboard, teams, IP access).
+Built 2026-11-24 (3.0–3.11); project filters by label/status, sorting, a "New task" form with templates and the templates list were added the same day. Checks: typecheck, 10 unit + 20 database tests, production build, browser test (quick add, drawer, review, `/task` card in chat, dashboard, teams, IP access).
 
 - [x] **3.0 Organisation structure + access**: teams (members, managers), locations, people's location and job title,
   personal time zone, IP rules (allow / block, organisation-wide or per location, exemptions), blocked page, audit.
@@ -66,4 +66,19 @@ Built 2026-11-24 (3.0–3.11). Checks: typecheck, 10 unit + 20 database tests, p
   overdue by person, waiting for review, project progress — scoped to the manager's teams.
 - [x] **3.10 Automations + templates**: simple when/then rules per project or organisation; task templates.
 - [x] **3.11 Phone layout** for My Tasks and quick add.
-- [ ] **3.12 Pilot**: two weeks of lead follow-ups and daily ops in Connect tasks.
+- [~] **3.12 Pilot** — **running 2026-11-24 → 2026-12-08** (ends with the Phase 1 leads pilot). Lead follow-ups and
+  daily operations tracked as tasks in Connect for two weeks.
+  - **Day 1 setup (an owner/admin, ~15 min):**
+    1. Settings → Tasks: check the prefix is `JD`.
+    2. Settings → Teams & locations: add the location(s) (e.g. Noida office, IST), then the teams (e.g. *Sales – Night
+       shift*) with their members and manager. Set each person's location.
+    3. Everyone on the US shift: My profile → Time zone (or keep IST). Settings → Notifications → Tasks: leave on.
+    4. Tasks → Projects → + New: *Daily operations* (whole organisation) and one per team if useful.
+       *Lead follow-ups* is created by itself the first time a lead gets a follow-up date.
+    5. Tasks → Automations: "When a task becomes overdue → notify the assignees' team managers".
+    6. Optional, from the office: Settings → Access → add the office address as **Allow**; switch on "Only from
+       allowed networks" only after one member has tested it from the office **and** from mobile data.
+  - **Daily:** new work goes in as tasks (quick add, `/task` in chat, or ☑ on a message), not in chat alone;
+    managers glance at Tasks → Manager dashboard; leads with a follow-up date show up in *Lead follow-ups*.
+  - **Done when** the two weeks pass with follow-ups and daily ops in Connect, and the problems noted in #general are
+    fixed. Then Phase 3 is complete.

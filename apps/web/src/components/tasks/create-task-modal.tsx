@@ -8,7 +8,7 @@ import { btn, field } from "../ui";
 import { loadTaskMeta, type TaskMeta } from "./task-meta";
 
 /** Create a task — prefilled from a chat message when `from` is given (design TaskFromMessage). */
-export function CreateTaskModal({ onClose, from, onCreated }: { onClose: () => void; from?: { messageId: string; text: string; authorId: string | null; where: string; authorName: string }; onCreated?: (key: string) => void }) {
+export function CreateTaskModal({ onClose, from, onCreated, projectId: initialProject }: { onClose: () => void; projectId?: string; from?: { messageId: string; text: string; authorId: string | null; where: string; authorName: string }; onCreated?: (key: string) => void }) {
   const [meta, setMeta] = useState<TaskMeta | null>(null);
   const [title, setTitle] = useState(from ? from.text.replace(/\s+/g, " ").slice(0, 120) : "");
   const [description, setDescription] = useState(from ? from.text : "");
@@ -16,7 +16,7 @@ export function CreateTaskModal({ onClose, from, onCreated }: { onClose: () => v
   const [due, setDue] = useState("");
   const [allDay, setAllDay] = useState(true);
   const [tz, setTz] = useState("Asia/Kolkata");
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(initialProject ?? "");
   const [priority, setPriority] = useState("none");
   const [review, setReview] = useState(false);
   const [post, setPost] = useState(true);

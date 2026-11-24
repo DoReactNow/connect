@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { TaskRow } from "@connect/db/tasks";
 import { QuickAdd } from "./quick-add";
 import { TaskGroup } from "./task-list";
+import { NewTaskButton } from "./new-task-button";
 import { TasksMobileTabs } from "./tasks-nav";
 import { dayKey, useTaskList, useTasks } from "./task-ui";
 
@@ -33,6 +34,7 @@ export function MyTasks({ scope }: { scope: keyof typeof TITLES }) {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h1 className="text-[22px] font-bold">{TITLES[scope]}</h1>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tasks or JD-12" aria-label="Search tasks" className="ml-auto h-8 w-[200px] rounded-md border border-border2 bg-surface px-2 text-[13px]" />
+        <NewTaskButton />
       </div>
       {scope === "my" && <div className="mb-4"><QuickAdd /></div>}
       {!tasks ? (
