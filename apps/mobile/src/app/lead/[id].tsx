@@ -1,16 +1,17 @@
 import { RealtimeEvent } from "@connect/shared";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, KeyboardAvoidingView, Linking, Platform, ScrollView, View } from "react-native";
-import { LeadTimer } from "@/components/lead-timer";
-import { Button, Card, Field, Screen, T } from "@/components/ui";
-import { Spacing } from "@/constants/theme";
+import { Alert, AppState, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
+import { LeadTimerPill } from "@/components/lead-timer";
+import { Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { callNumber } from "@/lib/call";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
+import { customerTime } from "@/lib/us-time";
 import { useApi } from "@/lib/use-api";
 
 type Detail = {
@@ -21,16 +22,21 @@ type Detail = {
   canEdit: boolean;
   canManage: boolean;
 };
-const STATUSES: [string, string][] = [["new", "New"], ["contacted", "Contacted"], ["quoted", "Quoted"], ["won", "Won"], ["lost", "Lost"]];
+const STATUSES: [string, string, Tone][] = [["new", "New", "brand"], ["contacted", "Contacted", "info"], ["quoted", "Quoted", "warning"], ["won", "Won", "success"], ["lost", "Lost", "danger"]];
 const EVENT: Record<string, string> = { received: "Lead received", duplicate: "Same customer sent it again", created: "Lead received", sync_failed: "Couldn’t update the website", deleted: "Removed on the website", assigned: "Assigned", unassigned: "Unassigned", replied: "Replied", status: "Status changed", note: "Note", missed: "Missed the reply limit", follow_up: "Follow-up set", synced: "Synced to the website", site_update: "Updated on the website" };
 
-/** Lead detail (design MLead): reply timer, Call (RingCentral / dialer / other), log reply, status, note, follow-up. */
+/**
+ * Lead detail (design MLead): site badge + customer name, reply timer and status side by side, Part / Vehicle /
+ * Location (with the customer's local time) / Phone / Note rows, one-tap status chips + note, and a fixed
+ * Call + Save update bar. Text, Email, "I called / I texted", Follow up and Assign are under More (…).
+ */
 export default function LeadDetail() {
   const { id, call } = useLocalSearchParams<{ id: string; call?: string }>();
   const c = useTheme();
   const { me } = useMe();
   const { data, reload, refresh, error } = useApi<Detail>(`/api/leads/${id}`);
   const [note, setNote] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const askedLog = useRef(false);
   useRealtime<{ leadId?: string }>(RealtimeEvent.LeadChanged, (p) => {
@@ -38,6 +44,7 @@ export default function LeadDetail() {
   });
   const tz = me?.timezone ?? "Asia/Kolkata";
   const fmt = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {
@@ -66,65 +73,104 @@ export default function LeadDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call, lead?.phone]);
 
-  if (error) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /><View style={{ padding: Spacing.five }}><T>{error}</T></View></Screen>;
+  if (error) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /><View style={{ padding: 24 }}><T>{error}</T></View></Screen>;
   if (!lead || !data) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /></Screen>;
+  const picked = status ?? lead.status;
+  const changed = picked !== lead.status || !!note.trim();
   const followUps: [string, () => Date | null][] = [
     ["In 1 hour", () => new Date(Date.now() + 3600_000)],
     ["In 3 hours", () => new Date(Date.now() + 3 * 3600_000)],
     ["Tomorrow, same time", () => new Date(Date.now() + 86400_000)],
     ["Clear follow-up", () => null],
   ];
+  const more = () =>
+    showSheet(`LD-${lead.number}`, [
+      ...(lead.phone && data.canEdit ? [{ label: "Text the customer", icon: "chat" as const, onPress: () => void Linking.openURL(`sms:${lead.phone}`) }] : []),
+      ...(lead.email && data.canEdit ? [{ label: "Email the customer", icon: "mail" as const, onPress: () => void Linking.openURL(`mailto:${lead.email}`) }] : []),
+      ...(data.canEdit && !lead.firstReplyAt
+        ? [
+            { label: "I called", icon: "call" as const, hint: "Stops the reply timer", onPress: () => void act(() => rpc("lead.logReply", id, "call"), "Logged — timer stopped") },
+            { label: "I texted", icon: "chat" as const, hint: "Stops the reply timer", onPress: () => void act(() => rpc("lead.logReply", id, "sms"), "Logged — timer stopped") },
+          ]
+        : []),
+      ...(data.canEdit ? [{ label: "Follow up…", icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet("Follow up", followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) }))) }] : []),
+      ...(data.canManage ? [{ label: "Assign…", icon: "userplus" as const, onPress: () => showSheet("Assign to", [...data.members.map((m) => ({ label: m.name, checked: m.id === lead.assignedTo, onPress: () => void act(() => rpc("lead.assign", id, m.id)) })), { label: "Unassign", destructive: true, onPress: () => void act(() => rpc("lead.assign", id, null)) }]) }] : []),
+    ]);
+  const save = () =>
+    void act(async () => {
+      await rpc("lead.update", id, { ...(picked !== lead.status ? { status: picked } : {}), ...(note.trim() ? { note } : {}) });
+      setNote("");
+      setStatus(null);
+    });
+  const local = customerTime(lead.state);
+  const location = [[lead.zip, lead.state].filter(Boolean).join(" "), local].filter(Boolean).join(" · ");
+  const st = STATUSES.find(([k]) => k === lead.status);
   return (
-    <Screen>
-      <Stack.Screen options={{ headerShown: true, title: `LD-${lead.number}` }} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={100}>
-        <ScrollView contentContainerStyle={{ padding: Spacing.four, gap: Spacing.four }}>
-          <Card style={{ gap: Spacing.two }}>
-            <T tone="muted" size={13}>{data.source.name} · {lead.kind.replace("_", " ")} · {fmt(lead.receivedAt)}</T>
-            <T size={22} weight="700">{lead.name || "Customer"}{lead.state ? ` (${lead.state})` : ""}</T>
-            {(lead.vehicle || lead.partType) && <T size={16}>{[lead.vehicle, lead.partType].filter(Boolean).join(" · ")}</T>}
-            {lead.message && <T tone="text2">“{lead.message}”</T>}
-            {lead.timed && <LeadTimer dueAt={lead.replyDueAt} repliedAt={lead.firstReplyAt} size={16} />}
-            <T tone="text2" size={14}>Status: {STATUSES.find(([k]) => k === lead.status)?.[1] ?? lead.status}{lead.followUpAt ? ` · Follow up ${fmt(lead.followUpAt)}` : ""}</T>
-          </Card>
+    <Screen style={{ backgroundColor: c.surface }}>
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          title: `LD-${lead.number}`,
+          headerTitle: () => <T size={13} tone="text2" style={{ fontFamily: "Menlo" }}>LD-{lead.number}</T>,
+          headerRight: () => <IconButton icon="more" label="More" onPress={more} />,
+        }}
+      />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <SiteBadge short={data.source.short} size={44} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }} numberOfLines={2}>{lead.name || "Customer"}</Text>
+              <T size={13} tone="text2">{data.source.name} · {timeOnly(lead.receivedAt)}{lead.kind && lead.kind !== "quote" ? ` · ${lead.kind.replace("_", " ")}` : ""}</T>
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 4, flexWrap: "wrap" }}>
+            {lead.timed ? <LeadTimerPill dueAt={lead.replyDueAt} repliedAt={lead.firstReplyAt} receivedAt={lead.receivedAt} /> : null}
+            {st ? <Pill label={st[1]} tone={st[2]} /> : <Pill label={lead.status} />}
+            {lead.followUpAt ? <Pill icon="clock" label={`Follow up ${fmt(lead.followUpAt)}`} /> : null}
+          </View>
+          {lead.partType ? <KeyValue label="Part" width={96}>{lead.partType}</KeyValue> : null}
+          {lead.vehicle ? <KeyValue label="Vehicle" width={96}>{lead.vehicle}</KeyValue> : null}
+          {location ? <KeyValue label="Location" width={96}>{location}</KeyValue> : null}
+          {lead.phone ? (
+            <KeyValue label="Phone" width={96}>
+              <Pressable accessibilityRole="link" onPress={() => data.canEdit && void callNumber(lead.phone!, afterCall)}><T size={14} weight="600" tone="brandText">{lead.phone}</T></Pressable>
+            </KeyValue>
+          ) : null}
+          {lead.email ? (
+            <KeyValue label="Email" width={96}>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`mailto:${lead.email}`)}><T size={14} weight="600" tone="brandText" numberOfLines={1}>{lead.email}</T></Pressable>
+            </KeyValue>
+          ) : null}
+          {lead.message ? <KeyValue label="Note" width={96} last>{`“${lead.message}”`}</KeyValue> : null}
 
           {data.canEdit ? (
-            <View style={{ gap: Spacing.two }}>
-              {lead.phone && <Button label={`Call ${lead.phone}`} onPress={() => void callNumber(lead.phone!, afterCall)} />}
-              <View style={{ flexDirection: "row", gap: Spacing.two }}>
-                {lead.phone && <View style={{ flex: 1 }}><Button kind="secondary" label="Text" onPress={() => void Linking.openURL(`sms:${lead.phone}`)} /></View>}
-                {lead.email && <View style={{ flex: 1 }}><Button kind="secondary" label="Email" onPress={() => void Linking.openURL(`mailto:${lead.email}`)} /></View>}
+            <>
+              <T size={15} weight="700" style={{ marginTop: 18, marginBottom: 10 }}>Update response</T>
+              <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {STATUSES.map(([k, l]) => <Chip key={k} label={l} on={picked === k} onPress={() => setStatus(k)} />)}
               </View>
-              {!lead.firstReplyAt && (
-                <View style={{ flexDirection: "row", gap: Spacing.two }}>
-                  <View style={{ flex: 1 }}><Button kind="secondary" busy={busy} label="I called" onPress={() => void act(() => rpc("lead.logReply", id, "call"), "Logged — timer stopped")} /></View>
-                  <View style={{ flex: 1 }}><Button kind="secondary" busy={busy} label="I texted" onPress={() => void act(() => rpc("lead.logReply", id, "sms"), "Logged — timer stopped")} /></View>
-                </View>
-              )}
-              <View style={{ flexDirection: "row", gap: Spacing.two }}>
-                <View style={{ flex: 1 }}><Button kind="secondary" label="Status…" onPress={() => showSheet("Status", STATUSES.map(([k, l]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { status: k })) })))} /></View>
-                <View style={{ flex: 1 }}><Button kind="secondary" label="Follow up…" onPress={() => showSheet("Follow up", followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) })))} /></View>
-              </View>
-              {data.canManage && (
-                <Button kind="secondary" label="Assign…" onPress={() => showSheet("Assign to", [...data.members.map((m) => ({ label: m.name, onPress: () => void act(() => rpc("lead.assign", id, m.id)) })), { label: "Unassign", destructive: true, onPress: () => void act(() => rpc("lead.assign", id, null)) }])} />
-              )}
-              <Field accessibilityLabel="Add a note" placeholder="Add a note (e.g. quoted $1,450)" value={note} onChangeText={setNote} multiline style={{ height: 80, paddingTop: 12 }} />
-              <Button kind="secondary" busy={busy} disabled={!note.trim()} label="Save note" onPress={() => void act(async () => { await rpc("lead.update", id, { note }); setNote(""); })} />
-            </View>
+              <TextInput accessibilityLabel="Note" placeholder="What did the customer say?" placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
+                style={{ marginTop: 12, minHeight: 80, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border2, backgroundColor: c.surface, color: c.text, fontSize: 15, lineHeight: 21, textAlignVertical: "top", letterSpacing: 0 }} />
+            </>
           ) : (
-            <T tone="text2">Only the assigned salesperson or a manager can update this lead.</T>
+            <T tone="text2" style={{ marginTop: 16 }}>Only the assigned salesperson or a manager can update this lead.</T>
           )}
 
-          <View style={{ gap: Spacing.two }}>
-            <T size={16} weight="700">History</T>
-            {data.events.slice().reverse().map((e) => (
-              <View key={e.id} style={{ borderLeftWidth: 2, borderColor: c.border2, paddingLeft: Spacing.three, gap: 2 }}>
-                <T size={14} weight="600">{EVENT[e.type] ?? e.type}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
-                <T tone="muted" size={12}>{fmt(e.at)}{e.actorName || e.actor ? ` · ${e.actorName ?? e.actor}` : ""}</T>
-              </View>
-            ))}
-          </View>
+          <T size={15} weight="700" style={{ marginTop: 20, marginBottom: 8 }}>History</T>
+          {data.events.slice().reverse().map((e) => (
+            <View key={e.id} style={{ borderLeftWidth: 2, borderColor: c.border2, paddingLeft: 12, paddingVertical: 4, gap: 2 }}>
+              <T size={14} weight="600">{EVENT[e.type] ?? e.type}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
+              <T tone="muted" size={12}>{fmt(e.at)}{e.actorName || e.actor ? ` · ${e.actorName ?? e.actor}` : ""}</T>
+            </View>
+          ))}
         </ScrollView>
+        {data.canEdit && (
+          <BottomBar>
+            {lead.phone ? <Btn label="Call" icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
+            <Btn label="Save update" kind="p" icon="check" height={48} size={15} flex={1.6} busy={busy} disabled={!changed} onPress={save} />
+          </BottomBar>
+        )}
       </KeyboardAvoidingView>
     </Screen>
   );
