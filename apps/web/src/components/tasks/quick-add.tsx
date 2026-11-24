@@ -1,5 +1,7 @@
 "use client";
 
+import { Icon } from "../icons";
+
 import { useMemo, useState, useTransition } from "react";
 import { parseQuickAdd } from "@connect/db/quickadd";
 import { quickAddAction } from "@/app/(app)/tasks/actions";
@@ -26,8 +28,8 @@ export function QuickAdd({ projectId, conversationId, parentId, placeholder, onA
   const chipCls: Record<string, string> = { person: "bg-tint text-brand-text", project: "bg-info-tint text-info", priority: "bg-warn-tint text-warning", date: "bg-success-tint text-success", label: "bg-well text-text2" };
   return (
     <div>
-      <div className="flex items-center gap-2 rounded-lg border border-border2 bg-surface px-3 focus-within:border-brand">
-        <span className="text-muted">＋</span>
+      <div className="flex items-center gap-2.5 rounded-xl border border-border bg-well px-3.5 focus-within:border-brand focus-within:bg-surface focus-within:ring-[3px] focus-within:ring-tint">
+        <Icon name="plus" size={16} className="text-muted" />
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -41,7 +43,11 @@ export function QuickAdd({ projectId, conversationId, parentId, placeholder, onA
           aria-label="Quick add a task"
           className="h-10 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none"
         />
-        {text.trim() && <button type="button" disabled={pending} onClick={submit} className="rounded-md bg-brand px-3 py-1 text-[13px] font-semibold text-on-brand">{pending ? "Adding…" : "Add"}</button>}
+        {text.trim() ? (
+          <button type="button" disabled={pending} onClick={submit} className="rounded-[8px] bg-brand px-3 py-1 text-[13px] font-semibold text-on-brand">{pending ? "Adding…" : "Add"}</button>
+        ) : (
+          <span className="hidden items-center gap-1.5 text-[12px] text-muted sm:inline-flex"><kbd className="rounded-md border border-border2 bg-surface px-1.5 font-sans text-[11px] font-semibold">↵</kbd>to add</span>
+        )}
       </div>
       {parsed && (parsed.chips.length > 0 || parsed.title) && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">

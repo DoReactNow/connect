@@ -8,7 +8,8 @@ import { NewProjectDialog } from "./project-dialog";
 import { QuickAdd } from "./quick-add";
 import { TaskBoard } from "./task-board";
 import { TaskCalendar } from "./task-calendar";
-import { TaskGroup } from "./task-list";
+import { TaskGroup, TaskTableHead } from "./task-list";
+import { Icon, type IconName } from "../icons";
 import { Faces, PRIORITY, STATUS, STATUS_ORDER, useTaskList, useTasks, type TProject } from "./task-ui";
 
 type View = "list" | "board" | "calendar";
@@ -39,31 +40,46 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
       : a.position - b.position);
   const done = all.filter((t) => t.status === "done").length;
   const pct = all.length ? Math.round((done / all.length) * 100) : 0;
-  const tab = (v: View, label: string) => <button type="button" onClick={() => setView(v)} className={`border-b-2 px-1 pb-2 text-[14px] font-semibold ${view === v ? "border-brand text-text" : "border-transparent text-text2"}`}>{label}</button>;
-  const sel = "h-8 rounded-md border border-border2 bg-surface px-2 text-[13px]";
+  const sel = "h-9 rounded-[10px] border border-border2 bg-surface px-2.5 text-[13px] font-semibold text-text";
+  const segBtn = (v: View, label: string, icon: IconName) => (
+    <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-semibold ${view === v ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>
+      <Icon name={icon} size={15} />{label}
+    </button>
+  );
 
   return (
-    <div className={view === "board" ? "" : "mx-auto max-w-5xl"}>
+    // Design board "Project board": project card with header (icon, name, channel, progress, people, List/Board/Calendar)
+    <div>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="h-4 w-4 rounded" style={{ background: project.color }} />
-        <h1 className="text-[22px] font-bold">{project.name}</h1>
-        {project.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] text-muted">Archived</span>}
-        <span className="text-[13px] text-text2">{all.length} tasks · {pct}% done</span>
-        <Faces ids={memberIds} />
-        <div className="ml-auto flex gap-2">
-          {!project.archived && <NewTaskButton projectId={project.id} />}
+        <span className="flex h-[38px] w-[38px] flex-none items-center justify-center rounded-[11px] text-white" style={{ background: project.color }}><Icon name="tasks" size={19} strokeWidth={2} /></span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="truncate text-[20px] leading-[27px] font-bold">{project.name}</h1>
+            {project.archived && <span className="rounded-full bg-hover px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
+          </div>
+          <div className="mt-0.5 flex items-center gap-2 text-[12px] text-text2">
+            {project.channelId && <a href={`/chat/${project.channelId}`} className="inline-flex h-[22px] items-center gap-1 rounded-full px-2 font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"><Icon name="hash" size={12} strokeWidth={2} />channel</a>}
+            <span className="tnum">{all.length} tasks · {pct}% done</span>
+          </div>
+        </div>
+        <span className="flex-1" />
+        <Faces ids={memberIds} size={28} />
+        <div role="group" aria-label="View" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
+          {segBtn("list", "List", "list")}{segBtn("board", "Board", "apps")}{segBtn("calendar", "Calendar", "calendar")}
+        </div>
         {canAdmin && (
           <>
-            <button type="button" onClick={() => setSettings(true)} className="rounded-md px-3 py-1.5 text-[13px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">Settings</button>
-            <button type="button" onClick={() => { if (confirm(project.archived ? "Unarchive this project?" : "Archive this project? Its tasks stay, but it leaves the menu.")) start(async () => { await archiveProjectAction(project.id, !project.archived); router.refresh(); }); }} className="rounded-md px-3 py-1.5 text-[13px] font-semibold text-text2 hover:bg-hover">{project.archived ? "Unarchive" : "Archive"}</button>
+            <button type="button" onClick={() => setSettings(true)} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-text shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover"><Icon name="settings" size={15} />Settings</button>
+            <button type="button" onClick={() => { if (confirm(project.archived ? "Unarchive this project?" : "Archive this project? Its tasks stay, but it leaves the menu.")) start(async () => { await archiveProjectAction(project.id, !project.archived); router.refresh(); }); }} className="inline-flex h-9 items-center rounded-[10px] px-3 text-[13px] font-semibold text-text2 hover:bg-hover">{project.archived ? "Unarchive" : "Archive"}</button>
           </>
         )}
-        </div>
+        {!project.archived && <NewTaskButton projectId={project.id} />}
       </div>
       {project.description && <p className="mt-1 text-[13px] text-text2">{project.description}</p>}
-      <div className="mt-3 flex flex-wrap items-end gap-4 border-b border-border">
-        {tab("list", "List")}{tab("board", "Board")}{tab("calendar", "Calendar")}
-        <div className="mb-2 ml-auto flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Icon name="settings" size={15} className="text-muted" /><span className="text-[13px] font-semibold text-text2">Filter</span>
           <select aria-label="Filter by person" value={assignee} onChange={(e) => setAssignee(e.target.value)} className={sel}>
             <option value="">Everyone</option>
             {[...people.values()].map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -92,7 +108,7 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
               <option value="newest">Sort: newest</option>
             </select>
           )}
-          {view === "list" && <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Show all done</label>}
+          {view === "list" && <label className="flex items-center gap-1.5 text-[13px] text-text2"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} className="h-4 w-4 accent-[var(--c-brand)]" />Show all done</label>}
         </div>
       </div>
       <div className="mt-4">
@@ -101,7 +117,8 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         ) : view === "list" ? (
           <>
             <div className="mb-4"><QuickAdd projectId={project.id} placeholder={`Add a task to ${project.name}`} /></div>
-            {STATUS_ORDER.map((s) => <TaskGroup key={s} title={STATUS[s]!.label} tasks={all.filter((t) => t.status === s)} showProject={false} />)}
+            <TaskTableHead showProject={false} />
+            <div className="pt-1">{STATUS_ORDER.map((s) => <TaskGroup key={s} title={STATUS[s]!.label} tasks={all.filter((t) => t.status === s)} showProject={false} />)}</div>
             {!all.length && <p className="rounded-xl border border-border bg-surface p-8 text-center text-[14px] text-muted">No tasks yet — add the first one above.</p>}
           </>
         ) : view === "board" ? (

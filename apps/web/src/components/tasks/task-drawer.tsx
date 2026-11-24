@@ -17,6 +17,7 @@ import {
 } from "@/app/(app)/tasks/actions";
 import { fieldBase } from "../ui";
 import { QuickAdd } from "./quick-add";
+import { Icon } from "../icons";
 import { Faces, PRIORITY, STATUS, STATUS_ORDER, fmtDue, toLocalInput, useTasks } from "./task-ui";
 import { TaskRowView } from "./task-list";
 
@@ -71,6 +72,9 @@ export function TaskDrawer() {
   }, [key, openTask]);
   if (!key) return null;
   return (
+    <>
+    {/* Design board "Task drawer": the page dims behind the drawer; click outside to close */}
+    <div aria-hidden onClick={() => openTask(null)} className="fixed inset-0 z-20 hidden bg-black/20 sm:block" />
     <aside className="fixed inset-x-0 top-14 bottom-0 z-30 flex flex-col border-l border-border bg-surface shadow-overlay sm:left-auto sm:w-[560px] md:top-0" aria-label="Task">
       {!d ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-[14px] text-muted">
@@ -81,6 +85,7 @@ export function TaskDrawer() {
         <DrawerBody d={d} reload={load} />
       )}
     </aside>
+    </>
   );
 }
 
@@ -116,8 +121,8 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
   const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt));
   const project = projects.find((p) => p.id === t.projectId);
   const watching = d.watcherIds.includes(me.id);
-  const label = "text-[12px] font-semibold text-muted";
-  const sel = `${fieldBase} h-8 text-[13px]`;
+  const label = "text-[13px] text-text2";
+  const sel = `${fieldBase} h-8 rounded-[10px] text-[13px]`;
 
   async function upload(files: FileList) {
     for (const f of Array.from(files)) {
@@ -136,41 +141,44 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
 
   return (
     <>
-      <header className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <span className="font-mono text-[13px] text-muted">{t.key}</span>
-        {project && <span className="inline-flex items-center gap-1 text-[13px] text-text2"><span className="h-2 w-2 rounded-full" style={{ background: project.color }} />{project.name}</span>}
-        {d.parent && <button type="button" onClick={() => openTask(d.parent!.key)} className="truncate text-[13px] text-brand-text">⤴ {d.parent.key}</button>}
-        <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={() => run(() => watchAction(t.id, !watching))} className="rounded-md px-2 py-1 text-[12px] font-semibold text-text2 hover:bg-hover">{watching ? "👁 Watching" : "Watch"}</button>
-          <button type="button" onClick={() => void navigator.clipboard.writeText(`${location.origin}/tasks?t=${t.key}`)} className="rounded-md px-2 py-1 text-[12px] text-text2 hover:bg-hover" title="Copy link">🔗</button>
-          <button type="button" onClick={() => openTask(null)} aria-label="Close task" className="rounded-md px-2 py-1 text-text2 hover:bg-hover">✕</button>
+      <header className="flex items-center gap-1.5 px-5 pt-3.5 pb-1">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[12px] text-text2">
+          {project && <span className="inline-flex min-w-0 items-center gap-1.5"><span className="h-2 w-2 flex-none rounded-full" style={{ background: project.color }} /><span className="truncate">{project.name}</span></span>}
+          {project && <Icon name="right" size={12} className="text-muted" />}
+          {d.parent && <><button type="button" onClick={() => openTask(d.parent!.key)} className="font-mono text-brand-text hover:underline">{d.parent.key}</button><Icon name="right" size={12} className="text-muted" /></>}
+          <span className="font-mono text-muted">{t.key}</span>
+        </nav>
+        <div className="ml-auto flex items-center gap-0.5">
+          <button type="button" onClick={() => run(() => watchAction(t.id, !watching))} aria-pressed={watching} className={`inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${watching ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}><Icon name="bell" size={14} strokeWidth={2} />{watching ? "Following" : "Follow"}</button>
+          <button type="button" onClick={() => void navigator.clipboard.writeText(`${location.origin}/tasks?t=${t.key}`)} aria-label="Copy link" title="Copy link" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="link" size={17} /></button>
+          <button type="button" onClick={() => openTask(null)} aria-label="Close task" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3">
+      <div className="flex-1 overflow-y-auto px-5 pt-1 pb-4">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => title.trim() && title !== t.title && patch({ title })}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           aria-label="Title"
-          className="w-full rounded-md bg-transparent px-1 py-1 text-[19px] font-bold outline-none hover:bg-hover focus:bg-well"
+          className="-mx-1.5 w-[calc(100%+12px)] rounded-[10px] bg-transparent px-1.5 py-1 text-[22px] leading-7 font-bold outline-none hover:bg-hover focus:bg-well"
         />
 
         {/* Status + review */}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <select aria-label="Status" value={t.status} disabled={pending} onChange={(e) => run(() => setStatusAction(t.id, e.target.value as never))} className={`rounded-full px-3 py-1 text-[13px] font-semibold ${STATUS[t.status]?.cls}`}>
+          <select aria-label="Status" value={t.status} disabled={pending} onChange={(e) => run(() => setStatusAction(t.id, e.target.value as never))} className={`h-8 rounded-[10px] px-2.5 text-[13px] font-semibold ${STATUS[t.status]?.cls}`}>
             {STATUS_ORDER.map((s) => <option key={s} value={s}>{STATUS[s]!.label}</option>)}
           </select>
           {t.status !== "done" && t.status !== "in_review" && (
-            <button type="button" disabled={pending} onClick={() => run(() => setStatusAction(t.id, "done"))} className="rounded-md bg-success px-3 py-1 text-[13px] font-semibold text-white">
-              {t.requiresReview && !isReviewer ? "Send for review" : "Mark done"}
+            <button type="button" disabled={pending} onClick={() => run(() => setStatusAction(t.id, "done"))} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[13px] font-semibold text-on-brand hover:bg-brand-hover">
+              <Icon name="check" size={14} strokeWidth={2.4} />{t.requiresReview && !isReviewer ? "Send for review" : "Mark done"}
             </button>
           )}
           {t.status === "in_review" && isReviewer && (
             <>
-              <button type="button" disabled={pending} onClick={() => run(() => setStatusAction(t.id, "done"))} className="rounded-md bg-success px-3 py-1 text-[13px] font-semibold text-white">Approve</button>
-              <button type="button" disabled={pending} onClick={() => setSendBack("")} className="rounded-md px-3 py-1 text-[13px] font-semibold text-danger shadow-[inset_0_0_0_1px_var(--c-border)]">Send back</button>
+              <button type="button" disabled={pending} onClick={() => run(() => setStatusAction(t.id, "done"))} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[13px] font-semibold text-on-brand hover:bg-brand-hover"><Icon name="check" size={14} strokeWidth={2.4} />Approve</button>
+              <button type="button" disabled={pending} onClick={() => setSendBack("")} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-text shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover"><Icon name="reply" size={14} />Send back</button>
             </>
           )}
           {t.status === "in_review" && !isReviewer && <span className="text-[12px] text-muted">Waiting for {t.reviewerId ? name(t.reviewerId) : "a reviewer"}</span>}
@@ -188,7 +196,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         )}
 
         {/* Fields */}
-        <dl className="mt-4 grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2.5 text-[13px]">
+        <dl className="mt-4 grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-3 border-b border-border pb-4 text-[13px]">
           <dt className={label}>Assignees</dt>
           <dd className="flex flex-wrap items-center gap-1.5">
             {t.assigneeIds.map((id) => (
@@ -203,7 +211,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
             </select>
           </dd>
 
-          <dt className={label}>Due</dt>
+          <dt className={label}>Due date</dt>
           <dd className="flex flex-wrap items-center gap-1.5">
             <input
               type={t.dueAllDay ? "date" : "datetime-local"}
@@ -214,7 +222,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
               className={`${sel} w-[190px]`}
             />
             <label className="flex items-center gap-1 text-[12px]">
-              <input type="checkbox" checked={t.dueAllDay} onChange={(e) => t.dueAt && patch({ due: toLocalInput(t.dueAt, dueTz, e.target.checked), dueTz })} />
+              <input type="checkbox" checked={t.dueAllDay} onChange={(e) => t.dueAt && patch({ due: toLocalInput(t.dueAt, dueTz, e.target.checked), dueTz })} className="h-4 w-4 accent-[var(--c-brand)]" />
               all day
             </label>
             <select aria-label="Due time zone" value={dueTz} onChange={(e) => t.dueAt ? patch({ due: toLocalInput(t.dueAt, dueTz, t.dueAllDay), dueTz: e.target.value }) : patch({ dueTz: e.target.value })} className={`${sel} w-[170px]`} title="The due time is in this time zone">
@@ -241,7 +249,9 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
 
           <dt className={label}>Review</dt>
           <dd className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={t.requiresReview} onChange={(e) => patch({ requiresReview: e.target.checked })} />Requires review</label>
+            <button type="button" role="switch" aria-checked={t.requiresReview} onClick={() => patch({ requiresReview: !t.requiresReview })} className="flex items-center gap-2 text-[13px]">
+              <span className={`flex h-5 w-9 rounded-full p-0.5 ${t.requiresReview ? "justify-end bg-brand" : "justify-start bg-border2"}`}><span className="h-4 w-4 rounded-full bg-white shadow-sm" /></span>Requires review
+            </button>
             {t.requiresReview && (
               <select aria-label="Reviewer" value={t.reviewerId ?? ""} onChange={(e) => patch({ reviewerId: e.target.value || null })} className={`${sel} w-[170px]`}>
                 <option value="">Any admin</option>
@@ -279,7 +289,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         </dl>
 
         {/* Description */}
-        <h4 className="mt-5 text-[13px] font-bold">Description</h4>
+        <h4 className="mt-4 text-[14px] font-bold">Description</h4>
         <textarea
           value={desc}
           onChange={(e) => setDesc(e.target.value)}
@@ -293,7 +303,8 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         {d.leadId && <Link href={`/leads?id=${d.leadId}`} className="mt-1 ml-3 inline-block text-[12px] font-semibold text-brand-text">📋 Open the lead</Link>}
 
         {/* Checklist */}
-        <h4 className="mt-5 text-[13px] font-bold">Checklist {d.checklist.length > 0 && <span className="text-muted">{d.checklist.filter((c) => c.done).length}/{d.checklist.length}</span>}</h4>
+        <h4 className="mt-5 flex items-center text-[14px] font-bold"><span className="flex-1">Checklist</span>{d.checklist.length > 0 && <span className="tnum text-[13px] font-semibold text-text2">{d.checklist.filter((c) => c.done).length}/{d.checklist.length}</span>}</h4>
+        {d.checklist.length > 0 && <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-hover"><span className="block h-full rounded-full bg-success" style={{ width: `${Math.round((d.checklist.filter((c) => c.done).length / d.checklist.length) * 100)}%` }} /></div>}
         <ul className="mt-1">
           {d.checklist.map((c) => (
             <li key={c.id} className="group flex items-center gap-2 py-1 text-[14px]">
@@ -306,12 +317,12 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         <input value={newItem} onChange={(e) => setNewItem(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && newItem.trim()) { const v = newItem; setNewItem(""); run(() => checklistAction(t.id, { add: v })); } }} placeholder="+ Add an item" aria-label="Add checklist item" className={`${fieldBase} mt-1 h-8 w-full text-[13px]`} />
 
         {/* Subtasks */}
-        <h4 className="mt-5 text-[13px] font-bold">Subtasks {d.subtasks.length > 0 && <span className="text-muted">{d.subtasks.filter((s) => s.completedAt).length}/{d.subtasks.length}</span>}</h4>
-        <ul className="mt-1 overflow-hidden rounded-md border border-border">{d.subtasks.map((s) => <TaskRowView key={s.id} t={s} showProject={false} />)}</ul>
+        <h4 className="mt-5 text-[14px] font-bold">Subtasks {d.subtasks.length > 0 && <span className="text-muted">{d.subtasks.filter((s) => s.completedAt).length}/{d.subtasks.length}</span>}</h4>
+        <ul className="mt-1">{d.subtasks.map((s) => <TaskRowView key={s.id} t={s} showProject={false} />)}</ul>
         <div className="mt-1"><QuickAdd parentId={t.id} projectId={t.projectId} placeholder="Add a subtask" /></div>
 
         {/* Dependencies */}
-        <h4 className="mt-5 text-[13px] font-bold">Blocked by</h4>
+        <h4 className="mt-5 text-[14px] font-bold">Blocked by</h4>
         <ul className="mt-1 text-[13px]">
           {d.blockers.map((b) => (
             <li key={b.id} className="flex items-center gap-2 py-0.5">
@@ -337,7 +348,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         </ul>
 
         {/* Comments */}
-        <h4 className="mt-5 text-[13px] font-bold">Comments</h4>
+        <h4 className="mt-5 text-[14px] font-bold">Comments</h4>
         <ul className="mt-1 flex flex-col gap-2">
           {d.comments.map((c) => (
             <li key={c.id} className="rounded-md bg-well p-2 text-[14px]">

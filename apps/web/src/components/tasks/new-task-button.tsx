@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CreateTaskModal } from "./create-task-modal";
+import { Icon } from "../icons";
 
 /** Full task form (templates, checklist, review, time zone) — the quick-add box covers the simple case. */
 export function NewTaskButton({ projectId }: { projectId?: string }) {
@@ -20,7 +21,7 @@ export function NewTaskButton({ projectId }: { projectId?: string }) {
   }, [sp, path, router]);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="h-8 rounded-md bg-brand px-3 text-[13px] font-semibold text-on-brand hover:bg-brand-hover">New task</button>
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-brand px-3.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover"><Icon name="plus" size={15} strokeWidth={2} />New task</button>
       {open && (
         <CreateTaskModal
           projectId={projectId}

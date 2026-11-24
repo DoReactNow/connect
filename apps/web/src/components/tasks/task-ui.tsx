@@ -7,7 +7,7 @@ import type { TaskRow } from "@connect/db/tasks";
 import { useRealtime } from "../realtime-provider";
 
 export const STATUS: Record<string, { label: string; cls: string }> = {
-  todo: { label: "To do", cls: "bg-well text-text2" },
+  todo: { label: "To do", cls: "bg-hover text-text2" },
   in_progress: { label: "In progress", cls: "bg-info-tint text-info" },
   in_review: { label: "In review", cls: "bg-warn-tint text-warning" },
   done: { label: "Done", cls: "bg-success-tint text-success" },
@@ -16,8 +16,8 @@ export const STATUS: Record<string, { label: string; cls: string }> = {
 export const STATUS_ORDER = ["todo", "in_progress", "in_review", "blocked", "done"] as const;
 export const PRIORITY: Record<string, { label: string; cls: string }> = {
   urgent: { label: "Urgent", cls: "text-danger" },
-  high: { label: "High", cls: "text-warning" },
-  medium: { label: "Medium", cls: "text-info" },
+  high: { label: "High", cls: "text-danger" },
+  medium: { label: "Medium", cls: "text-warning" },
   low: { label: "Low", cls: "text-muted" },
   none: { label: "—", cls: "text-muted" },
 };

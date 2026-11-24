@@ -4,39 +4,61 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { NewProjectDialog } from "./project-dialog";
-import { useTasks } from "./task-ui";
+import { Icon, type IconName } from "../icons";
+import { useTaskList, useTasks } from "./task-ui";
 
 export function TasksNav({ canManage }: { canManage: boolean }) {
   const path = usePathname();
   const { projects, role } = useTasks();
   const [newProject, setNewProject] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
-  const item = (href: string, label: string) => (
-    <Link href={href} className={`block rounded-md px-2.5 py-1.5 text-[14px] font-semibold ${path === href ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover hover:text-text"}`}>{label}</Link>
+  // Open-task counts beside the views (design board: My Tasks 12 · Assigned by me 8 · …)
+  const mine = useTaskList("scope=my").tasks?.length;
+  const assigned = useTaskList("scope=assigned_by_me").tasks?.length;
+  const review = useTaskList("scope=review").tasks?.length;
+  const item = (href: string, icon: IconName, label: string, n?: number) => (
+    <Link href={href} aria-current={path === href ? "page" : undefined}
+      className={`flex h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] ${path === href ? "bg-tint font-semibold text-brand-text" : "font-medium text-text2 hover:bg-hover hover:text-text"}`}>
+      <Icon name={icon} size={16} />
+      <span className="flex-1 truncate">{label}</span>
+      {n ? <span className={`tnum text-[12px] font-semibold ${path === href ? "text-brand-text" : "text-muted"}`}>{n}</span> : null}
+    </Link>
   );
   const list = projects.filter((p) => showArchived || !p.archived);
   return (
-    <nav className="hidden min-h-0 overflow-y-auto rounded-2xl border border-border bg-surface p-3 md:block" aria-label="Tasks">
-      <h2 className="px-2 pb-2 text-[16px] font-bold">Tasks</h2>
-      {item("/tasks", "My tasks")}
-      {item("/tasks/assigned", "Assigned by me")}
-      {item("/tasks/review", "To review")}
-      {canManage && item("/tasks/dashboard", "Manager dashboard")}
-      {canManage && item("/tasks/automations", "Automations")}
-      <div className="mt-4 flex items-center justify-between px-2 pb-1 text-[12px] font-semibold text-muted">
-        Projects
-        {role !== "guest" && <button type="button" onClick={() => setNewProject(true)} className="text-brand-text">+ New</button>}
+    // Design board "Project board" → Tasks navigation (240px card)
+    <nav className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface md:flex" aria-label="Tasks">
+      <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
+        <h2 className="flex-1 text-[18px] leading-6 font-bold">Tasks</h2>
+        {role !== "guest" && <button type="button" onClick={() => setNewProject(true)} aria-label="New project" title="New project" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={17} /></button>}
       </div>
-      {list.map((p) => (
-        <Link key={p.id} href={`/tasks/p/${p.id}`} className={`flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[14px] ${path.startsWith(`/tasks/p/${p.id}`) ? "bg-tint font-semibold text-brand-text" : "text-text2 hover:bg-hover"} ${p.archived ? "opacity-60" : ""}`}>
-          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: p.color }} />
-          <span className="truncate">{p.name}</span>
-          {p.visibility === "private" && <span className="text-[11px]">🔒</span>}
-          {p.visibility === "team" && <span className="text-[11px]">👥</span>}
-        </Link>
-      ))}
-      {!projects.length && <p className="px-2 text-[12px] text-muted">No projects yet.</p>}
-      {projects.some((p) => p.archived) && <button type="button" onClick={() => setShowArchived((s) => !s)} className="mt-1 px-2 text-[12px] text-muted">{showArchived ? "Hide archived" : "Show archived"}</button>}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
+        {item("/tasks", "inbox", "My Tasks", mine)}
+        {item("/tasks/assigned", "send", "Assigned by me", assigned)}
+        {item("/tasks/review", "checks", "To review", review)}
+        {canManage && item("/tasks/automations", "zap", "Automations")}
+        <div className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Projects</div>
+        {list.map((p) => {
+          const on = path.startsWith(`/tasks/p/${p.id}`);
+          return (
+            <Link key={p.id} href={`/tasks/p/${p.id}`} aria-current={on ? "page" : undefined}
+              className={`flex h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] ${on ? "bg-tint font-semibold text-brand-text" : "font-medium text-text hover:bg-hover"} ${p.archived ? "opacity-60" : ""}`}>
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+              <span className="flex-1 truncate">{p.name}</span>
+              {p.visibility === "private" && <span title="Private" className="text-[11px]">🔒</span>}
+              {p.visibility === "team" && <Icon name="users" size={13} className="text-muted" />}
+            </Link>
+          );
+        })}
+        {!projects.length && <p className="px-2.5 text-[12px] text-muted">No projects yet.</p>}
+        {role !== "guest" && (
+          <button type="button" onClick={() => setNewProject(true)} className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] font-semibold text-brand-text hover:bg-hover">
+            <Icon name="plus" size={16} />New project
+          </button>
+        )}
+        {projects.some((p) => p.archived) && <button type="button" onClick={() => setShowArchived((s) => !s)} className="mt-1 px-2.5 text-[12px] text-muted">{showArchived ? "Hide archived" : "Show archived"}</button>}
+      </div>
+      {canManage && <div className="border-t border-border p-2.5">{item("/tasks/dashboard", "monitor", "Manager dashboard")}</div>}
       {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}
     </nav>
   );
