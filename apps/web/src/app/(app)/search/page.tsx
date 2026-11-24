@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sql } from "drizzle-orm";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
 import { listMyConversations, plainText } from "@connect/db/chat";
 import { dayBounds, searchEverything, type SearchType } from "@connect/db/home";
@@ -9,14 +10,13 @@ import { orgDirectory } from "@/lib/chat";
 import { Icon } from "@/components/icons";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
+import { SearchFilters } from "./filters";
 
 export const dynamic = "force-dynamic";
 
 type Tab = "all" | SearchType;
 const LABEL: Record<Tab, string> = { all: "All", messages: "Messages", files: "Files", people: "People", channels: "Channels", tasks: "Tasks", leads: "Leads" };
-const DATES = { "": "Any time", today: "Today", "7d": "Last 7 days", "30d": "Last 30 days" } as const;
-
-type SP = { q?: string; type?: string; from?: string; in?: string; date?: string; after?: string; before?: string; has?: string; mentions?: string };
+type SP = { q?: string; type?: string; from?: string; in?: string; date?: string; after?: string; before?: string; has?: string; mentions?: string; sort?: string };
 
 function Hl({ text, q }: { text: string; q: string }) {
   const words = q.trim().split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&"));
@@ -49,9 +49,25 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       { q, from: sp.from || undefined, in: sp.in && convs.some((c) => c.id === sp.in) ? sp.in : undefined, after, before, hasFile: sp.has === "file", mentionsMe: sp.mentions === "me" },
       { leadsOn, tasksOn },
     );
-    return { res, convs, people, tz };
+    if (sp.sort === "new") res.messages.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // Context line (design results board): the message just before each hit — the thread's parent for replies
+    const hitIds = res.messages.slice(0, 40).map((m) => m.id);
+    const context = hitIds.length
+      ? [
+          ...(await tx.execute<{ hit: string; author_id: string | null; body: string }>(sql`
+            select h.id as hit, p.author_id, p.body from messages h
+            join lateral (
+              select x.author_id, x.body from messages x
+              where x.conversation_id = h.conversation_id and x.deleted_at is null and x.kind = 'text' and x.id <> h.id
+                and (case when h.thread_root_id is null then x.thread_root_id is null and x.seq < h.seq
+                          else (x.id = h.thread_root_id or (x.thread_root_id = h.thread_root_id and x.created_at < h.created_at)) end)
+              order by x.created_at desc limit 1) p on true
+            where h.id in (${sql.join(hitIds.map((id) => sql`${id}::uuid`), sql`, `)})`)),
+        ]
+      : [];
+    return { res, convs, people, tz, context: new Map(context.map((c) => [c.hit, c])) };
   });
-  const { res, convs, people, tz } = data;
+  const { res, convs, people, tz, context } = data;
   const names = new Map(people.map((p) => [p.id, p.name]));
   const convName = (id: string) => {
     const c = convs.find((x) => x.id === id);
@@ -72,8 +88,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
   const anything = q || sp.from || sp.mentions || sp.has;
   const total = Object.values(count).reduce((a, b) => a + b, 0);
-  const sel = "h-8 cursor-pointer appearance-none rounded-full border border-border bg-surface pr-7 pl-3 text-[12px] font-semibold text-text2 hover:bg-hover bg-[length:12px] bg-[right_10px_center] bg-no-repeat bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%235A6275%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')]";
-  const chipCheck = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-[12px] font-semibold text-text2 hover:bg-hover has-[:checked]:border-tint has-[:checked]:bg-tint has-[:checked]:text-brand-text";
+  const filtered = Boolean(sp.from || sp.in || sp.date || sp.after || sp.before || sp.has || sp.mentions);
+  const shownCount = tab === "all" ? total : count[tab];
+  const fromName = sp.from ? (sp.from === user.id ? "you" : names.get(sp.from)) : null;
+  const summary = anything ? `${shownCount} ${shownCount === 1 ? "result" : "results"}${fromName ? ` from ${fromName}` : ""}` : null;
   const show = (t: SearchType) => (tab === "all" || tab === t) && res.types.includes(t);
   const cap = (t: SearchType) => (tab === "all" ? 5 : 100);
   const more = (t: SearchType) => tab === "all" && count[t] > cap(t) ? <Link href={link({ type: t })} className="mt-2 inline-block text-[13px] font-semibold text-brand-text">All {count[t]} {LABEL[t].toLowerCase()} →</Link> : null;
@@ -93,6 +111,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           <Link href="/" className="inline-flex items-center gap-2 text-[13px] font-semibold text-text2 hover:text-text">Close <kbd className="rounded-md border border-border2 bg-surface px-1.5 font-sans text-[11px]">Esc</kbd></Link>
         </div>
         {tab !== "all" && <input type="hidden" name="type" value={tab} />}
+        {(["from", "in", "date", "after", "before", "has", "mentions", "sort"] as const).map((k) => (sp[k] ? <input key={k} type="hidden" name={k} value={sp[k]} /> : null))}
         <nav aria-label="Result types" className="flex gap-6 overflow-x-auto border-b border-border">
           {types.map((t) => (
             <Link key={t} href={link({ type: t === "all" ? "" : t })} aria-current={tab === t ? "page" : undefined} className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-[14px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`}>
@@ -100,32 +119,29 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             </Link>
           ))}
         </nav>
-        <fieldset className="flex flex-wrap items-center gap-2" aria-label="Message filters">
-          <select name="from" aria-label="From" defaultValue={sp.from ?? ""} className={`${sel} ${sp.from ? "border-tint bg-tint text-brand-text" : ""}`}>
-            <option value="">From</option>
-            {people.map((p) => <option key={p.id} value={p.id}>From: {p.id === user.id ? "me" : p.name}</option>)}
-          </select>
-          <select name="in" aria-label="In" defaultValue={sp.in ?? ""} className={`${sel} ${sp.in ? "border-tint bg-tint text-brand-text" : ""}`}>
-            <option value="">In</option>
-            {convs.map((c) => <option key={c.id} value={c.id}>In: {convName(c.id)}</option>)}
-          </select>
-          <select name="date" aria-label="Date" defaultValue={sp.date ?? ""} className={`${sel} ${sp.date ? "border-tint bg-tint text-brand-text" : ""}`}>
-            {Object.entries(DATES).map(([k, l]) => <option key={k} value={k}>{k ? `Date: ${l}` : "Date"}</option>)}
-          </select>
-          <label className="flex items-center gap-1 text-[12px] font-semibold text-text2">After <input type="date" name="after" defaultValue={dateOk(sp.after) ?? ""} className="h-8 rounded-full border border-border bg-surface px-2.5 text-[12px]" /></label>
-          <label className="flex items-center gap-1 text-[12px] font-semibold text-text2">Before <input type="date" name="before" defaultValue={dateOk(sp.before) ?? ""} className="h-8 rounded-full border border-border bg-surface px-2.5 text-[12px]" /></label>
-          <label className={chipCheck}><input type="checkbox" name="has" value="file" defaultChecked={sp.has === "file"} className="sr-only" /><Icon name="file" size={13} />Has a file</label>
-          <label className={chipCheck}><input type="checkbox" name="mentions" value="me" defaultChecked={sp.mentions === "me"} className="sr-only" /><Icon name="at" size={13} />Mentions me</label>
-          <button className={`${btn.primary} h-8 px-3.5 text-[12px]`}>Apply</button>
-          {(sp.from || sp.in || sp.date || sp.after || sp.before || sp.has || sp.mentions) && <Link href={link({ from: "", in: "", date: "", after: "", before: "", has: "", mentions: "" })} className="text-[12px] font-semibold text-text2 hover:text-text">Clear filters</Link>}
-          {anything ? <span className="tnum ml-auto text-[12px] text-text2">{total} {total === 1 ? "result" : "results"}</span> : null}
-        </fieldset>
+        <SearchFilters
+          sp={{ ...sp }}
+          meId={user.id}
+          people={people.map((p) => ({ id: p.id, label: p.name }))}
+          convs={convs.map((c) => ({ id: c.id, label: convName(c.id) }))}
+          summary={summary}
+        />
       </form>
 
       {!anything ? (
         <p className="p-8 text-center text-[13px] text-muted">Type something and press Enter. Tip: use the filters to search one person’s messages or one channel.</p>
       ) : !total ? (
-        <p className="p-8 text-center text-[13px] text-muted">Nothing matches “{q}”. Check the spelling, or try fewer filters.</p>
+        // Design p4.py → empties "No search results": icon tile, title, help, actions
+        <div className="flex flex-col items-center rounded-2xl border border-border bg-surface px-6 py-14 text-center">
+          <span className="inline-flex h-16 w-16 items-center justify-center rounded-[20px] bg-tint text-brand-text"><Icon name="search" size={28} /></span>
+          <h2 className="mt-[18px] mb-1.5 text-[18px] font-bold">{q ? `No results for “${q}”` : "No results"}</h2>
+          <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">Check the spelling, or try fewer filters.</p>
+          <div className="mt-[18px] flex flex-wrap justify-center gap-2">
+            {filtered && <Link href={link({ from: "", in: "", date: "", after: "", before: "", has: "", mentions: "" })} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>Clear filters</Link>}
+            {sp.in && <Link href={link({ in: "" })} className={`${btn.ghost} h-[34px] px-3.5 text-[13px]`}>Search all channels</Link>}
+            {tab !== "all" && <Link href={link({ type: "" })} className={`${btn.ghost} h-[34px] px-3.5 text-[13px]`}>Search everything</Link>}
+          </div>
+        </div>
       ) : (
         <div className={`grid items-start gap-4 ${tab === "all" ? "lg:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
           <div className="flex min-w-0 flex-col gap-4">
@@ -140,8 +156,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                         <span className="font-semibold text-text">{convName(m.conversationId).replace(/^#/, "")}</span> <span className="text-muted">· {fmtDay(new Date(m.createdAt))}</span>
                         <Link href={`/chat/${m.conversationId}?m=${m.threadRootId ?? m.id}`} className="ml-auto inline-flex items-center gap-1 font-bold text-brand-text">Jump to message<Icon name="right" size={13} /></Link>
                       </div>
+                      {context.get(m.id) && (
+                        <div className="mb-2 flex gap-2.5 text-[13px] text-text2 opacity-70">
+                          <span className="w-8 flex-none" />
+                          <p className="min-w-0 truncate"><strong className="font-semibold">{names.get(context.get(m.id)!.author_id ?? "") ?? "Someone"}:</strong> {plainText(context.get(m.id)!.body, names)}</p>
+                        </div>
+                      )}
                       <div className="flex gap-2.5">
-                        <Initials id={m.authorId ?? "x"} name={names.get(m.authorId ?? "") ?? "?"} size={28} />
+                        <Initials id={m.authorId ?? "x"} name={names.get(m.authorId ?? "") ?? "?"} size={32} />
                         <div className="min-w-0 text-[14px]">
                           <span className="font-bold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="tnum text-[12px] text-muted">{fmtTime(new Date(m.createdAt))}</span>
                           {m.threadRootId && <span className="ml-1 text-[12px] text-muted">· in a thread</span>}
