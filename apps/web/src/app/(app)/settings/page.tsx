@@ -56,6 +56,9 @@ export default async function SettingsPage() {
               <div>
                 <div className="font-semibold">{f.label}</div>
                 <div className="text-[13px] text-text2">{f.description}</div>
+                {f.key === "ai_summaries" && !process.env.ANTHROPIC_API_KEY?.trim() && (
+                  <div className="mt-1 text-[12px] font-semibold text-warning">Not set up on the server yet — ANTHROPIC_API_KEY is missing, so people will see “not set up” instead of a summary.</div>
+                )}
               </div>
               <FeatureToggle feature={f.key} on={f.on} locked={f.key === "calls"} />
             </li>

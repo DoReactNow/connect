@@ -53,13 +53,14 @@ export function CommandPalette({ meId }: { meId: string }) {
       { key: "p-tasks", label: "My tasks", hint: "page", go: () => router.push("/tasks") },
       { key: "p-leads", label: "Leads", hint: "page", go: () => router.push("/leads") },
       { key: "p-activity", label: "Activity", hint: "page", go: () => router.push("/activity") },
+      { key: "p-search", label: "Search everything", hint: "page", go: () => router.push("/search") },
       { key: "p-profile", label: "My profile", hint: "page", go: () => router.push("/settings/profile") },
       { key: "p-notif", label: "Notification settings", hint: "page", go: () => router.push("/settings/notifications") },
     ];
     const all = [...convItems, ...personItems, ...pages].filter((i) => !ql || i.label.toLowerCase().includes(ql) || i.hint.toLowerCase().includes(ql)).slice(0, 8);
     const tk = q.trim().match(/^([A-Za-z]{1,6})-(\d+)$/);
     if (tk) all.unshift({ key: "task", label: `Open task ${q.trim().toUpperCase()}`, hint: "task", go: () => router.push(`/tasks?t=${q.trim().toUpperCase()}`) });
-    if (q.trim()) all.push({ key: "search", label: `Search messages for “${q.trim()}”`, hint: "Enter", go: () => router.push(`/chat/search?q=${encodeURIComponent(q.trim())}`) });
+    if (q.trim()) all.push({ key: "search", label: `See all results for “${q.trim()}”`, hint: "messages, people, tasks…", go: () => router.push(`/search?q=${encodeURIComponent(q.trim())}`) });
     return all;
   }, [q, data, names, meId, router]);
 

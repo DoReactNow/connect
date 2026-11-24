@@ -2,6 +2,7 @@ import { apiAuth } from "@/lib/access";
 import { headers } from "next/headers";
 import { withOrg } from "@connect/db";
 import { loadThread, readableConversation } from "@connect/db/chat";
+import { markThreadRead } from "@connect/db/home";
 import { auth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const data = await withOrg(orgId, async (tx) => {
     const t = await loadThread(tx, id);
     if (!t || !(await readableConversation(tx, t.root.conversationId, s.user.id))) return null;
+    await markThreadRead(tx, id, s.user.id); // Home "Threads you follow" counts replies since this
     return t;
   });
   return data ? Response.json(data) : Response.json({ error: "not found" }, { status: 404 });
