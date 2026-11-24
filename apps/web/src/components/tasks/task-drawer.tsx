@@ -71,7 +71,7 @@ export function TaskDrawer() {
   }, [key, openTask]);
   if (!key) return null;
   return (
-    <aside className="fixed inset-x-0 top-14 bottom-0 z-30 flex flex-col border-l border-border bg-surface shadow-overlay sm:left-auto sm:w-[560px]" aria-label="Task">
+    <aside className="fixed inset-x-0 top-14 bottom-0 z-30 flex flex-col border-l border-border bg-surface shadow-overlay sm:left-auto sm:w-[560px] md:top-0" aria-label="Task">
       {!d ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-[14px] text-muted">
           {missing ? "Task not found, or you don’t have access." : "Loading…"}

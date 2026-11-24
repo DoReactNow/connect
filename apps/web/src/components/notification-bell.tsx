@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RealtimeEvent, type NotificationPayload } from "@connect/shared";
+import { usePathname } from "next/navigation";
+import { Icon } from "./icons";
 import { useRealtime } from "./realtime-provider";
 
 type Item = NotificationPayload & { read: boolean };
@@ -19,7 +21,8 @@ function timeAgo(iso: string) {
   return new Date(iso).toLocaleDateString();
 }
 
-export function NotificationBell() {
+export function NotificationBell({ variant = "button" }: { variant?: "button" | "rail" }) {
+  const pathname = usePathname();
   const { socket } = useRealtime();
   const [items, setItems] = useState<Item[]>([]);
   const [unread, setUnread] = useState(0);
@@ -81,6 +84,26 @@ export function NotificationBell() {
     setUnread(0);
   }
 
+  const toastEl = toast && (
+    <div role="status" className="fixed right-4 bottom-4 z-30 w-[340px] max-w-[calc(100vw-32px)] rounded-lg border border-border bg-raised p-4 shadow-overlay">
+      <div className="text-[13px] font-semibold">{toast.title}</div>
+      {toast.body && <div className="mt-0.5 text-[13px] text-text2">{toast.body}</div>}
+    </div>
+  );
+
+  if (variant === "rail") {
+    const on = pathname.startsWith("/activity");
+    return (
+      <>
+        <Link href="/activity" title="Activity" aria-label={`Activity${unread ? `, ${unread} unread` : ""}`} aria-current={on ? "page" : undefined} className={`rail ${on ? "rail-on" : ""}`}>
+          <Icon name="bell" size={21} />
+          {unread > 0 && !on && <RailBadge n={unread} />}
+        </Link>
+        {toastEl}
+      </>
+    );
+  }
+
   return (
     <div ref={ref} className="relative">
       <button
@@ -129,12 +152,16 @@ export function NotificationBell() {
         </div>
       )}
 
-      {toast && (
-        <div role="status" className="fixed right-4 bottom-4 z-30 w-[340px] max-w-[calc(100vw-32px)] rounded-lg border border-border bg-raised p-4 shadow-overlay">
-          <div className="text-[13px] font-semibold">{toast.title}</div>
-          {toast.body && <div className="mt-0.5 text-[13px] text-text2">{toast.body}</div>}
-        </div>
-      )}
+      {toastEl}
     </div>
+  );
+}
+
+/** Red count on a rail icon (design: top 3px, right 2px, 18px pill, ring in the rail colour). */
+export function RailBadge({ n }: { n: number }) {
+  return (
+    <span className="tnum absolute top-[3px] right-[2px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[10px] font-bold text-white ring-2 ring-surface">
+      {n > 99 ? "99+" : n}
+    </span>
   );
 }

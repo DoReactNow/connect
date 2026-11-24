@@ -22,7 +22,7 @@ export default async function ChatLayout({ children }: { children: React.ReactNo
   const me = data.people.find((p) => p.id === user.id) ?? { id: user.id, name: user.name || user.email, email: user.email, image: null, role };
   return (
     // Full-width below the top bar
-    <div className="fixed inset-x-0 top-14 bottom-0 z-0 bg-bg">
+    <div className="fixed inset-x-0 top-14 bottom-0 z-0 bg-bg md:top-0 md:left-16">
       <ChatShell me={me} people={data.people} statuses={data.statuses} conversations={data.conversations as unknown as ConvRow[]} canCreateChannels={data.canCreate} isOrgAdmin={isAdminRole(role)}>
         {children}
       </ChatShell>

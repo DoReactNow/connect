@@ -14,7 +14,7 @@ function save(key: string, value: string) {
   } catch {}
 }
 
-export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name: string; email: string; role: string; isAdmin: boolean; leadsOn: boolean; status: { status: string; text: string | null; emoji: string | null } }) {
+export function UserMenu({ name, email, role, isAdmin, leadsOn, status, variant = "bar" }: { name: string; email: string; role: string; isAdmin: boolean; leadsOn: boolean; status: { status: string; text: string | null; emoji: string | null }; variant?: "bar" | "rail" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -36,17 +36,20 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" aria-label="Account menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-[13px] font-bold text-on-brand">
+      <button type="button" aria-label={`Account menu. Your status: ${status.status}`} title={`${name} · ${status.status}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-[13px] font-bold text-on-brand">
         {initials}
+        {variant === "rail" && (
+          <span aria-hidden className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-surface ${status.status === "away" ? "bg-away" : status.status === "dnd" ? "bg-busy" : "bg-online"}`} />
+        )}
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-2 max-h-[80vh] w-[280px] overflow-y-auto rounded-lg border border-border bg-raised p-3 shadow-overlay">
+        <div className={`absolute z-30 max-h-[80vh] ${variant === "rail" ? "bottom-0 left-full ml-2" : "right-0 mt-2"} w-[280px] overflow-y-auto rounded-lg border border-border bg-raised p-3 shadow-overlay`}>
           <div className="truncate font-semibold">{name}</div>
           <div className="truncate text-[13px] text-text2">{email}</div>
           <div className="mt-1 text-[12px] font-semibold text-muted capitalize">{role}{status.text ? ` · ${status.emoji ?? ""} ${status.text}` : ""}</div>
           <div className="mt-3 border-t border-border pt-3"><StatusMenu current={status} /></div>
-          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-[14px] font-semibold sm:hidden">
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-[14px] font-semibold md:hidden">
             <Link href="/chat" onClick={() => setOpen(false)}>Chat</Link>
             <Link href="/tasks" onClick={() => setOpen(false)}>Tasks</Link>
             <Link href="/activity" onClick={() => setOpen(false)}>Activity</Link>
@@ -58,7 +61,7 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name
             My profile
           </Link>
           {leadsOn && (
-            <Link href="/leads" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text sm:hidden">
+            <Link href="/leads" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text md:hidden">
               Leads
             </Link>
           )}

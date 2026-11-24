@@ -9,7 +9,7 @@ function initials(name: string) {
   return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 }
 
-export function OrgSwitcher({ current }: { current: { id: string; name: string } }) {
+export function OrgSwitcher({ current, variant = "bar" }: { current: { id: string; name: string }; variant?: "bar" | "rail" }) {
   const router = useRouter();
   const { data: orgs } = authClient.useListOrganizations();
   const [open, setOpen] = useState(false);
@@ -38,14 +38,24 @@ export function OrgSwitcher({ current }: { current: { id: string; name: string }
         onClick={() => many && setOpen((o) => !o)}
         aria-haspopup={many ? "listbox" : undefined}
         aria-expanded={many ? open : undefined}
-        className={`inline-flex h-9 items-center gap-2 rounded-md px-2 ${many ? "hover:bg-hover" : "cursor-default"}`}
+        aria-label={variant === "rail" ? `Switch organisation: ${current.name}` : undefined}
+        title={variant === "rail" ? current.name : undefined}
+        className={variant === "rail"
+          ? "inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-brand text-[14px] font-extrabold text-on-brand hover:bg-brand-hover"
+          : `inline-flex h-9 items-center gap-2 rounded-md px-2 ${many ? "hover:bg-hover" : "cursor-default"}`}
       >
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-tint text-[12px] font-bold text-brand-text">{initials(current.name)}</span>
-        <span className="max-w-[160px] truncate text-[14px] font-semibold">{current.name}</span>
-        {many && <span aria-hidden className="text-muted">▾</span>}
+        {variant === "rail" ? (
+          initials(current.name)
+        ) : (
+          <>
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-tint text-[12px] font-bold text-brand-text">{initials(current.name)}</span>
+            <span className="max-w-[160px] truncate text-[14px] font-semibold">{current.name}</span>
+            {many && <span aria-hidden className="text-muted">▾</span>}
+          </>
+        )}
       </button>
       {open && orgs && (
-        <ul role="listbox" className="absolute left-0 z-20 mt-2 w-[260px] rounded-lg border border-border bg-raised p-1 shadow-overlay">
+        <ul role="listbox" className={`absolute z-30 w-[260px] ${variant === "rail" ? "top-0 left-full ml-2" : "left-0 mt-2"} rounded-lg border border-border bg-raised p-1 shadow-overlay`}>
           <li className="px-3 py-2 text-[12px] font-semibold text-muted">Switch organisation</li>
           {orgs.map((o) => (
             <li key={o.id}>

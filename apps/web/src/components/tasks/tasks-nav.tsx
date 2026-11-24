@@ -16,7 +16,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
   );
   const list = projects.filter((p) => showArchived || !p.archived);
   return (
-    <nav className="hidden min-h-0 overflow-y-auto border-r border-border bg-surface p-3 md:block" aria-label="Tasks">
+    <nav className="hidden min-h-0 overflow-y-auto rounded-2xl border border-border bg-surface p-3 md:block" aria-label="Tasks">
       <h2 className="px-2 pb-2 text-[16px] font-bold">Tasks</h2>
       {item("/tasks", "My tasks")}
       {item("/tasks/assigned", "Assigned by me")}

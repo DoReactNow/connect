@@ -19,3 +19,8 @@ body {
   :focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
 }
 .tnum { font-variant-numeric: tabular-nums; }
+
+/* App rail (design/generator/main.py → rail): 44px icon buttons, 12px radius, tint when active. */
+.rail { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; color: var(--c-text2); transition: background .12s, color .12s; }
+.rail:hover { background: var(--c-hover); color: var(--c-text); }
+.rail-on, .rail-on:hover { background: var(--c-tint); color: var(--c-brand-text); }

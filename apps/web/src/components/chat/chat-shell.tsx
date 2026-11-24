@@ -210,11 +210,12 @@ export function ChatShell(props: {
 
   return (
     <Ctx.Provider value={value}>
-      <div className="grid h-[calc(100dvh-56px)] grid-cols-1 md:grid-cols-[280px_1fr]">
-        <aside className={`min-h-0 border-r border-border bg-surface ${params.id ? "hidden md:block" : ""}`}>
+      {/* Design frame: cards on the background with 12px gaps (design/generator/main.py → app_body) */}
+      <div className="grid h-full grid-cols-1 md:grid-cols-[280px_1fr] md:gap-3 md:p-3">
+        <aside className={`min-h-0 overflow-hidden border-border bg-surface max-md:border-r md:rounded-2xl md:border ${params.id ? "hidden md:block" : ""}`}>
           <Sidebar activeId={params.id ?? null} onOpen={(id) => router.push(`/chat/${id}`)} />
         </aside>
-        <section className={`min-h-0 ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
+        <section className={`min-h-0 overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
       </div>
     </Ctx.Provider>
   );
