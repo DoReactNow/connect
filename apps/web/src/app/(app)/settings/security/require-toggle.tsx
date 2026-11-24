@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { Switch } from "@/components/switch";
 import { remindTwoFactorAction, setRequire2fa, setSessionTimeout } from "../people-actions";
 
 export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; missing: number; meReady: boolean }) {
@@ -19,9 +20,9 @@ export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; 
   };
   return (
     <div>
-      <div className="flex items-center justify-between gap-4 py-2">
-        <div>
-          <div className="font-semibold">Require two-step sign-in for everyone</div>
+      <div className="flex items-center justify-between gap-4 border-b border-border py-3.5">
+        <div className="min-w-0">
+          <div className="text-[14px] font-semibold">Require 2FA for everyone</div>
           <div className="text-[13px] text-text2">
             {missing === 0 ? "Everyone has set it up." : `${missing} ${missing === 1 ? "person hasn’t" : "people haven’t"} set it up yet. `}
             {missing > 0 && (
@@ -43,17 +44,7 @@ export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; 
             {!meReady && !on && " Set it up for yourself first."}
           </div>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          aria-label="Require two-step sign-in for everyone"
-          disabled={pending || (!on && !meReady)}
-          onClick={toggle}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-brand" : "bg-border2"}`}
-        >
-          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
-        </button>
+        <Switch checked={on} label="Require two-step sign-in for everyone" disabled={pending || (!on && !meReady)} onChange={toggle} title={!on && !meReady ? "Set up two-step sign-in for yourself first" : undefined} />
       </div>
       {msg && <p role="status" className={`text-[13px] ${msg.ok ? "text-success" : "text-danger"}`}>{msg.text}</p>}
     </div>
@@ -74,10 +65,10 @@ export function SessionTimeout({ days }: { days: number }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-between gap-4 py-2">
-        <div>
-          <label htmlFor="session-timeout" className="font-semibold">Session timeout</label>
-          <div className="text-[13px] text-text2">Sign people out of a browser or phone they haven’t used for this long. They sign in again with their email code or password.</div>
+      <div className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+        <div className="min-w-0 flex-1">
+          <label htmlFor="session-timeout" className="text-[14px] font-semibold">Session timeout</label>
+          <div className="text-[13px] text-text2">Sign out of a browser or phone after this long unused. People sign in again with their email code or password.</div>
         </div>
         <select
           id="session-timeout"
