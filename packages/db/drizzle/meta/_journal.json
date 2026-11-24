@@ -141,6 +141,13 @@
       "when": 1795555505734,
       "tag": "0019_lead_warning",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795555962635,
+      "tag": "0021_pins_invite_link",
+      "breakpoints": true
     }
   ]
 }

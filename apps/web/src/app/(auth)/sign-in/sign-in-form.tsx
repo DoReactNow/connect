@@ -12,6 +12,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
   const router = useRouter();
   const sp = useSearchParams();
   const next = safeNext(sp.get("next")); // e.g. back to an invite link
+  const fromInvite = next.startsWith("/invite/") || next.startsWith("/join/"); // emailed invite or the org invite link
   const creating = next === "/create-organisation";
   const [email, setEmail] = useState(sp.get("email") ?? "");
   const [password, setPassword] = useState("");
@@ -102,7 +103,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
           aria-describedby={error ? "email-error" : undefined}
         />
         {/* Arriving from an invite: the invite promised a code, so skip the password box */}
-        {!next.startsWith("/invite/") && (
+        {!fromInvite && (
           <>
             <div className="mt-3 mb-1.5 flex items-baseline justify-between">
               <label htmlFor="password" className="text-[13px] font-semibold">Password</label>
@@ -119,7 +120,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
           <button type="button" onClick={() => void sendCode()} disabled={busy} className={`${btn.ghost} mt-2 h-10 w-full text-[13px]`}>Send a code instead</button>
         )}
       </form>
-      {!next.startsWith("/invite/") && (
+      {!fromInvite && (
         <p className="mt-5 text-center text-[14px] text-text2">
           {creating ? (
             <>Already have an organisation? <Link href="/sign-in" className="font-bold text-brand-text hover:underline">Sign in</Link></>

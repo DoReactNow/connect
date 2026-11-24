@@ -116,6 +116,17 @@ Nothing is deployed. JD Fusion's existing behaviour is unchanged unless an admin
   Department / Reports-to in Members (we use Teams), custom/Client roles.
 - ~~Billing not wired to "last active"~~ — it is: every visit marks the person active for the month (`member_activity`). 2026-11-25: Plan & billing lists who counts ("See who counts"), and Members → "active this month" uses the same rule.
 - Merge note: migration is numbered 0013 (others use 0012 and 0014); the journal entry is `idx 13`.
+- **Invite link built 2026-11-25 — this reverses default 5 above ("no shareable join link").** It is **off unless an
+  owner/admin turns it on** (create-organisation step 3 "Or share a link", or Settings → Members → Invite people →
+  Invite link: Copy / Reset / Turn off, optional allowed email domains). `/join/<token>`: sign in with an email code,
+  join as **Member** (deactivated people stay out, the plan's people limit applies). Reset makes a new token — the old
+  link stops working at once. Audit: `invite_link.enabled / reset / disabled / domains_changed`, joins are
+  `member.joined` with `via: invite_link`. Joins are rate-limited (10/hour per person, 60/hour per network).
+  Migration 0021 (`org_settings.invite_link_token`, `invite_link_domains`). *Amit to confirm.*
+- Also 2026-11-25: chat **Pinned** conversations and Tasks ★ **favourite projects** are saved to the account
+  (`user_pins`, migration 0021, RLS) instead of the browser — old browser pins move up once on first load. The phone
+  Chats list shows a Pinned section; long-press a chat → Pin chat / Unpin chat. **Terms of Service** page at
+  `/terms` (draft, to be reviewed; jurisdiction city to be confirmed), linked from sign-in and the legal pages.
 
 ## Part B — Integrations, billing and desktop
 

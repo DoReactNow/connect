@@ -94,6 +94,9 @@ export const orgSettings = pgTable("org_settings", {
   appLock: text("app_lock").$type<"allowed" | "off">().notNull().default("allowed"), // phone app fingerprint/face/PIN lock
   require2fa: boolean("require_2fa").notNull().default(false), // Phase 6: everyone must set up two-step sign-in
   sessionTimeoutDays: integer("session_timeout_days"), // sign out after this many days unused (null = 30, Better Auth's limit)
+  // Phase 6: reusable invite link /join/<token> (null = switched off). Domains: who may join with it ([] = anyone with the link)
+  inviteLinkToken: text("invite_link_token").unique(),
+  inviteLinkDomains: text("invite_link_domains").array().notNull().default(sql`'{}'::text[]`),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });

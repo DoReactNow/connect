@@ -9,8 +9,10 @@ import { Avatar, Eyebrow, PageHead, Pill, type Tone } from "@/components/setting
 import { btn, card, fieldBase } from "@/components/ui";
 import {
   bulkMembersAction, changeRoleAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
+  type InviteLinkState,
 } from "../people-actions";
 import { CsvImport } from "./csv-import";
+import { InviteLinkPanel } from "./invite-link";
 import { InviteForm } from "./invite-form";
 
 type Member = {
@@ -85,7 +87,7 @@ function MenuChip({ label, value, options, onPick, variant = "chip", disabled }:
   );
 }
 
-export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, activeThisMonth }: { orgName: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number }) {
+export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, activeThisMonth, inviteLink }: { orgName: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number; inviteLink: InviteLinkState }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [q, setQ] = useState("");
@@ -261,6 +263,9 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, a
       {modal === "invite" && (
         <Modal title="Invite people" onClose={() => setModal(null)}>
           <InviteForm roles={assignable} teams={teams} onDone={(text) => { setMsg({ ok: true, text }); setModal(null); router.refresh(); }} />
+          <div className="mt-5 border-t border-border pt-4">
+            <InviteLinkPanel initial={inviteLink} />
+          </div>
         </Modal>
       )}
       {modal === "csv" && (

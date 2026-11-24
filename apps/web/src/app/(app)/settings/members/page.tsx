@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { can, getDb, schema, withOrg } from "@connect/db";
 import { activeUserIds, billingMonth } from "@connect/db/billing";
-import { inviteStatus, listInvites, listMembers, memberActivity } from "@connect/db/people";
+import { getInviteLink, inviteStatus, listInvites, listMembers, memberActivity } from "@connect/db/people";
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
 import { MembersAdmin } from "./members-admin";
@@ -13,7 +13,7 @@ export default async function MembersPage() {
   const { org, role, user } = await requireOrg();
   if (!can(role, "members.manage")) redirect("/settings/profile");
   const db = getDb();
-  const [members, invites, teams, teamRows, billable, activity, titles] = await Promise.all([
+  const [members, invites, teams, teamRows, billable, activity, titles, link] = await Promise.all([
     listMembers(db, org.id),
     listInvites(db, org.id),
     withOrg(org.id, (tx) => tx.select({ id: schema.teams.id, name: schema.teams.name }).from(schema.teams).where(eq(schema.teams.organizationId, org.id))),
@@ -21,6 +21,7 @@ export default async function MembersPage() {
     activeUserIds(db, org.id, billingMonth(new Date())), // same rule as Plan & billing
     memberActivity(db, org.id),
     withOrg(org.id, (tx) => tx.select({ userId: schema.memberProfiles.userId, title: schema.memberProfiles.title }).from(schema.memberProfiles).where(eq(schema.memberProfiles.organizationId, org.id))),
+    getInviteLink(db, org.id),
   ]);
   const billed = new Set(billable);
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
@@ -31,6 +32,7 @@ export default async function MembersPage() {
       myRole={role}
       teams={teams}
       activeThisMonth={billable.length}
+      inviteLink={{ url: link.token ? appUrl(`/join/${link.token}`) : null, domains: link.domains }}
       members={members.map((m) => ({
         userId: m.userId,
         name: m.name || m.email,

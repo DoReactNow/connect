@@ -7,6 +7,7 @@ import { RealtimeEvent, type ChatMessagePayload, type PresenceState } from "@con
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
+import { importLocalPinsAction, setPinAction } from "@/app/(app)/pin-actions";
 
 export interface Person {
   id: string;
@@ -51,14 +52,14 @@ interface ChatCtx {
   refresh: () => void;
   setActive: (id: string | null) => void;
   markLocallyRead: (id: string, seq: number) => void;
-  /** Conversations pinned to the top of the chat list (this browser). */
+  /** Conversations pinned to the top of the chat list (saved to the account). */
   pinnedConvs: string[];
   togglePinConv: (id: string) => void;
 }
 
 /** Conversation rooms the chat list keeps open for "typing…" (the conversation view must not leave them). */
 export const sidebarRooms = new Set<string>();
-const PIN_KEY = "connect.pinnedConversations";
+const PIN_KEY = "connect.pinnedConversations"; // old browser-only pins, moved to the account on first load
 const Ctx = createContext<ChatCtx | null>(null);
 export function useChat() {
   const c = useContext(Ctx);
@@ -114,6 +115,7 @@ export function ChatShell(props: {
   people: Person[];
   statuses: Record<string, CustomStatus>;
   conversations: ConvRow[];
+  pinned: string[];
   canCreateChannels: boolean;
   isOrgAdmin: boolean;
   children: React.ReactNode;
@@ -127,26 +129,48 @@ export function ChatShell(props: {
   const activeRef = useRef<string | null>(params.id ?? null);
   const [, force] = useState(0);
   const peopleMap = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
-  const [pinnedConvs, setPinnedConvs] = useState<string[]>([]);
+  // Pinned conversations are saved to the account (user_pins). Older versions kept them in this browser: move those
+  // up once (only if the account has none yet), then forget the local copy.
+  const [pinnedConvs, setPinnedConvs] = useState<string[]>(props.pinned);
   useEffect(() => {
+    let local: string[] = [];
     try {
-      setPinnedConvs(JSON.parse(localStorage.getItem(PIN_KEY) ?? "[]") as string[]);
+      local = JSON.parse(localStorage.getItem(PIN_KEY) ?? "[]") as string[];
     } catch {}
-  }, []);
-  const togglePinConv = useCallback((id: string) => {
-    setPinnedConvs((list) => {
-      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+    if (!Array.isArray(local) || !local.length) return;
+    const forget = () => {
       try {
-        localStorage.setItem(PIN_KEY, JSON.stringify(next));
+        localStorage.removeItem(PIN_KEY);
       } catch {}
-      return next;
+    };
+    if (props.pinned.length) return forget();
+    void importLocalPinsAction("conversation", local).then((r) => {
+      if (r.ok) {
+        setPinnedConvs(r.data);
+        forget();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const pinsRef = useRef(pinnedConvs);
+  pinsRef.current = pinnedConvs;
+  const togglePinConv = useCallback((id: string) => {
+    const on = !pinsRef.current.includes(id);
+    setPinnedConvs((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
+    void setPinAction("conversation", id, on).then((r) => {
+      if (r.ok) setPinnedConvs(r.data);
+      else setPinnedConvs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
     });
   }, []);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
 
   const refresh = useCallback(async () => {
     const [c, d] = await Promise.all([fetch("/api/chat/conversations", { cache: "no-store" }), fetch("/api/chat/directory", { cache: "no-store" })]);
-    if (c.ok) setConversations(((await c.json()) as { conversations: ConvRow[] }).conversations);
+    if (c.ok) {
+      const j = (await c.json()) as { conversations: ConvRow[]; pinned?: string[] };
+      setConversations(j.conversations);
+      if (j.pinned) setPinnedConvs(j.pinned);
+    }
     if (d.ok) {
       const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus> };
       setPeople(j.people);
