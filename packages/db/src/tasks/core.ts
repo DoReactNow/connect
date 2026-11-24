@@ -11,6 +11,16 @@ import type { Tx } from "../leads/core";
 import { createNotification } from "../leads/core";
 import { zonedParts, zonedTimeToUtc } from "../leads/shift";
 import { MENTION_RE, plainText } from "../chat/text";
+import { queueOutgoing } from "../integrations/outbox";
+
+/** Outgoing webhooks (Settings → Integrations) for task.created / task.completed. */
+async function outgoingTask(tx: Tx, event: "task.created" | "task.completed", task: Task, actor: Actor, assigneeIds: string[]) {
+  const key = `${await taskPrefix(tx, task.organizationId)}-${task.number}`;
+  await queueOutgoing(tx, task.organizationId, event, {
+    task: { id: task.id, key, title: task.title, status: task.status, priority: task.priority, dueAt: task.dueAt?.toISOString() ?? null, assigneeIds, projectId: task.projectId, completedAt: task.completedAt?.toISOString() ?? null },
+    actor: { id: actor.id || null, label: actor.label },
+  });
+}
 
 export type Task = typeof schema.tasks.$inferSelect;
 
@@ -247,6 +257,7 @@ export async function createTask(
   const nm = await names(tx, [actor.id]);
   await notifyTask(tx, fx, task!, assignees, { pref: "taskAssigned", kind: "task.assigned", title: `${nm.get(actor.id) ?? actor.label} assigned you a task`, priority: task!.priority === "urgent" || task!.priority === "high" ? "high" : "normal" }, actor.id);
   changed(fx, task!);
+  await outgoingTask(tx, "task.created", task!, actor, assignees);
   await runAutomations(tx, fx, task!, { type: "created" });
   if (assignees.length) await runAutomations(tx, fx, task!, { type: "assigned" });
   return task!;
@@ -374,6 +385,7 @@ export async function setStatus(tx: Tx, fx: TaskEffects, task: Task, to: TaskSta
   }
 
   if (target === "done") {
+    await outgoingTask(tx, "task.completed", current, actor, assignees);
     if (task.creatorId && !assignees.includes(task.creatorId)) await notifyTask(tx, fx, current, [task.creatorId], { pref: "taskAssigned", kind: "task.completed", title: `${who} completed a task` }, actor.id);
     // Repeat: create the next one
     if (task.recurrence && task.dueAt) {

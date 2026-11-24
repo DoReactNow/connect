@@ -7,6 +7,10 @@ import { useRealtime } from "./realtime-provider";
 
 type Item = NotificationPayload & { read: boolean };
 
+/** Bridge from the Connect desktop app (apps/desktop/src/preload.ts); undefined in a normal browser. */
+type DesktopBridge = { setBadge: (n: number) => void; notify: (n: { title: string; body?: string; url?: string }) => void };
+const desktop = () => (typeof window === "undefined" ? undefined : (window as unknown as { connectDesktop?: DesktopBridge }).connectDesktop);
+
 function timeAgo(iso: string) {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
   if (s < 60) return "now";
@@ -35,11 +39,14 @@ export function NotificationBell() {
     void load();
   }, [load]);
 
+  useEffect(() => desktop()?.setBadge(unread), [unread]); // dock / taskbar / menu-bar count in the desktop app
+
   useEffect(() => {
     if (!socket) return;
     const onNew = (n: NotificationPayload) => {
       setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
       setUnread((u) => u + 1);
+      desktop()?.notify({ title: n.title, body: n.body ?? "", url: n.url ?? undefined }); // Connect desktop app: native notification
       if (!(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
     };
     socket.on(RealtimeEvent.NotificationNew, onNew);

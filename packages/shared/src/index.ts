@@ -96,6 +96,7 @@ export const QueueName = {
   Notifications: "notifications",
   Chat: "chat", // "unfurl" (link previews), "digest" (missed-mention emails)
   Leads: "leads", // "sync" jobs (push a lead back to its site) + the 30 s "tick" (reply limits, follow-ups)
+  Integrations: "integrations", // Phase 6: "deliver" (outgoing webhooks, every 15 s) + "invoices" (daily GST invoices)
 } as const;
 
 export interface LeadSyncJob {

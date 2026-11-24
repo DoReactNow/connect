@@ -27,7 +27,7 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
     <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint="Long-press for options" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: compact ? 2 : Spacing.two, backgroundColor: pressed ? c.hover : m.pinned ? c.warnTint : "transparent" })}>
       {!compact && (
         <View style={{ flexDirection: "row", gap: Spacing.two, alignItems: "baseline" }}>
-          <T weight="700">{m.authorId === me ? "You" : name(m.authorId ?? "")}</T>
+          <T weight="700">{m.authorId === me ? "You" : !m.authorId && (m.data as { bot?: { name?: string } } | null)?.bot?.name ? `${(m.data as { bot: { name: string } }).bot.name} · BOT` : name(m.authorId ?? "")}</T>
           <T tone="muted" size={12}>{time(m.createdAt)}{m.editedAt ? " · edited" : ""}{m.pinned ? " · 📌" : ""}</T>
         </View>
       )}

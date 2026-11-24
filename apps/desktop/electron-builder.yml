@@ -1,0 +1,39 @@
+# Connect desktop packaging (docs/PHASE6.md → Part B → Desktop app).
+# Unsigned builds work for testing. Signing needs Amit: Apple Developer ID (Testorithm team) + a Windows certificate.
+appId: in.jdconnect.desktop
+productName: Connect
+copyright: Copyright © 2026 JD Fusion
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - static/**
+  - package.json
+protocols:
+  - name: Connect
+    schemes: [connect]
+mac:
+  category: public.app-category.business
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip # auto-update on macOS uses the zip
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Signing: set CSC_LINK / CSC_KEY_PASSWORD (Developer ID Application .p12) — see docs/PHASE6.md
+  # Notarising: set APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER and uncomment:
+  # notarize: true
+win:
+  target: [nsis]
+  # Signing: Azure Trusted Signing or an EV/OV certificate — see docs/PHASE6.md
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: Connect-Setup-${version}.${ext}
+# Auto-update feed. Placeholder: a static folder served from the VPS (Amit to confirm the host).
+publish:
+  provider: generic
+  url: https://app.jdconnect.in/desktop/updates

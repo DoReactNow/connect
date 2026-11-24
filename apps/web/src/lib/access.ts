@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { checkIpAccess, normalizeIp } from "@connect/db/access";
+import { touchActivity } from "@connect/db/billing";
 import { auth } from "./auth";
 
 /** The visitor's IP. Behind Traefik it is X-Real-Ip (Traefik overwrites it; clients can't spoof it). */
@@ -23,7 +24,7 @@ async function logBlocked(orgId: string, userId: string, ip: string | null, reas
   await audit(getDb(), { organizationId: orgId, actorUserId: userId, action: "access.ip_blocked", ipAddress: ip, data: { reason } }).catch(() => {});
 }
 
-/** "Last active" in Members admin: written at most every 5 minutes per person + org. */
+/** "Last active" in Members admin + "active this month" (billing): written at most every 5 minutes per person + org. */
 const touched = new Map<string, number>();
 export async function touchLastActive(orgId: string, userId: string) {
   const key = `${orgId}:${userId}`;
@@ -35,6 +36,7 @@ export async function touchLastActive(orgId: string, userId: string) {
     .set({ lastActiveAt: new Date(now) })
     .where(and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, userId)))
     .catch(() => {});
+  await touchActivity(getDb(), orgId, userId).catch(() => {}); // "active this month" for Plan & billing
 }
 
 /** For pages and server actions: redirect to /blocked when this network isn't allowed. */

@@ -1,0 +1,27 @@
+{
+  "name": "@connect/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Connect for macOS and Windows — a small Electron shell around app.jdconnect.in",
+  "author": "JD Fusion",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-tokens.cjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test test/links.test.cjs",
+    "start": "pnpm build && electron .",
+    "open:local": "pnpm build && CONNECT_URL=http://localhost:3000 electron .",
+    "dist:mac": "pnpm build && electron-builder --mac --publish never",
+    "dist:mac:unsigned": "pnpm build && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dir --publish never -c.mac.identity=null -c.mac.hardenedRuntime=false",
+    "dist:win": "pnpm build && electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3"
+  }
+}

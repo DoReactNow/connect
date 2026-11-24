@@ -43,7 +43,7 @@ function systemText(m: ChatMessagePayload, names: Map<string, string>) {
 
 export function MessageItem({
   m,
-  compact,
+  compact: compactIn,
   onReply,
   inThread,
   highlight,
@@ -65,6 +65,8 @@ export function MessageItem({
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   const author = people.get(m.authorId ?? "");
+  const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : undefined; // incoming webhook / API key
+  const compact = compactIn && !bot;
   const mine = m.authorId === me.id;
   const pending = m.id.startsWith("pending-");
 
@@ -80,14 +82,15 @@ export function MessageItem({
   return (
     <div id={`m-${m.id}`} className={`group relative flex gap-3 px-4 ${compact ? "py-0.5" : "pt-2 pb-0.5"} hover:bg-hover/60 ${highlight ? "bg-warn-tint/60" : ""} ${pending ? "opacity-60" : ""}`}>
       <div className="w-9 shrink-0">
-        {!compact ? <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} /> : (
+        {!compact ? (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-md bg-well font-mono text-[12px] font-bold text-text2">{"{ }"}</span> : <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />) : (
           <span className="invisible block pt-0.5 text-right text-[11px] text-muted group-hover:visible tnum">{timeOf(m.createdAt)}</span>
         )}
       </div>
       <div className="min-w-0 flex-1">
         {!compact && (
           <div className="flex items-baseline gap-2">
-            <span className="font-bold">{author?.name ?? "Former member"}</span>
+            <span className="font-bold">{bot ?? author?.name ?? "Former member"}</span>
+            {bot && <span className="rounded bg-well px-1 text-[10px] font-bold tracking-wide text-muted">BOT</span>}
             <span className="text-[12px] text-muted tnum">{timeOf(m.createdAt)}</span>
             {m.pinned && <span className="text-[12px] text-warning">📌 pinned</span>}
           </div>

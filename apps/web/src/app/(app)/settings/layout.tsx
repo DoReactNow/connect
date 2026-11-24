@@ -23,6 +23,9 @@ export default async function SettingsLayout({ children }: { children: React.Rea
         {admin && <Link href="/settings/access" className={tab}>Access (IP)</Link>}
         {leads && <Link href="/settings/leads" className={tab}>Leads</Link>}
         {leads && <Link href="/settings/lead-sources" className={tab}>Lead sources</Link>}
+        {admin && <Link href="/settings/integrations" className={tab}>Apps &amp; integrations</Link>}
+        {admin && <Link href="/settings/api" className={tab}>API &amp; webhooks</Link>}
+        {admin && <Link href="/settings/billing" className={tab}>Plan &amp; billing</Link>}
       </nav>
       {children}
     </div>
