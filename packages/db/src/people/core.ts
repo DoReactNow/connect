@@ -284,6 +284,54 @@ export async function listInvites(db: Db, orgId: string) {
     .orderBy(asc(schema.invitations.createdAt));
 }
 
+/**
+ * Activity shown in Settings → Members → member drawer: channels they're in, open tasks assigned to them,
+ * and the kinds of device they get notifications on (phone app / browser).
+ */
+export async function memberActivity(db: Db, orgId: string) {
+  const [channels, tasks, phones, browsers] = await Promise.all([
+    withOrg(orgId, (tx) =>
+      tx
+        .select({ userId: schema.conversationMembers.userId, n: sql<number>`count(*)::int` })
+        .from(schema.conversationMembers)
+        .innerJoin(schema.conversations, eq(schema.conversations.id, schema.conversationMembers.conversationId))
+        .where(and(eq(schema.conversationMembers.organizationId, orgId), inArray(schema.conversations.kind, ["channel", "private"]), isNull(schema.conversations.archivedAt)))
+        .groupBy(schema.conversationMembers.userId),
+    ),
+    withOrg(orgId, (tx) =>
+      tx
+        .select({ userId: schema.taskAssignees.userId, n: sql<number>`count(*)::int` })
+        .from(schema.taskAssignees)
+        .innerJoin(schema.tasks, eq(schema.tasks.id, schema.taskAssignees.taskId))
+        .where(and(eq(schema.taskAssignees.organizationId, orgId), isNull(schema.tasks.completedAt), isNull(schema.tasks.deletedAt)))
+        .groupBy(schema.taskAssignees.userId),
+    ),
+    db
+      .select({ userId: schema.mobileDevices.userId, platform: schema.mobileDevices.platform })
+      .from(schema.mobileDevices)
+      .innerJoin(schema.members, and(eq(schema.members.userId, schema.mobileDevices.userId), eq(schema.members.organizationId, orgId))),
+    db
+      .select({ userId: schema.pushSubscriptions.userId, ua: schema.pushSubscriptions.userAgent })
+      .from(schema.pushSubscriptions)
+      .innerJoin(schema.members, and(eq(schema.members.userId, schema.pushSubscriptions.userId), eq(schema.members.organizationId, orgId))),
+  ]);
+  const out = new Map<string, { channels: number; openTasks: number; devices: string[] }>();
+  const get = (id: string) => {
+    let e = out.get(id);
+    if (!e) out.set(id, (e = { channels: 0, openTasks: 0, devices: [] }));
+    return e;
+  };
+  for (const c of channels) get(c.userId).channels = c.n;
+  for (const t of tasks) get(t.userId).openTasks = t.n;
+  const add = (id: string, d: string) => {
+    const e = get(id);
+    if (!e.devices.includes(d)) e.devices.push(d);
+  };
+  for (const p of phones) add(p.userId, p.platform === "ios" ? "iPhone" : "Android");
+  for (const b of browsers) add(b.userId, /Electron\//.test(b.ua ?? "") ? "Desktop" : "Web");
+  return out;
+}
+
 // ---------- create organisation ----------
 
 export async function slugAvailable(db: Db, slug: string) {
