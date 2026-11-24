@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChatMessagePayload } from "@connect/shared";
 import { deleteMessageAction, editMessageAction, pinAction, reactAction } from "@/app/(app)/chat/actions";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
@@ -11,6 +11,29 @@ import { TaskCard } from "../tasks/task-card";
 import { CreateTaskModal } from "../tasks/create-task-modal";
 
 const QUICK = ["👍", "✅", "😂", "🙏"];
+
+/** The message under the mouse / keyboard focus — the conversation's **T** shortcut creates a task from it. */
+export const hoveredMessage: { current: ChatMessagePayload | null } = { current: null };
+
+/** Composer quote: "Quote reply" in a message's More menu fills the right message box. */
+export interface QuoteDetail {
+  conversationId: string;
+  threadRootId: string | null;
+  id: string;
+  authorId: string | null;
+  text: string;
+}
+export const QUOTE_EVENT = "connect:quote";
+
+/** Plain one-line version of a stored body (mentions as @Name, no markdown). */
+export function plainLine(body: string, names: Map<string, string>) {
+  return body
+    .replace(/```[\s\S]*?```/g, "[code]")
+    .replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`)
+    .replace(/[*_~`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function timeOf(iso: string) {
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
@@ -46,6 +69,9 @@ export function MessageItem({
   m,
   compact: compactIn,
   onReply,
+  onOpenThread,
+  onProfile,
+  onCreateTask,
   inThread,
   highlight,
   readLabel,
@@ -53,6 +79,12 @@ export function MessageItem({
   m: ChatMessagePayload;
   compact: boolean;
   onReply?: (m: ChatMessagePayload) => void;
+  /** Open a thread by its root id (the "replied to a thread" line on channel copies). */
+  onOpenThread?: (rootId: string) => void;
+  /** Click a name or avatar: the person's profile in the right panel. */
+  onProfile?: (userId: string) => void;
+  /** Create a task from this message (the conversation owns the modal so the T shortcut can open it too). */
+  onCreateTask?: (m: ChatMessagePayload) => void;
   inThread?: boolean;
   highlight?: boolean;
   readLabel?: string | null;
@@ -63,6 +95,14 @@ export function MessageItem({
   const [draft, setDraft] = useState("");
   const [picker, setPicker] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
+  const [more, setMore] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!more) return;
+    const close = (e: MouseEvent) => !moreRef.current?.contains(e.target as Node) && setMore(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [more]);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   const author = people.get(m.authorId ?? "");
@@ -84,6 +124,28 @@ export function MessageItem({
 
   const isCard = m.kind === "card" && m.data?.type === "task" && !m.deletedAt;
   const name = bot ?? author?.name ?? "Former member";
+  const quoteData = !m.deletedAt ? ((m.data as { quote?: { id: string; authorId: string | null; text: string } } | null)?.quote ?? null) : null;
+  const alsoFrom = !m.deletedAt ? ((m.data as { alsoFrom?: { rootId: string } } | null)?.alsoFrom ?? null) : null;
+  const createTask = () => (onCreateTask ? onCreateTask(m) : setTaskModal(true));
+  const profile = (id: string | null) => (id && onProfile ? () => onProfile(id) : undefined);
+  // Design parts.py → quote: bar + author + one line, inside the bubble
+  const quote = quoteData && (
+    <button
+      type="button"
+      onClick={() => {
+        const el = document.getElementById(`m-${quoteData.id}`);
+        if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+        else location.href = `/chat/${m.conversationId}?m=${quoteData.id}`;
+      }}
+      className={`mb-1.5 flex w-full max-w-[380px] gap-2 rounded-lg py-1.5 pr-2.5 pl-2 text-left ${mine ? "bg-on-brand/15" : "bg-hover"}`}
+    >
+      <span aria-hidden className={`w-[3px] flex-none rounded-[3px] ${mine ? "bg-on-brand/70" : "bg-brand"}`} />
+      <span className="flex min-w-0 flex-col gap-px">
+        <span className={`text-[12px] font-bold ${mine ? "text-on-brand" : "text-text"}`}>{names.get(quoteData.authorId ?? "") ?? "Someone"}</span>
+        <span className={`truncate text-[12px] leading-4 ${mine ? "text-on-brand/85" : "text-text2"}`}>{plainLine(quoteData.text, names)}</span>
+      </span>
+    </button>
+  );
 
   // Body: bubble (design: incoming = surface + border, 4/14/14/14 radius; mine = brand, 14/14/4/14)
   const body = isCard ? (
@@ -123,6 +185,7 @@ export function MessageItem({
         mine ? "rounded-[14px_14px_4px_14px] bg-brand text-on-brand [&_a]:text-on-brand [&_a]:underline" : "rounded-[4px_14px_14px_14px] border border-border bg-surface text-text dark:bg-raised"
       }`}
     >
+      {quote}
       <MessageText body={m.body} names={names} me={me.id} />
       {m.editedAt && <span className={`ml-1 text-[11px] ${mine ? "opacity-80" : "text-muted"}`}>(edited)</span>}
     </div>
@@ -174,43 +237,79 @@ export function MessageItem({
     </div>
   );
 
+  // Design parts.py → thread_summary: replier avatars, "4 replies", last reply time
   const threadLink = !inThread && m.replyCount > 0 && onReply && (
     <button type="button" onClick={() => onReply(m)} className="mt-1.5 -ml-1 inline-flex items-center gap-2 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover">
-      <Icon name="thread" size={16} className="text-brand-text" />
+      {m.replierIds?.length ? (
+        <span className="flex -space-x-1.5">{m.replierIds.map((u) => <span key={u} className="rounded-full ring-2 ring-well"><Avatar person={people.get(u) ?? { id: u, name: names.get(u) ?? "?" }} size={20} /></span>)}</span>
+      ) : (
+        <Icon name="thread" size={16} className="text-brand-text" />
+      )}
       <span className="text-[13px] font-bold text-brand-text">{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</span>
       {m.lastReplyAt && <span className="tnum text-[12px] text-muted">Last reply {ago(m.lastReplyAt)}</span>}
       <Icon name="right" size={14} className="text-muted" />
     </button>
   );
 
-  const toolBtn = (icon: IconName, label: string, onClick: () => void) => (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text">
-      <Icon name={icon} size={16} />
+  const alsoLine = alsoFrom && (
+    <button type="button" onClick={() => onOpenThread?.(alsoFrom.rootId)} className={`mb-1 inline-flex items-center gap-1 text-[12px] text-muted hover:text-brand-text ${mine ? "self-end" : ""}`}>
+      <Icon name="thread" size={12} />replied to a thread{onOpenThread ? " · View thread" : ""}
     </button>
   );
 
+  // Design p3.py → create_from_msg: React, Reply in thread, Create task (T), More
+  const toolBtn = (icon: IconName, label: string, onClick: () => void, extra?: React.ReactNode) => (
+    <button type="button" onClick={onClick} aria-label={label} title={extra ? undefined : label} className="group/tb relative inline-flex h-8 w-8 items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-text">
+      <Icon name={icon} size={17} />
+      {extra}
+    </button>
+  );
+  const menuItem = (label: string, onClick: () => void, danger = false) => (
+    <button type="button" role="menuitem" onClick={() => { setMore(false); onClick(); }} className={`flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
+  );
+  const quoteIt = () =>
+    window.dispatchEvent(new CustomEvent<QuoteDetail>(QUOTE_EVENT, { detail: { conversationId: m.conversationId, threadRootId: inThread ? (m.threadRootId ?? m.id) : null, id: m.id, authorId: m.authorId, text: m.body } }));
+
   return (
-    <div id={`m-${m.id}`} className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""} ${pending ? "opacity-60" : ""}`}>
+    <div
+      id={`m-${m.id}`}
+      onMouseEnter={() => (hoveredMessage.current = m)}
+      onMouseLeave={() => { if (hoveredMessage.current?.id === m.id) hoveredMessage.current = null; }}
+      onFocus={() => (hoveredMessage.current = m)}
+      className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""}`}
+    >
       {mine ? null : (
         <div className="w-9 flex-none">
-          {!compact && (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-surface font-mono text-[12px] font-bold text-text2 ring-1 ring-border">{"{ }"}</span> : <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />)}
+          {!compact && (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-surface font-mono text-[12px] font-bold text-text2 ring-1 ring-border">{"{ }"}</span> : (
+            <button type="button" onClick={profile(m.authorId)} disabled={!onProfile || !m.authorId} aria-label={`${name}: profile`} className="rounded-full disabled:cursor-default">
+              <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />
+            </button>
+          ))}
         </div>
       )}
-      <div className={`min-w-0 flex-1 ${mine ? "flex flex-col items-end" : ""}`}>
+      <div className={`min-w-0 flex-1 ${mine ? "flex flex-col items-end" : ""} ${pending ? "opacity-70" : ""}`}>
         {!compact && !mine && (
           <div className="mb-1 flex items-baseline gap-2">
-            <span className="text-[14px] font-bold text-text">{name}</span>
+            {onProfile && m.authorId && !bot ? (
+              <button type="button" onClick={profile(m.authorId)} className="text-[14px] font-bold text-text hover:underline">{name}</button>
+            ) : (
+              <span className="text-[14px] font-bold text-text">{name}</span>
+            )}
             {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">BOT</span>}
             <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt)}</span>
             {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />Pinned</span>}
           </div>
         )}
+        {alsoLine}
         {body}
         {attachments}
         {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
         {reactions}
         {threadLink}
-        {mine && !compact && (
+        {mine && pending && (
+          <div className="mt-1 flex items-center justify-end gap-1 text-[12px] text-muted" role="status"><Icon name="clock" size={13} strokeWidth={2} />Sending…</div>
+        )}
+        {mine && !compact && !pending && (
           <div className="mt-1 flex items-center justify-end gap-1.5 text-[12px] text-muted">
             {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />Pinned</span>}
             <span className="tnum">{timeOf(m.createdAt)}</span>
@@ -229,23 +328,31 @@ export function MessageItem({
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
         {picker && (
           <div className={`absolute z-20 mt-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay ${mine ? "right-4" : "left-14"}`}>
-            {EMOJI.map((e) => <button key={e} type="button" onClick={() => react(e)} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
+            {[...QUICK, ...EMOJI.filter((e) => !QUICK.includes(e))].map((e) => <button key={e} type="button" onClick={() => react(e)} aria-label={`React ${e}`} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
           </div>
         )}
       </div>
 
       {!m.deletedAt && !pending && !editing && (
-        <div className={`absolute -top-3 hidden items-center gap-0.5 rounded-[10px] border border-border bg-raised p-0.5 shadow-overlay group-focus-within:flex group-hover:flex ${mine ? "left-4" : "right-4"}`}>
-          {QUICK.map((e) => (
-            <button key={e} type="button" onClick={() => react(e)} className="rounded-md px-1.5 py-0.5 text-[15px] hover:bg-hover" aria-label={`React ${e}`}>{e}</button>
+        <div ref={moreRef} role="toolbar" aria-label="Message actions" className={`absolute -top-[18px] items-center gap-0.5 rounded-[10px] border border-border bg-surface p-[3px] shadow-overlay group-focus-within:flex group-hover:flex dark:bg-raised ${more ? "flex" : "hidden"} ${mine ? "left-3" : "right-3"}`}>
+          {toolBtn("smile", "React", () => setPicker((p) => !p))}
+          {!inThread && onReply && toolBtn("reply", "Reply in thread", () => onReply(m))}
+          {m.kind === "text" && toolBtn("newtask", "Create task", createTask, (
+            <span role="tooltip" className="pointer-events-none absolute -top-9 left-1/2 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg bg-text px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-surface group-hover/tb:flex">
+              Create task <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
+            </span>
           ))}
-          {toolBtn("smile", "More reactions", () => setPicker((p) => !p))}
-          {!inThread && onReply && toolBtn("thread", "Reply in thread", () => onReply(m))}
-          {m.kind === "text" && toolBtn("newtask", "Create task from this message", () => setTaskModal(true))}
-          {toolBtn("pin", m.pinned ? "Unpin" : "Pin", () => start(async () => { await pinAction(m.id, !m.pinned); }))}
-          {toolBtn("link", "Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`))}
-          {mine && m.kind === "text" && toolBtn("edit", "Edit", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
-          {(mine || isOrgAdmin) && toolBtn("x", "Delete", () => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); })}
+          {toolBtn("more", "More", () => setMore((o) => !o))}
+          {more && (
+            <div role="menu" className={`absolute top-full z-30 mt-1 w-[200px] rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
+              {m.kind === "text" && menuItem("Quote reply", quoteIt)}
+              {menuItem(m.pinned ? "Unpin from conversation" : "Pin to conversation", () => start(async () => { await pinAction(m.id, !m.pinned); }))}
+              {menuItem("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`))}
+              {m.kind === "text" && m.body && menuItem("Copy text", () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
+              {mine && m.kind === "text" && menuItem("Edit message", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
+              {(mine || isOrgAdmin) && menuItem("Delete message", () => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+            </div>
+          )}
         </div>
       )}
       {taskModal && (

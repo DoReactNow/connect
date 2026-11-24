@@ -4,21 +4,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { addMembersAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, updateConversationAction } from "@/app/(app)/chat/actions";
+import { addMembersAction, followThreadAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, updateConversationAction } from "@/app/(app)/chat/actions";
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { Modal } from "../modal";
 import { btn, field } from "../ui";
-import { Avatar, convTitle, useChat, usePresenceOf, type ConvRow } from "./chat-shell";
+import { Avatar, convTitle, sidebarRooms, useChat, usePresenceOf, type ConvRow } from "./chat-shell";
 import { Composer } from "./composer";
-import { MessageItem } from "./message-item";
+import { hoveredMessage, MessageItem, plainLine } from "./message-item";
+import { ProfilePanel } from "./profile-panel";
+import type { TaskRow } from "@connect/db/tasks";
 import { PeoplePicker } from "./new-conversation";
 import { TaskMetaProvider } from "../tasks/task-meta";
 import { QuickAdd } from "../tasks/quick-add";
-import { TaskGroup } from "../tasks/task-list";
+import { TaskRowView } from "../tasks/task-list";
 import { TaskDrawer } from "../tasks/task-drawer";
 import { CreateTaskModal } from "../tasks/create-task-modal";
-import { useTaskList } from "../tasks/task-ui";
+import { useTaskList, useTasks } from "../tasks/task-ui";
 
 export interface ConversationInfo {
   id: string;
@@ -28,6 +30,7 @@ export interface ConversationInfo {
   isDefault: boolean;
   archived: boolean;
   createdAt: string;
+  createdBy?: string | null;
   memberIds: string[];
   memberRoles: Record<string, string>;
   readSeqs: Record<string, number>;
@@ -65,6 +68,10 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const [thread, setThread] = useState<string | null>(openThreadId ?? null);
   const [tab, setTab] = useState<"messages" | "files" | "pins" | "tasks">("messages");
   const [details, setDetails] = useState(false);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const [taskFrom, setTaskFrom] = useState<ChatMessagePayload | null>(null);
+  const [options, setOptions] = useState(false);
+  const [openTasks, setOpenTasks] = useState<number | null>(null);
   const [pins, setPins] = useState(pinned);
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
@@ -72,6 +79,38 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const conv = conversations.find((c) => c.id === info.id);
   const title = convTitle({ kind: info.kind, name: info.name, member_ids: info.memberIds }, me.id, names);
   const dmOther = info.kind === "dm" ? info.memberIds.find((u) => u !== me.id) ?? me.id : null;
+  const where = info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title;
+  const openProfile = useCallback((id: string) => { setThread(null); setProfileId(id); }, []);
+  const toggleDetails = () => {
+    setThread(null);
+    if (dmOther) return setProfileId((x) => (x ? null : dmOther)); // a DM's details are the other person's profile
+    setProfileId(null);
+    setDetails((d) => !d);
+  };
+
+  // Tasks tab count (open tasks linked to this conversation)
+  useEffect(() => {
+    let live = true;
+    const load = () => void fetch(`/api/tasks?scope=conversation&conversationId=${info.id}`, { cache: "no-store" }).then(async (r) => r.ok && live && setOpenTasks(((await r.json()) as { tasks: TaskRow[] }).tasks.filter((t) => !t.completedAt).length));
+    load();
+    socket?.on(RealtimeEvent.TaskChanged, load);
+    return () => { live = false; socket?.off(RealtimeEvent.TaskChanged, load); };
+  }, [info.id, socket]);
+
+  // T: create a task from the message under the mouse (or focused), like the hover bar's button
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "t" || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      const m = hoveredMessage.current;
+      if (!m || m.conversationId !== info.id || m.kind !== "text" || m.deletedAt || m.id.startsWith("pending-")) return;
+      e.preventDefault();
+      setTaskFrom(m);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [info.id]);
 
   useEffect(() => {
     setActive(info.id);
@@ -132,7 +171,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
       socket.off(RealtimeEvent.ChatReactions, onRx);
       socket.off(RealtimeEvent.ChatRead, onRead);
       socket.off(RealtimeEvent.ChatTyping, onTyping);
-      if (joined) socket.emit(RealtimeEvent.ChatUnsubscribe, { conversationId: info.id });
+      if (joined && !sidebarRooms.has(info.id)) socket.emit(RealtimeEvent.ChatUnsubscribe, { conversationId: info.id }); // the chat list may still want "typing…"
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [socket, info.id, me.id]);
@@ -227,11 +266,15 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
         out.push(<div key={`n-${m.id}`} role="separator" aria-label="New messages" className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />New messages</div>);
       }
       const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString());
-      out.push(<MessageItem key={m.clientId ?? m.id} m={m} compact={compact} onReply={(x) => setThread(x.id)} highlight={focusId === m.id} readLabel={myLast?.id === m.id ? readLabel : null} />);
+      out.push(
+        <MessageItem key={m.clientId ?? m.id} m={m} compact={compact} onReply={(x) => { setProfileId(null); setThread(x.id); }} onOpenThread={(id) => { setProfileId(null); setThread(id); }}
+          onProfile={openProfile} onCreateTask={setTaskFrom} highlight={focusId === m.id} readLabel={myLast?.id === m.id ? readLabel : null} />,
+      );
       prev = m;
     }
     return out;
-  }, [messages, me.id, focusId, myLast?.id, readLabel]);
+  }, [messages, me.id, focusId, myLast?.id, readLabel, openProfile]);
+  const quiet = !hasMore && !messages.some((m) => m.kind !== "system");
 
   const tabCls = (t: typeof tab) => `inline-flex h-10 items-center gap-1.5 border-b-2 px-0.5 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
   const ib = "inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text";
@@ -243,18 +286,19 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
         <header className="border-b border-border bg-surface px-5 pt-3.5">
           <div className="flex items-center gap-3">
             <Link href="/chat" aria-label="Back to chats" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover md:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
-            {dmOther && <Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} />}
+            {dmOther && <button type="button" onClick={() => openProfile(dmOther)} aria-label="Profile" className="rounded-full"><Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} /></button>}
             <div className="min-w-0 flex-1">
               <h1 className="flex items-center gap-1.5 text-[18px] leading-6 font-bold">
                 {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span aria-label="Private" className="text-[15px]">🔒</span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
-                <span className="truncate">{title}</span>
+                {dmOther ? <button type="button" onClick={() => openProfile(dmOther)} className="truncate hover:underline">{title}</button> : <span className="truncate">{title}</span>}
                 {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
                 {conv?.muted && <span className="text-[12px] font-normal text-muted" title="Muted">🔕</span>}
+                <ConversationOptions info={info} open={options} setOpen={setOptions} muted={conv?.muted ?? info.muted} onDetails={toggleDetails} />
               </h1>
               {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
               {dmOther && !info.topic && <DmStatus userId={dmOther} />}
             </div>
-            <button type="button" onClick={() => setDetails((d) => !d)} aria-label={`${info.memberIds.length} members`} className="hidden items-center gap-1.5 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover sm:inline-flex">
+            <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label={`${info.memberIds.length} members`} className="hidden items-center gap-1.5 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover sm:inline-flex">
               <span className="flex -space-x-1.5">
                 {info.memberIds.slice(0, 3).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={26} /></span>)}
               </span>
@@ -263,13 +307,16 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             <span className="flex gap-0.5">
               <Link href={`/search?in=${info.id}`} aria-label="Search in this conversation" title="Search in this conversation" className={ib}><Icon name="search" size={18} /></Link>
               <button type="button" onClick={() => setTab("pins")} aria-label="Pinned messages" title="Pinned" className={ib}><Icon name="pin" size={18} /></button>
-              {info.kind !== "dm" && <button type="button" onClick={() => setDetails(true)} aria-label="Add people" title="Add people" className={ib}><Icon name="userplus" size={18} /></button>}
-              <button type="button" onClick={() => setDetails((d) => !d)} aria-label={details ? "Hide details panel" : "Show details panel"} aria-pressed={details} title="Details" className={`${ib} ${details ? "bg-tint text-brand-text hover:bg-tint hover:text-brand-text" : ""}`}><Icon name="panel" size={18} /></button>
+              {info.kind !== "dm" && <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label="Add people" title="Add people" className={ib}><Icon name="userplus" size={18} /></button>}
+              {(() => {
+                const shown = dmOther ? Boolean(profileId) : details && !profileId;
+                return <button type="button" onClick={toggleDetails} aria-label={shown ? "Hide details panel" : "Show details panel"} aria-pressed={shown} title="Details" className={`${ib} ${shown ? "bg-tint text-brand-text hover:bg-tint hover:text-brand-text" : ""}`}><Icon name="panel" size={18} /></button>;
+              })()}
             </span>
           </div>
           <div role="tablist" aria-label="Conversation views" className="mt-2 flex gap-[22px]">
             <button type="button" role="tab" aria-selected={tab === "messages"} className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
-            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks</button>
+            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks {openTasks ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{openTasks}</span> : null}</button>
             <button type="button" role="tab" aria-selected={tab === "files"} className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
             <button type="button" role="tab" aria-selected={tab === "pins"} className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{pins.length}</span> : null}</button>
           </div>
@@ -291,10 +338,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
               {hasMore ? (
                 <div className="py-3 text-center"><button type="button" onClick={() => void loadOlder()} className={`${btn.secondary} h-8 px-3 text-[13px]`}>Load earlier messages</button></div>
               ) : (
-                <div className="pt-6 pb-2">
-                  <h2 className="text-[18px] font-bold">{info.kind === "dm" ? `Your conversation with ${title}` : info.kind === "group" ? "This is the start of your group" : `This is the start of #${info.name}`}</h2>
-                  <p className="text-[13px] text-text2">{info.topic ?? (info.kind === "channel" ? "Everyone in the organisation can find and join this channel." : "Only the people here can see these messages.")}</p>
-                </div>
+                <StartOfConversation info={info} title={title} quiet={quiet} onAddPeople={() => { setThread(null); setProfileId(null); setDetails(true); }} onProfile={dmOther ? () => openProfile(dmOther) : undefined} />
               )}
               {rendered}
             </div>
@@ -324,20 +368,100 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             </div>
           </>
         ) : tab === "tasks" ? (
-          <div className="flex-1 overflow-y-auto p-4">
-            <TaskMetaProvider>{() => <><ConversationTasks conversationId={info.id} /><TaskDrawer /></>}</TaskMetaProvider>
+          <div className="flex-1 overflow-y-auto bg-well px-5 py-4">
+            <TaskMetaProvider>{() => <><ConversationTasks conversationId={info.id} where={where} /><TaskDrawer /></>}</TaskMetaProvider>
           </div>
         ) : tab === "files" ? (
           <FilesTab conversationId={info.id} />
         ) : (
           <div className="flex-1 overflow-y-auto py-2">
-            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} />) : <p className="p-8 text-center text-[13px] text-muted">Nothing pinned yet. Hover a message and press 📌 to pin it here.</p>}
+            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} onProfile={openProfile} />) : <p className="p-8 text-center text-[13px] text-muted">Nothing pinned yet. Hover a message, open More (…) and choose “Pin to conversation”.</p>}
           </div>
         )}
       </div>
 
-      {thread && <ThreadPanel rootId={thread} info={info} onClose={() => setThread(null)} />}
-      {details && !thread && <DetailsPanel info={info} onClose={() => setDetails(false)} muted={conv?.muted ?? info.muted} />}
+      {thread && <ThreadPanel rootId={thread} info={info} where={where} onClose={() => setThread(null)} onProfile={openProfile} />}
+      {profileId && !thread && <ProfilePanel key={profileId} userId={profileId} onClose={() => setProfileId(null)} />}
+      {details && !thread && !profileId && info.kind !== "dm" && <DetailsPanel info={info} onClose={() => setDetails(false)} muted={conv?.muted ?? info.muted} onProfile={openProfile} />}
+      {taskFrom && (
+        <CreateTaskModal
+          onClose={() => setTaskFrom(null)}
+          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? "Someone", where: where }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Header chevron next to the name (design main.py → header "Channel options"). */
+function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: ConversationInfo; open: boolean; setOpen: (o: boolean) => void; muted: boolean; onDetails: () => void }) {
+  const router = useRouter();
+  const { pinnedConvs, togglePinConv, refresh } = useChat();
+  const [, start] = useTransition();
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open, setOpen]);
+  const item = (label: string, onClick: () => void, danger = false) => (
+    <button type="button" role="menuitem" onClick={() => { setOpen(false); onClick(); }} className={`flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
+  );
+  const pinnedHere = pinnedConvs.includes(info.id);
+  return (
+    <span ref={ref} className="relative inline-flex">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Conversation options" className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
+        <Icon name="down" size={15} strokeWidth={2} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full left-0 z-30 mt-1 w-[230px] rounded-xl border border-border bg-raised p-1 text-left shadow-overlay">
+          {item(info.kind === "dm" ? "View profile" : "Details and members", onDetails)}
+          {info.isMember && item(pinnedHere ? "Unpin from chat list" : "Pin to top of chat list", () => togglePinConv(info.id))}
+          {info.isMember && item(muted ? "Unmute" : "Mute (only @mentions notify)", () => start(async () => { await muteAction(info.id, !muted); void refresh(); }))}
+          {item("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`))}
+          {item("Search in this conversation", () => router.push(`/search?in=${info.id}`))}
+          {info.isMember && info.kind !== "dm" && !info.isDefault && item("Leave", () => { if (confirm("Leave this conversation?")) start(async () => { const r = await leaveAction(info.id); if (r.ok) { void refresh(); router.push("/chat"); } }); }, true)}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** Top of the history. A channel with no messages yet gets the design's empty state (p4.py → empties: icon tile + actions). */
+function StartOfConversation({ info, title, quiet, onAddPeople, onProfile }: { info: ConversationInfo; title: string; quiet: boolean; onAddPeople: () => void; onProfile?: () => void }) {
+  const { names, isOrgAdmin, me } = useChat();
+  const channel = info.kind === "channel" || info.kind === "private";
+  const creator = names.get(info.createdBy ?? "") ?? null;
+  const made = new Date(info.createdAt);
+  const madeLabel = made.toDateString() === new Date().toDateString() ? "today" : `on ${made.toLocaleDateString("en-IN", { day: "numeric", month: "long" })}`;
+  const heading = info.kind === "dm" ? `Your conversation with ${title}` : info.kind === "group" ? "This is the start of your group" : `This is the start of #${info.name}`;
+  const body = info.topic ?? (channel
+    ? `${creator ? `${creator} created this channel ${madeLabel}. ` : ""}${info.kind === "channel" ? "Everyone in the organisation can find and join it." : "Only the people added can see it."} Share files, give feedback and track tasks here.`
+    : "Only the people here can see these messages.");
+  const canAdmin = info.kind !== "dm" && (isOrgAdmin || info.myRole === "admin");
+  if (!quiet)
+    return (
+      <div className="flex items-start gap-3 pt-6 pb-2">
+        <span className="inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-tint text-brand-text"><Icon name={channel ? "hash" : info.kind === "group" ? "users" : "chat"} size={20} /></span>
+        <div>
+          <h2 className="text-[18px] font-bold">{heading}</h2>
+          <p className="text-[13px] text-text2">{body}</p>
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-center px-4 pt-14 pb-8 text-center">
+      <span className="inline-flex h-16 w-16 items-center justify-center rounded-[20px] bg-tint text-brand-text"><Icon name={channel ? "hash" : info.kind === "group" ? "users" : "chat"} size={28} /></span>
+      <h2 className="mt-[18px] mb-1.5 text-[18px] font-bold">{heading}</h2>
+      <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">{body}</p>
+      <div className="mt-[18px] flex flex-wrap justify-center gap-2">
+        {info.kind !== "dm" && info.isMember && (info.kind !== "private" || canAdmin) && (
+          <button type="button" onClick={onAddPeople} className={`${btn.primary} h-[34px] px-3.5 text-[13px]`}><Icon name="userplus" size={15} strokeWidth={2} />Add people</button>
+        )}
+        {canAdmin && !info.topic && <button type="button" onClick={onAddPeople} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>Set a topic</button>}
+        {onProfile && info.memberIds.some((u) => u !== me.id) && <button type="button" onClick={onProfile} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View profile</button>}
+      </div>
     </div>
   );
 }
@@ -363,21 +487,31 @@ function JoinBar({ conversationId, name, onJoined }: { conversationId: string; n
   );
 }
 
-function ThreadPanel({ rootId, info, onClose }: { rootId: string; info: ConversationInfo; onClose: () => void }) {
+function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: string; info: ConversationInfo; where: string; onClose: () => void; onProfile: (id: string) => void }) {
   const { socket } = useRealtime();
   const [root, setRoot] = useState<ChatMessagePayload | null>(null);
   const [replies, setReplies] = useState<ChatMessagePayload[]>([]);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const [taskFrom, setTaskFrom] = useState<ChatMessagePayload | null>(null);
+  const { names, people } = useChat();
+  const [, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
     void fetch(`/api/chat/threads/${rootId}`, { cache: "no-store" }).then(async (r) => {
       if (!r.ok || !live) return;
-      const j = (await r.json()) as { root: ChatMessagePayload; replies: ChatMessagePayload[] };
+      const j = (await r.json()) as { root: ChatMessagePayload; replies: ChatMessagePayload[]; following?: boolean };
       setRoot(j.root);
       setReplies(j.replies);
+      setFollowing(j.following ?? null);
     });
     return () => { live = false; };
   }, [rootId]);
+  const toggleFollow = () => {
+    const next = !following;
+    setFollowing(next);
+    start(async () => { const r = await followThreadAction(rootId, next); if (!r.ok) setFollowing(!next); });
+  };
   useEffect(() => {
     if (!socket) return;
     const onMsg = (m: ChatMessagePayload) => {
@@ -399,29 +533,53 @@ function ThreadPanel({ rootId, info, onClose }: { rootId: string; info: Conversa
     end.current?.scrollIntoView({ block: "end" });
   }, [replies.length]);
   return (
-    <aside className="flex w-full max-w-[400px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Thread">
-      <div className="flex items-center justify-between border-b border-border py-3 pr-3 pl-5">
-        <h2 className="text-[15px] font-bold">Thread</h2>
+    // Design p2.py → thread_panel: title + #channel, Following toggle, parent on the well, "N replies" rule, compact reply box
+    <aside className="flex w-full max-w-[380px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Thread">
+      <div className="flex items-center gap-2 border-b border-border py-3 pr-3 pl-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-bold">Thread</h2>
+          <div className="truncate text-[12px] text-text2">{where}</div>
+        </div>
+        {following !== null && (
+          <button type="button" onClick={toggleFollow} aria-pressed={following} title={following ? "You get notified about new replies" : "Get notified about new replies"}
+            className={`inline-flex h-[30px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${following ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+            <Icon name="bell" size={14} strokeWidth={2} />{following ? "Following" : "Follow"}
+          </button>
+        )}
         <button type="button" onClick={onClose} aria-label="Close thread" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
       </div>
-      <div className="flex-1 overflow-y-auto bg-well px-4 py-2">
-        {root ? <MessageItem m={root} compact={false} inThread /> : <p className="p-4 text-[13px] text-muted">Loading…</p>}
-        {replies.length > 0 && <div className="my-3 flex items-center gap-3 text-[12px] font-semibold text-text2"><span className="h-px flex-1 bg-border" /><span className="rounded-full border border-border bg-surface px-3 py-1">{replies.length} {replies.length === 1 ? "reply" : "replies"}</span><span className="h-px flex-1 bg-border" /></div>}
-        {replies.map((m, i) => <MessageItem key={m.clientId ?? m.id} m={m} inThread compact={Boolean(i && replies[i - 1]!.authorId === m.authorId)} />)}
+      <div className="flex-1 overflow-y-auto">
+        <div className="border-b border-border bg-well px-4 pt-3 pb-1.5">
+          {root ? <MessageItem m={root} compact={false} inThread onProfile={onProfile} onCreateTask={setTaskFrom} /> : <p className="p-4 text-[13px] text-muted">Loading…</p>}
+        </div>
+        {replies.length > 0 && (
+          <div className="flex items-center gap-2.5 px-4 pt-2.5 text-[12px] font-bold text-text2">{replies.length} {replies.length === 1 ? "reply" : "replies"}<span className="h-px flex-1 bg-border" /></div>
+        )}
+        <div className="px-4 pt-1 pb-2">
+          {replies.map((m, i) => <MessageItem key={m.clientId ?? m.id} m={m} inThread onProfile={onProfile} onCreateTask={setTaskFrom} compact={Boolean(i && replies[i - 1]!.authorId === m.authorId && !replies[i - 1]!.deletedAt)} />)}
+        </div>
         <div ref={end} />
       </div>
       {info.isMember && !info.archived && (
-        <div className="bg-well p-3">
+        <div className="border-t border-border px-4 pt-2.5 pb-4">
           <Composer
             conversationId={info.id}
             threadRootId={rootId}
             memberIds={info.memberIds}
-            placeholder="Reply in thread"
-            onOptimistic={(m) => setReplies((l) => [...l, m])}
+            placeholder="Reply…"
+            variant="compact"
+            alsoSendLabel={info.kind === "dm" ? "the conversation" : where}
+            onOptimistic={(m) => { setReplies((l) => [...l, m]); if (following === false) setFollowing(true); }}
             onSent={(m, clientId) => setReplies((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : l.filter((x) => x.clientId !== clientId)))}
             autoFocus
           />
         </div>
+      )}
+      {taskFrom && (
+        <CreateTaskModal
+          onClose={() => setTaskFrom(null)}
+          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? "Someone", where: `a thread in ${where}` }}
+        />
       )}
     </aside>
   );
@@ -453,7 +611,7 @@ function FilesTab({ conversationId }: { conversationId: string }) {
   );
 }
 
-function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClose: () => void; muted: boolean }) {
+function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationInfo; onClose: () => void; muted: boolean; onProfile: (id: string) => void }) {
   const router = useRouter();
   const { me, people, isOrgAdmin, refresh, statuses } = useChat();
   const presenceOf = usePresenceOf();
@@ -538,8 +696,10 @@ function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClos
       <ul className="mb-4 flex flex-col gap-1">
         {info.memberIds.map((u) => (
           <li key={u} className="flex items-center gap-2 text-[14px]">
-            <Avatar person={people.get(u)} size={26} presence={presenceOf(u)} />
-            <span className="flex-1 truncate">{people.get(u)?.name ?? "Former member"}{u === me.id ? " (you)" : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">admin</span> : null}</span>
+            <button type="button" onClick={() => onProfile(u)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:text-brand-text">
+              <Avatar person={people.get(u)} size={26} presence={presenceOf(u)} />
+              <span className="flex-1 truncate">{people.get(u)?.name ?? "Former member"}{u === me.id ? " (you)" : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">admin</span> : null}</span>
+            </button>
             {canAdmin && u !== me.id && !info.isDefault && <button type="button" onClick={() => run(() => removeMemberAction(info.id, u))} className="text-[12px] text-danger">Remove</button>}
           </li>
         ))}
@@ -576,18 +736,69 @@ function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClos
   );
 }
 
-function ConversationTasks({ conversationId }: { conversationId: string }) {
-  const { tasks } = useTaskList(`scope=conversation&conversationId=${conversationId}&doneDays=7`);
-  const open = (tasks ?? []).filter((t) => !t.completedAt);
-  const done = (tasks ?? []).filter((t) => t.completedAt);
+type TaskChip = "open" | "mine" | "overdue" | "done";
+
+/** Design p3.py → channel_tasks: Open / Mine / Overdue / Done chips, linked project, quick add, rows, summary footer. */
+function ConversationTasks({ conversationId, where }: { conversationId: string; where: string }) {
+  const { me, projects } = useTasks();
+  const { tasks } = useTaskList(`scope=conversation&conversationId=${conversationId}&doneDays=30`);
+  const [chip, setChip] = useState<TaskChip>("open");
+  const quick = useRef<HTMLDivElement>(null);
+  const now = Date.now();
+  const all = tasks ?? [];
+  const open = all.filter((t) => !t.completedAt);
+  const sets: Record<TaskChip, TaskRow[]> = {
+    open,
+    mine: open.filter((t) => t.assigneeIds.includes(me.id)),
+    overdue: open.filter((t) => t.dueAt && new Date(t.dueAt).getTime() < now),
+    done: all.filter((t) => t.completedAt).sort((a, b) => (b.completedAt ?? "").localeCompare(a.completedAt ?? "")),
+  };
+  const project = projects.find((p) => p.channelId === conversationId && !p.archived);
+  const doneWeek = all.filter((t) => t.completedAt && now - new Date(t.completedAt).getTime() < 7 * 86400000).length;
+  const label: Record<TaskChip, string> = { open: "Open", mine: "Mine", overdue: "Overdue", done: "Done" };
+  const list = sets[chip];
+  const focusQuick = () => quick.current?.querySelector<HTMLInputElement>("input")?.focus();
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="mb-3"><QuickAdd conversationId={conversationId} placeholder="Add a task to this conversation (its card is posted here)" /></div>
-      {!tasks ? <p className="text-[13px] text-muted">Loading…</p> : (
-        <>
-          <TaskGroup title="Open" tasks={open} empty="No open tasks here. Hover a message and press ☑, or type /task in the message box." />
-          <TaskGroup title="Done this week" tasks={done} />
-        </>
+    <div className="mx-auto max-w-4xl">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Filter tasks" className="flex flex-wrap gap-1.5">
+          {(Object.keys(label) as TaskChip[]).map((c) => (
+            <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${chip === c ? "bg-tint text-brand-text" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+              {label[c]}
+              {tasks && sets[c].length ? <span className={`tnum text-[11px] ${chip === c ? "text-brand-text" : "text-muted"}`}>{sets[c].length}</span> : null}
+            </button>
+          ))}
+        </div>
+        <span className="flex-1" />
+        {project && (
+          <Link href={`/tasks/p/${project.id}`} className="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-text hover:underline">
+            Linked project: {project.name}<Icon name="right" size={14} strokeWidth={2} />
+          </Link>
+        )}
+      </div>
+      <div ref={quick} className="mb-2"><QuickAdd conversationId={conversationId} projectId={project?.id ?? null} placeholder={`Add a task to ${project?.name ?? where}…`} /></div>
+      {!tasks ? (
+        <p className="p-4 text-[13px] text-muted">Loading…</p>
+      ) : list.length ? (
+        <ul className="rounded-xl border border-border bg-surface p-1">{list.map((t) => <TaskRowView key={t.id} t={t} showProject={!project} />)}</ul>
+      ) : (
+        // Design p4.py → empties "No tasks": icon tile, title, help, actions
+        <div className="flex flex-col items-center rounded-xl border border-border bg-surface px-6 py-10 text-center">
+          <span className="inline-flex h-16 w-16 items-center justify-center rounded-[20px] bg-tint text-brand-text"><Icon name="circlecheck" size={28} /></span>
+          <h2 className="mt-[18px] mb-1.5 text-[18px] font-bold">
+            {chip === "open" ? (all.length ? "You’re all caught up 🎉" : "No tasks here yet") : chip === "mine" ? "Nothing assigned to you here" : chip === "overdue" ? "Nothing overdue" : "Nothing done in the last 30 days"}
+          </h2>
+          <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">Hover a message and press <strong className="font-semibold text-text">T</strong>, or type <strong className="font-semibold text-text">/task</strong> in the message box. Tasks made here post a card in {where}.</p>
+          <div className="mt-[18px] flex flex-wrap justify-center gap-2">
+            {chip !== "done" && sets.done.length > 0 && <button type="button" onClick={() => setChip("done")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View done</button>}
+            {chip !== "open" && open.length > 0 && <button type="button" onClick={() => setChip("open")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View open</button>}
+            <button type="button" onClick={focusQuick} className={`${btn.ghost} h-[34px] px-3.5 text-[13px]`}><Icon name="plus" size={15} />New task</button>
+          </div>
+        </div>
+      )}
+      {tasks && all.length > 0 && (
+        <p className="tnum mx-1 mt-2.5 text-[12px] text-muted">{open.length} open · {doneWeek} done this week · tasks created from messages link back to the message</p>
       )}
     </div>
   );

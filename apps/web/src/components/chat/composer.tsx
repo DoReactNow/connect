@@ -8,6 +8,7 @@ import { useRealtime } from "../realtime-provider";
 import { Icon, type IconName } from "../icons";
 import { Avatar, useChat } from "./chat-shell";
 import { toStorage } from "./message-text";
+import { plainLine, QUOTE_EVENT, type QuoteDetail } from "./message-item";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 export const EMOJI = ["👍", "🙏", "😊", "😂", "🎉", "❤️", "✅", "👀", "🔥", "💯", "🤝", "👏", "😅", "🤔", "😮", "😢", "🚀", "⭐", "📞", "📦", "🚚", "💰", "📝", "⏰", "☕", "🙌", "👌", "❗", "❓", "➕"];
@@ -22,6 +23,8 @@ export function Composer({
   onOptimistic,
   onSent,
   autoFocus,
+  variant = "full",
+  alsoSendLabel,
 }: {
   conversationId: string;
   threadRootId?: string | null;
@@ -30,8 +33,15 @@ export function Composer({
   onOptimistic: (m: ChatMessagePayload) => void;
   onSent: (m: ChatMessagePayload | null, clientId: string, error?: string) => void;
   autoFocus?: boolean;
+  /** "compact" = the thread reply box (design p2.py → thread_panel): no formatting bar, icon send button. */
+  variant?: "full" | "compact";
+  /** Thread replies: show "Also send to #channel" under the box. */
+  alsoSendLabel?: string;
 }) {
-  const { me, people } = useChat();
+  const { me, people, names } = useChat();
+  const [quote, setQuote] = useState<QuoteDetail | null>(null);
+  const [alsoSend, setAlsoSend] = useState(false);
+  const compact = variant === "compact";
   const { socket } = useRealtime();
   const draftKey = `connect.draft.${conversationId}.${threadRootId ?? "main"}`;
   const [text, setText] = useState(() => {
@@ -68,6 +78,18 @@ export function Composer({
   useEffect(() => {
     if (autoFocus) ta.current?.focus();
   }, [autoFocus, conversationId]);
+
+  // "Quote reply" from a message's More menu
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<QuoteDetail>).detail;
+      if (d.conversationId !== conversationId || (d.threadRootId ?? null) !== (threadRootId ?? null)) return;
+      setQuote(d);
+      requestAnimationFrame(() => ta.current?.focus());
+    };
+    window.addEventListener(QUOTE_EVENT, on);
+    return () => window.removeEventListener(QUOTE_EVENT, on);
+  }, [conversationId, threadRootId]);
 
   const candidates = mention
     ? [
@@ -151,6 +173,8 @@ export function Composer({
     const body = toStorage(text, picked).trim();
     if (!body && !ready.length) return;
     const clientId = crypto.randomUUID();
+    const q = quote;
+    const also = Boolean(threadRootId && alsoSend && alsoSendLabel);
     onOptimistic({
       id: `pending-${clientId}`,
       conversationId,
@@ -165,7 +189,7 @@ export function Composer({
       deletedAt: null,
       createdAt: new Date().toISOString(),
       clientId,
-      data: null,
+      data: q ? { quote: { id: q.id, authorId: q.authorId, text: q.text } } : null,
       reactions: [],
       attachments: uploads.filter((u) => u.state === "done").map((u) => ({ id: u.id!, name: u.name, mime: "", size: u.size, width: null, height: null })),
       pinned: false,
@@ -174,13 +198,16 @@ export function Composer({
     setText("");
     setPicked([]);
     setUploads([]);
-    const r = await sendMessageAction({ conversationId, body, threadRootId, attachmentIds: ready, clientId });
+    setQuote(null);
+    setAlsoSend(false);
+    const r = await sendMessageAction({ conversationId, body, threadRootId, attachmentIds: ready, clientId, quoteId: q?.id ?? null, alsoToChannel: also });
     if (r.ok) onSent(r.data, clientId);
     else {
       onSent(null, clientId, r.error);
       setText(keep.text);
       setPicked(keep.picked);
       setUploads(keep.uploads);
+      setQuote(q);
       setError(r.error);
     }
   }
@@ -193,6 +220,37 @@ export function Composer({
     onChange(next);
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + before.length, b + before.length); });
   }
+  /** Link: asks for the address and puts it after the selected words (links show as links when sent). */
+  function addLink() {
+    const el = ta.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    const raw = window.prompt("Paste the link (https://…)")?.trim();
+    if (!raw) return;
+    const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    const sel = text.slice(a, b);
+    const insert = sel ? `${sel} (${url})` : `${a && !/\s$/.test(text.slice(0, a)) ? " " : ""}${url} `;
+    onChange(text.slice(0, a) + insert + text.slice(b));
+    requestAnimationFrame(() => { el?.focus(); const pos = a + insert.length; el?.setSelectionRange(pos, pos); });
+  }
+  /** Bulleted list: "• " in front of each selected line (or the current line). Shift+Enter continues the list. */
+  function bullets() {
+    const el = ta.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    const start = text.lastIndexOf("\n", a - 1) + 1;
+    const block = text.slice(start, b);
+    const lines = block.split("\n");
+    const allOn = lines.every((l) => l.startsWith("• "));
+    const next = lines.map((l) => (allOn ? l.slice(2) : l.startsWith("• ") ? l : `• ${l}`)).join("\n");
+    onChange(text.slice(0, start) + next + text.slice(b));
+    requestAnimationFrame(() => { el?.focus(); const pos = start + next.length; el?.setSelectionRange(pos, pos); });
+  }
+  /** Code: inline `code` for one line, a ``` block when the selection has several lines. */
+  function code() {
+    const el = ta.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    if (text.slice(a, b).includes("\n")) wrap("```\n", "\n```");
+    else wrap("`");
+  }
   const tool = (icon: IconName, label: string, onClick: () => void) => (
     <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClick} aria-label={label} title={label}
       className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-text">
@@ -201,7 +259,7 @@ export function Composer({
   );
   const sep = <span aria-hidden className="mx-1 h-[18px] w-px bg-border" />;
 
-  return (
+  const box = (
     <div
       className="relative rounded-[14px] border border-border2 bg-surface transition-shadow focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint dark:bg-raised"
       onDragOver={(e) => e.preventDefault()}
@@ -234,14 +292,27 @@ export function Composer({
           ))}
         </div>
       )}
-      <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5 px-2 pt-1.5">
-        {tool("bold", "Bold", () => wrap("**"))}
-        {tool("italic", "Italic", () => wrap("_"))}
-        {tool("strike", "Strikethrough", () => wrap("~"))}
-        {sep}
-        {tool("code", "Code", () => wrap("`"))}
-        {tool("list", "Code block", () => wrap("```\n", "\n```"))}
-      </div>
+      {quote && (
+        <div className="flex items-start gap-2 border-b border-border px-3 py-2">
+          <span aria-hidden className="w-[3px] self-stretch rounded-[3px] bg-brand" />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-[12px] font-bold text-text">Replying to {names.get(quote.authorId ?? "") ?? "Someone"}</span>
+            <span className="truncate text-[12px] text-text2">{plainLine(quote.text, names)}</span>
+          </span>
+          <button type="button" aria-label="Remove quote" onClick={() => setQuote(null)} className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text"><Icon name="x" size={14} /></button>
+        </div>
+      )}
+      {!compact && (
+        <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5 px-2 pt-1.5">
+          {tool("bold", "Bold", () => wrap("**"))}
+          {tool("italic", "Italic", () => wrap("_"))}
+          {tool("strike", "Strikethrough", () => wrap("~"))}
+          {sep}
+          {tool("link", "Link", addLink)}
+          {tool("list", "Bulleted list", bullets)}
+          {tool("code", "Code", code)}
+        </div>
+      )}
       <textarea
         ref={ta}
         rows={1}
@@ -262,12 +333,27 @@ export function Composer({
             if (e.key === "Enter" || e.key === "Tab") return e.preventDefault(), choose(candidates[sel]!);
             if (e.key === "Escape") return setMention(null);
           }
+          if (e.key === "Escape" && quote) return setQuote(null);
+          if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
+            // Shift+Enter on a bullet line starts the next bullet
+            const el = e.currentTarget;
+            const a = el.selectionStart;
+            const line = text.slice(text.lastIndexOf("\n", a - 1) + 1, a);
+            if (line.startsWith("• ") && a === el.selectionEnd) {
+              e.preventDefault();
+              if (line === "• ") return onChange(text.slice(0, a - 2) + text.slice(a)); // empty bullet ends the list
+              const next = `${text.slice(0, a)}\n• ${text.slice(a)}`;
+              onChange(next);
+              requestAnimationFrame(() => el.setSelectionRange(a + 3, a + 3));
+            }
+            return;
+          }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void send();
           }
         }}
-        className="block max-h-[200px] w-full resize-none bg-transparent px-3.5 pt-2 pb-1.5 text-[14px] leading-5 outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none"
+        className={`block max-h-[200px] w-full resize-none bg-transparent px-3.5 text-[14px] leading-5 outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none ${compact ? "min-h-[52px] pt-2.5 pb-1" : "pt-2 pb-1.5"}`}
       />
       <div className="flex items-center gap-0.5 px-2 pb-2">
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = ""; }} />
@@ -283,15 +369,31 @@ export function Composer({
           )}
         </div>
         {tool("at", "Mention someone", () => wrap(text && !/\s$/.test(text) ? " @" : "@", ""))}
-        {tool("slash", "Commands (/task)", () => wrap(text ? "" : "/", ""))}
+        {!compact && tool("slash", "Commands (/task)", () => wrap(text ? "" : "/", ""))}
         <span className="flex-1" />
-        {tool("newtask", "Create a task from this message (/task)", () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
-        {sep}
-        <button type="button" onClick={() => void send()} className="inline-flex h-8 items-center gap-2 rounded-[10px] bg-brand pr-3 pl-2.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
-          <Icon name="send" size={15} strokeWidth={2} /> Send
-        </button>
+        {!compact && tool("newtask", "Create a task from this message (/task)", () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
+        {!compact && sep}
+        {compact ? (
+          <button type="button" onClick={() => void send()} aria-label="Send reply" title="Send reply" className="inline-flex h-8 w-9 items-center justify-center rounded-[10px] bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
+            <Icon name="send" size={15} strokeWidth={2} />
+          </button>
+        ) : (
+          <button type="button" onClick={() => void send()} className="inline-flex h-8 items-center gap-2 rounded-[10px] bg-brand pr-3 pl-2.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
+            <Icon name="send" size={15} strokeWidth={2} /> Send
+          </button>
+        )}
       </div>
       {error && <p role="alert" className="px-3 pb-2 text-[13px] text-danger">{error}</p>}
+    </div>
+  );
+  if (!alsoSendLabel) return box;
+  return (
+    <div>
+      {box}
+      <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[13px] text-text2">
+        <input type="checkbox" checked={alsoSend} onChange={(e) => setAlsoSend(e.target.checked)} className="h-4 w-4 rounded accent-[var(--c-brand)]" />
+        Also send to <strong className="font-semibold text-text">{alsoSendLabel}</strong>
+      </label>
     </div>
   );
 }
