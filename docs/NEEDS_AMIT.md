@@ -35,7 +35,7 @@ All optional; empty = the feature says "not set up".
 - Which "Coming soon" integrations matter.
 
 ## 5. Not built (need the above or are later work)
-UPI Autopay, Windows desktop build, public beta. (Phone Home/Activity tabs and the daily digest
+UPI Autopay, public beta. (Phone Home/Activity tabs and the daily digest
 were built in the UI steps, 2026-11-24; 2FA set-up on the phone and the QR code on 2026-11-25; online/away dots on the phone 2026-11-25.)
 
 ## 6. Sign-up test run (2026-11-25)

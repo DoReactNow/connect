@@ -283,5 +283,7 @@ Razorpay webhook with a locally signed body).
 - Plan limits beyond "Free = 10 people" (history days, project count) are listed but not enforced.
 - Desktop: DND/status and organisation switching from the tray open the app instead of acting natively; the in-app
   "update ready" banner (DUpdate) is a tray item + native notification for now; Google sign-in may refuse an
-  embedded window — email code / password work; Windows build not produced (needs Windows or CI).
+  embedded window — email code / password work. Windows installer: built by GitHub (`.github/workflows/desktop.yml`,
+  runs when apps/desktop changes or by hand; download from the run page, kept 30 days) — unsigned until there's a
+  certificate. App icon = the phone icon (`apps/desktop/build/icon.png`).
 - Signing, notarising, update hosting (needs Amit, above).
