@@ -14,5 +14,8 @@ body {
   background: var(--c-bg);
   color: var(--c-text);
 }
-:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+/* Keyboard focus ring for buttons/links; a component can turn it off (e.g. the message box, which highlights itself). */
+@layer base {
+  :focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+}
 .tnum { font-variant-numeric: tabular-nums; }

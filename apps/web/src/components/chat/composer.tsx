@@ -230,7 +230,7 @@ export function Composer({
             void send();
           }
         }}
-        className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[14px] leading-5 outline-none placeholder:text-muted"
+        className="block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[14px] leading-5 outline-none placeholder:text-muted focus:outline-none focus-visible:outline-none"
       />
       <div className="flex items-center gap-1 px-2 pb-2">
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = ""; }} />
