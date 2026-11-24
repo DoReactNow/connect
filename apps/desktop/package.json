@@ -4,6 +4,7 @@
   "private": true,
   "description": "Connect for macOS and Windows — a small Electron shell around app.jdconnect.in",
   "author": "JD Fusion",
+  "homepage": "https://app.jdconnect.in",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-tokens.cjs",
