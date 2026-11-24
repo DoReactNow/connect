@@ -114,7 +114,7 @@ Nothing is deployed. JD Fusion's existing behaviour is unchanged unless an admin
   Better Auth's updateAge is now 1 hour so "last used" is accurate).
 - Still not built from the boards: SSO, "stay signed in on trusted devices" switch, file-download rules,
   Department / Reports-to in Members (we use Teams), custom/Client roles.
-- Billing / "only pay for active people" (Part B) is not wired to "last active" yet — the column is there for it.
+- ~~Billing not wired to "last active"~~ — it is: every visit marks the person active for the month (`member_activity`). 2026-11-25: Plan & billing lists who counts ("See who counts"), and Members → "active this month" uses the same rule.
 - Merge note: migration is numbered 0013 (others use 0012 and 0014); the journal entry is `idx 13`.
 
 ## Part B — Integrations, billing and desktop

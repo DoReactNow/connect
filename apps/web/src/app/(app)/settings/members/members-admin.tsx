@@ -29,7 +29,7 @@ const dateIN = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day:
 const initials = (n: string) => n.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const roleLabel = (r: string) => ROLE_LABELS[r as Role] ?? r;
 
-export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }: { orgName: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[] }) {
+export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, activeThisMonth }: { orgName: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [q, setQ] = useState("");
@@ -64,7 +64,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
     );
   }, [members, q, roleF, statusF, teamF]);
 
-  const activeMonth = members.filter((m) => !m.deactivated && m.lastActiveAt && Date.now() - new Date(m.lastActiveAt).getTime() < 30 * 864e5).length;
+  const activeMonth = activeThisMonth; // calendar month, same count as Plan & billing
   const canTouch = (m: Member) => m.userId !== meId && (m.role !== "owner" || myRole === "owner");
   const assignable = ROLES.filter((r) => r !== "owner" || myRole === "owner");
   const pickable = list.filter((m) => canTouch(m));
@@ -121,7 +121,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites }:
             <option value="inactive">Not seen for 7+ days</option>
             <option value="deactivated">Deactivated</option>
           </select>
-          <span className="ml-auto text-[13px] text-text2">{members.length} members · {activeMonth} active this month</span>
+          <span className="ml-auto text-[13px] text-text2" title="Signed in or posted a message this calendar month — the same count Plan & billing uses">{members.length} members · {activeMonth} active this month</span>
         </div>
         {chosen.length > 0 && (
           // Design: Members board → bulk bar ("1 selected · Change role · … · Deactivate")

@@ -28,6 +28,15 @@ export default async function BillingPage() {
     listInvoices(db, org.id),
     db.select({ n: count() }).from(schema.members).where(eq(schema.members.organizationId, org.id)),
   ]);
+  // Who the bill counts so far this month (names for the "See who counts" list)
+  const counted = quote.userIds.length
+    ? await db
+        .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.members.role, deactivatedAt: schema.members.deactivatedAt })
+        .from(schema.members)
+        .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
+        .where(eq(schema.members.organizationId, org.id))
+        .then((rows) => rows.filter((r) => quote.userIds.includes(r.id)).sort((a, z) => (a.name || a.email).localeCompare(z.name || z.email)))
+    : [];
   const rzp = razorpayConfig();
   const memberCount = members?.n ?? 0;
 
@@ -68,6 +77,20 @@ export default async function BillingPage() {
             This month so far ({monthName(month)}): <span className="font-bold text-text">{rs(quote.subtotalPaise)}</span> + {GST_RATE_PERCENT}% GST = <span className="font-bold text-text">{rs(quote.totalPaise)}</span>
           </div>
           <p className="mt-1 text-[12px] text-muted">Active = signed in to Connect (web, phone or desktop) or posted a message this month. People invited who never came are free. (Rule to be confirmed by Amit.)</p>
+          {counted.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-[13px] font-semibold text-brand-text">See who counts ({counted.length})</summary>
+              <ul className="mt-2 grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-2">
+                {counted.map((p) => (
+                  <li key={p.id} className="flex min-w-0 items-baseline gap-2">
+                    <span className="truncate font-semibold">{p.name || p.email}</span>
+                    <span className="truncate text-text2">{p.email}</span>
+                    {p.deactivatedAt && <span className="shrink-0 text-[12px] text-muted">· deactivated later</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       </section>
 
