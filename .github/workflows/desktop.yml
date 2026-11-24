@@ -1,0 +1,40 @@
+name: Desktop app (Windows)
+
+# Builds the Windows installer on GitHub's Windows machines (it can't be built on a Mac) and keeps it as a download
+# on the run page for 30 days. Unsigned for now: Windows shows "Windows protected your PC" → More info → Run anyway.
+# Signing needs a Windows code-signing certificate (Amit) — add it as secrets and electron-builder picks it up.
+# Runs when the desktop app changes on main, or by hand: Actions → Desktop app (Windows) → Run workflow.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/desktop/**", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install (desktop app only)
+        run: pnpm install --frozen-lockfile --filter @connect/desktop
+      - name: Test the link rules
+        run: pnpm --filter @connect/desktop test
+      - name: Build the installer
+        run: pnpm --filter @connect/desktop dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Connect-Windows-${{ github.sha }}
+          path: apps/desktop/release/*.exe
+          retention-days: 30
+          if-no-files-found: error

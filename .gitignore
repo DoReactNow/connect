@@ -37,3 +37,6 @@ apps/mobile/ios/build-device/
 
 # Claude Code worktrees (temporary copies used while building)
 .claude/worktrees/
+
+# desktop app icon + Mac entitlements (electron-builder buildResources)
+!apps/desktop/build/
