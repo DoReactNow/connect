@@ -45,6 +45,7 @@ export default function TaskDetail() {
   const [comment, setComment] = useState("");
   const [commenting, setCommenting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [now] = useState(() => Date.now());
   useRealtime<{ id?: string }>(RealtimeEvent.TaskChanged, (p) => {
     if (!p?.id || p.id === data?.task.id) void refresh();
   });
@@ -57,7 +58,7 @@ export default function TaskDetail() {
   const reviewer = t.reviewerId === me?.user.id || (!t.reviewerId && ["owner", "admin"].includes(me?.role ?? ""));
   const watching = me ? data.watcherIds.includes(me.user.id) : false;
   const done = t.status === "done";
-  const late = t.dueAt && !done && new Date(t.dueAt).getTime() < Date.now();
+  const late = t.dueAt && !done && new Date(t.dueAt).getTime() < now;
   const pickStatus = () => showSheet("Status", STATUS.map(([k, l]) => ({ label: l, checked: t.status === k, onPress: () => act(() => rpc("task.status", t.id, k)) })));
   const pickPriority = () => showSheet("Priority", PRI.map(([k, l]) => ({ label: l, icon: "flag" as const, checked: t.priority === k, onPress: () => act(() => rpc("task.update", t.id, { priority: k })) })));
   const pickDue = () =>

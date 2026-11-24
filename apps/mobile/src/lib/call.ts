@@ -21,5 +21,5 @@ export async function callNumber(phone: string, after?: () => void) {
   if (hasRc || Platform.OS === "android") options.push({ label: "RingCentral", url: rc });
   options.push({ label: Platform.OS === "ios" ? "Phone" : "Phone / other calling app", url: `tel:${num}` });
   if (options.length === 1) return open(options[0]!.url);
-  showSheet(`Call ${phone} with…`, options.map((o) => ({ label: o.label, onPress: () => void open(o.url) })));
+  showSheet(`Call ${phone} with…`, options.map((o) => ({ label: o.label, icon: "call" as const, onPress: () => void open(o.url) })));
 }

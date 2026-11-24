@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, KeyboardAvoidingView, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "@/hooks/use-theme";
@@ -10,17 +10,21 @@ import { useTheme } from "@/hooks/use-theme";
 export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHeight = "86%" }: { title?: string; subtitle?: string; onClose: () => void; children: React.ReactNode; keyboard?: boolean; maxHeight?: `${number}%` }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const y = useRef(new Animated.Value(0)).current;
-  const pan = useRef(
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
+  const [y] = useState(() => new Animated.Value(0));
+  const [pan] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),
       onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 90 || g.vy > 1.2) onClose();
+        if (g.dy > 90 || g.vy > 1.2) closeRef.current();
         else Animated.spring(y, { toValue: 0, useNativeDriver: true }).start();
       },
     }),
-  ).current;
+  );
   const panel = (
     <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, maxHeight, transform: [{ translateY: y }] }}>
       <View {...pan.panHandlers} style={{ paddingBottom: 12 }}>

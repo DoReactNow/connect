@@ -24,6 +24,7 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
   const people = usePeople();
   const ref = taskId || taskKey || "";
   const [d, setD] = useState<Card | false | null>(() => cache.get(ref) ?? null);
+  const [now] = useState(() => Date.now());
   const load = () => {
     if (!ref) return;
     void api<{ task: Card }>(`/api/tasks/${encodeURIComponent(ref)}`)
@@ -47,7 +48,7 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
   const t = d;
   const done = t?.status === "done";
   const bar = !t ? c.border : done ? c.online : t.status === "in_review" ? c.away : t.status === "in_progress" ? c.info : t.status === "blocked" ? c.danger : c.offline;
-  const late = t?.dueAt && !done && new Date(t.dueAt).getTime() < Date.now();
+  const late = t?.dueAt && !done && new Date(t.dueAt).getTime() < now;
   const tz = me?.timezone ?? "Asia/Kolkata";
   const who = t?.assigneeIds[0];
   const open = () => router.push({ pathname: "/task/[key]", params: { key: t?.key ?? taskKey ?? ref } });
