@@ -12,7 +12,51 @@ export const RealtimeEvent = {
   Pong: "system.pong",
   NotificationNew: "notification.new",
   LeadChanged: "lead.changed",
+  // Chat — to user rooms
+  ChatMessage: "chat.message", // new or updated message (full payload)
+  ChatMessageDeleted: "chat.message.deleted",
+  ChatReactions: "chat.reactions", // { messageId, conversationId, reactions }
+  ChatRead: "chat.read", // { conversationId, userId, seq }
+  ChatConversation: "chat.conversation", // created / renamed / members changed → refresh the list
+  // Chat — conversation rooms (only while a conversation is open)
+  ChatSubscribe: "chat.subscribe", // client → server { token }
+  ChatUnsubscribe: "chat.unsubscribe",
+  ChatTyping: "chat.typing", // both ways { conversationId, userId, threadRootId? }
+  // Presence — org room
+  PresenceUpdate: "presence.update", // { userId, state }
+  PresenceList: "presence.list", // client → server (ack: Record<userId, state>)
+  PresenceSet: "presence.set", // client → server { state: "online" | "idle" }
 } as const;
+
+export type PresenceState = "online" | "idle" | "offline";
+
+/** A chat message as clients see it. */
+export interface ChatMessagePayload {
+  id: string;
+  conversationId: string;
+  seq: number;
+  authorId: string | null;
+  kind: "text" | "system" | "card";
+  body: string;
+  threadRootId: string | null;
+  replyCount: number;
+  lastReplyAt: string | null;
+  editedAt: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  clientId: string | null;
+  data: Record<string, unknown> | null;
+  reactions: { emoji: string; userIds: string[] }[];
+  attachments: { id: string; name: string; mime: string; size: number; width: number | null; height: number | null }[];
+  pinned: boolean;
+}
+
+/** Signed claim that lets a socket join one conversation room (typing indicators). */
+export interface ChatRoomClaims {
+  sub: string;
+  conv: string;
+}
+export const convRoom = (conversationId: string) => `conv:${conversationId}`;
 
 export type RealtimeEventName = (typeof RealtimeEvent)[keyof typeof RealtimeEvent];
 
@@ -49,6 +93,7 @@ export interface RealtimeTokenClaims {
 export const QueueName = {
   System: "system",
   Notifications: "notifications",
+  Chat: "chat", // "unfurl" (link previews), "digest" (missed-mention emails)
   Leads: "leads", // "sync" jobs (push a lead back to its site) + the 30 s "tick" (reply limits, follow-ups)
 } as const;
 

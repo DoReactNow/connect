@@ -17,11 +17,13 @@
     "bullmq": "6.7.8",
     "drizzle-orm": "0.45.4",
     "ioredis": "5.11.1",
-    "web-push": "3.6.7",
-    "postgres": "3.4.9"
+    "nodemailer": "8.0.11",
+    "postgres": "3.4.9",
+    "web-push": "3.6.7"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
+    "@types/nodemailer": "8.0.2",
     "@types/web-push": "3.6.4",
     "tsup": "8.5.1",
     "tsx": "4.23.15"

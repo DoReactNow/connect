@@ -63,6 +63,7 @@ export const notifications = pgTable(
     body: text("body"),
     url: text("url"),
     readAt: timestamp("read_at", { withTimezone: true }),
+    emailedAt: timestamp("emailed_at", { withTimezone: true }), // included in a "missed mentions" email
     createdAt: createdAt(),
   },
   (t) => [index("notifications_user_created_idx").on(t.userId, t.createdAt.desc())],

@@ -10,6 +10,8 @@
 import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema } from "./index";
 import { addEvent, handleSiteEvent, newSecret } from "./leads/index";
+import { createChannel, newChatEffects, openDirect, sendMessage, ensureDefaultChannels } from "./chat/index";
+import { withOrg } from "./index";
 import type { Role } from "./roles";
 
 const db = getDb();
@@ -68,6 +70,21 @@ async function base() {
     }
   }
   console.log(`[seed] base: ${JD.name} (${JD.domain}) ready, ${SOURCES.length} lead sources`);
+
+  // Default chat channels: everyone in JD Fusion is in #general and #sales.
+  const owner = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, JD.id), eq(schema.members.role, "owner")) });
+  if (owner) {
+    for (const ch of [
+      { name: "general", topic: "Company-wide announcements and chat" },
+      { name: "sales", topic: "Night shift sales · leads from Junkyard Gold, Tagore Fusion and UET" },
+    ]) {
+      const exists = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, JD.id), eq(schema.conversations.name, ch.name)) });
+      if (!exists) await withOrg(JD.id, (tx) => createChannel(tx, newChatEffects(), { organizationId: JD.id, createdBy: owner.userId, creatorRole: "owner", name: ch.name, kind: "channel", topic: ch.topic, isDefault: true }));
+    }
+    const everyone = await db.select({ userId: schema.members.userId }).from(schema.members).where(eq(schema.members.organizationId, JD.id));
+    for (const m of everyone) await withOrg(JD.id, (tx) => ensureDefaultChannels(tx, JD.id, m.userId));
+    console.log("[seed] chat: #general and #sales are default channels");
+  }
 }
 
 const SOURCES = [
@@ -129,6 +146,21 @@ async function demoData() {
     }
     if (L.status) await handleSiteEvent(db, source, { event: "lead.updated", occurredAt: at.toISOString(), lead: { id: L.id, status: L.status } }, at);
     if (L.note) await addEvent(db, lead, "note", { actorUserId: ids[L.assign!], actorLabel: STAFF.find((x) => x.key === L.assign)?.name, data: { text: L.note } });
+  }
+  // Demo chat (local only)
+  const general = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, JD.id), eq(schema.conversations.name, "general")) });
+  if (general && general.lastSeq < 3) {
+    await withOrg(JD.id, async (tx) => {
+      await ensureDefaultChannels(tx, JD.id, ids.priya!);
+      await ensureDefaultChannels(tx, JD.id, ids.ravi!);
+      await ensureDefaultChannels(tx, JD.id, ids.ananya!);
+      const fx = newChatEffects();
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.priya!, body: "Welcome to Connect, everyone 👋 This replaces Cliq from next week." });
+      const m = await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ravi!, body: "Night shift starts 8 PM IST. **Leads** are in the Leads tab now." });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ananya!, body: "Got it, thanks!", threadRootId: m.id });
+      const dm = await openDirect(tx, fx, JD.id, ids.priya!, [ids.ravi!]);
+      await sendMessage(tx, fx, { conversationId: dm.id, authorId: ids.priya!, body: "Can you take the UET follow-ups tonight?" });
+    });
   }
   // Demo only: no pushes for seeded notifications
   await db.delete(schema.notifications).where(eq(schema.notifications.kind, "lead.new"));

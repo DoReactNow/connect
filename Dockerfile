@@ -37,7 +37,7 @@ RUN pnpm --filter @connect/realtime deploy --prod --legacy /out/realtime \
 # ---- runtime
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 MIGRATIONS_DIR=/app/db/drizzle
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 MIGRATIONS_DIR=/app/db/drizzle FILES_DIR=/data/files
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./web
@@ -47,6 +47,7 @@ COPY --from=build --chown=node:node /out/realtime ./realtime
 COPY --from=build --chown=node:node /out/worker ./worker
 COPY --from=build --chown=node:node /repo/packages/db/dist ./db
 COPY --from=build --chown=node:node /repo/packages/db/drizzle ./db/drizzle
+RUN mkdir -p /data/files && chown -R node:node /data
 USER node
 EXPOSE 3000 4001
 CMD ["sh", "-c", "node db/migrate.js && node db/seed.js && exec node web/apps/web/server.js"]

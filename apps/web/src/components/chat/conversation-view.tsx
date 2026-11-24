@@ -1,0 +1,502 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
+import { addMembersAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, updateConversationAction } from "@/app/(app)/chat/actions";
+import { useRealtime } from "../realtime-provider";
+import { Modal } from "../modal";
+import { btn, field } from "../ui";
+import { Avatar, convTitle, useChat, usePresenceOf, type ConvRow } from "./chat-shell";
+import { Composer } from "./composer";
+import { MessageItem } from "./message-item";
+import { PeoplePicker } from "./new-conversation";
+
+export interface ConversationInfo {
+  id: string;
+  kind: ConvRow["kind"];
+  name: string | null;
+  topic: string | null;
+  isDefault: boolean;
+  archived: boolean;
+  createdAt: string;
+  memberIds: string[];
+  memberRoles: Record<string, string>;
+  readSeqs: Record<string, number>;
+  isMember: boolean;
+  myRole: string | null;
+  muted: boolean;
+}
+
+function upsert(list: ChatMessagePayload[], m: ChatMessagePayload) {
+  const i = list.findIndex((x) => x.id === m.id || (m.clientId && x.clientId === m.clientId));
+  if (i === -1) return [...list, m].sort((a, b) => a.seq - b.seq);
+  const next = [...list];
+  next[i] = m;
+  return next.sort((a, b) => a.seq - b.seq);
+}
+
+const dayLabel = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date();
+  const y = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+};
+
+export function ConversationView({ info, initial, pinned, focusId, openThreadId }: { info: ConversationInfo; initial: ChatMessagePayload[]; pinned: ChatMessagePayload[]; focusId?: string | null; openThreadId?: string | null }) {
+  const router = useRouter();
+  const { me, names, people, conversations, markLocallyRead, setActive, refresh } = useChat();
+  const presenceOf = usePresenceOf();
+  const { socket } = useRealtime();
+  const [messages, setMessages] = useState(initial);
+  const [hasMore, setHasMore] = useState(initial.length >= 50);
+  const [readSeqs, setReadSeqs] = useState(info.readSeqs);
+  const [typing, setTyping] = useState<Record<string, number>>({});
+  const [thread, setThread] = useState<string | null>(openThreadId ?? null);
+  const [tab, setTab] = useState<"messages" | "files" | "pins">("messages");
+  const [details, setDetails] = useState(false);
+  const [pins, setPins] = useState(pinned);
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const firstUnread = useRef<number>(info.readSeqs[me.id] ?? 0);
+  const conv = conversations.find((c) => c.id === info.id);
+  const title = convTitle({ kind: info.kind, name: info.name, member_ids: info.memberIds }, me.id, names);
+  const dmOther = info.kind === "dm" ? info.memberIds.find((u) => u !== me.id) ?? me.id : null;
+
+  useEffect(() => {
+    setActive(info.id);
+    return () => setActive(null);
+  }, [info.id, setActive]);
+
+  // ----- live events
+  useEffect(() => {
+    if (!socket) return;
+    let joined = false;
+    const subscribe = async () => {
+      const r = await fetch(`/api/chat/room-token?c=${info.id}`, { cache: "no-store" });
+      if (!r.ok) return;
+      const { token } = (await r.json()) as { token: string };
+      socket.emit(RealtimeEvent.ChatSubscribe, { token }, (ok: boolean) => (joined = ok));
+    };
+    const catchUp = async () => {
+      const last = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
+      const r = await fetch(`/api/chat/conversations/${info.id}/messages?after=${last}`, { cache: "no-store" });
+      if (r.ok) for (const m of ((await r.json()) as { messages: ChatMessagePayload[] }).messages) setMessages((l) => upsert(l, m));
+    };
+    const onConnect = () => {
+      void subscribe();
+      void catchUp();
+    };
+    const onMsg = (m: ChatMessagePayload) => {
+      if (m.conversationId !== info.id) return;
+      if (m.threadRootId) return; // thread panel listens itself
+      setMessages((l) => upsert(l, m));
+      setPins((p) => (m.pinned ? (p.some((x) => x.id === m.id) ? p.map((x) => (x.id === m.id ? m : x)) : [m, ...p]) : p.filter((x) => x.id !== m.id)));
+      if (m.authorId) setTyping((t) => { const n = { ...t }; delete n[m.authorId!]; return n; });
+    };
+    const onDel = (d: { id: string; conversationId: string }) => {
+      if (d.conversationId !== info.id) return;
+      setMessages((l) => l.map((x) => (x.id === d.id ? { ...x, deletedAt: new Date().toISOString(), body: "", attachments: [], reactions: [], data: null } : x)));
+      setPins((p) => p.filter((x) => x.id !== d.id));
+    };
+    const onRx = (r: { messageId: string; conversationId: string; reactions: ChatMessagePayload["reactions"] }) => {
+      if (r.conversationId === info.id) setMessages((l) => l.map((x) => (x.id === r.messageId ? { ...x, reactions: r.reactions } : x)));
+    };
+    const onRead = (r: { conversationId: string; userId: string; seq: number }) => {
+      if (r.conversationId === info.id) setReadSeqs((s) => ({ ...s, [r.userId]: Math.max(r.seq, s[r.userId] ?? 0) }));
+    };
+    const onTyping = (t: { conversationId: string; userId: string; threadRootId: string | null }) => {
+      if (t.conversationId === info.id && t.userId !== me.id && !t.threadRootId) setTyping((s) => ({ ...s, [t.userId]: Date.now() }));
+    };
+    socket.on("connect", onConnect);
+    socket.on(RealtimeEvent.ChatMessage, onMsg);
+    socket.on(RealtimeEvent.ChatMessageDeleted, onDel);
+    socket.on(RealtimeEvent.ChatReactions, onRx);
+    socket.on(RealtimeEvent.ChatRead, onRead);
+    socket.on(RealtimeEvent.ChatTyping, onTyping);
+    if (socket.connected) void subscribe();
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off(RealtimeEvent.ChatMessage, onMsg);
+      socket.off(RealtimeEvent.ChatMessageDeleted, onDel);
+      socket.off(RealtimeEvent.ChatReactions, onRx);
+      socket.off(RealtimeEvent.ChatRead, onRead);
+      socket.off(RealtimeEvent.ChatTyping, onTyping);
+      if (joined) socket.emit(RealtimeEvent.ChatUnsubscribe, { conversationId: info.id });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [socket, info.id, me.id]);
+
+  // typing indicators fade after 6 s
+  useEffect(() => {
+    const i = setInterval(() => setTyping((t) => Object.fromEntries(Object.entries(t).filter(([, at]) => Date.now() - at < 6000))), 2000);
+    return () => clearInterval(i);
+  }, []);
+
+  // ----- read state: mark read when the newest message is on screen and the tab is visible
+  const latestSeq = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
+  const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maybeMarkRead = useCallback(() => {
+    if (!info.isMember || document.visibilityState !== "visible" || !atBottom.current) return;
+    if (latestSeq <= (readSeqs[me.id] ?? 0)) return;
+    if (readTimer.current) clearTimeout(readTimer.current);
+    readTimer.current = setTimeout(() => {
+      setReadSeqs((s) => ({ ...s, [me.id]: latestSeq }));
+      markLocallyRead(info.id, latestSeq);
+      void markReadAction(info.id, latestSeq);
+    }, 600);
+  }, [info.id, info.isMember, latestSeq, readSeqs, me.id, markLocallyRead]);
+  useEffect(() => {
+    maybeMarkRead();
+    const v = () => maybeMarkRead();
+    document.addEventListener("visibilitychange", v);
+    window.addEventListener("focus", v);
+    return () => {
+      document.removeEventListener("visibilitychange", v);
+      window.removeEventListener("focus", v);
+    };
+  }, [maybeMarkRead]);
+
+  // ----- scrolling
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (focusId) {
+      document.getElementById(`m-${focusId}`)?.scrollIntoView({ block: "center" });
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [info.id]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [messages.length]);
+
+  async function loadOlder() {
+    const first = messages.find((m) => !m.id.startsWith("pending-"));
+    if (!first) return;
+    const el = scroller.current;
+    const before = el?.scrollHeight ?? 0;
+    const r = await fetch(`/api/chat/conversations/${info.id}/messages?before=${first.seq}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const older = ((await r.json()) as { messages: ChatMessagePayload[] }).messages;
+    setHasMore(older.length >= 50);
+    setMessages((l) => [...older.filter((o) => !l.some((x) => x.id === o.id)), ...l]);
+    requestAnimationFrame(() => {
+      if (el) el.scrollTop = el.scrollHeight - before;
+    });
+  }
+
+  // My latest message gets the read tick
+  const myLast = [...messages].reverse().find((m) => m.authorId === me.id && m.kind === "text" && !m.deletedAt && !m.id.startsWith("pending-"));
+  const readers = myLast ? info.memberIds.filter((u) => u !== me.id && (readSeqs[u] ?? 0) >= myLast.seq) : [];
+  const readLabel = myLast
+    ? info.kind === "dm"
+      ? readers.length ? "Seen" : "Sent"
+      : readers.length ? `Seen by ${readers.length}` : "Sent"
+    : null;
+
+  const typingNames = Object.keys(typing).map((u) => names.get(u)?.split(" ")[0] ?? "Someone");
+
+  const rendered = useMemo(() => {
+    const out: React.ReactNode[] = [];
+    let prev: ChatMessagePayload | null = null;
+    let dividerShown = false;
+    for (const m of messages) {
+      if (!prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString())
+        out.push(
+          <div key={`d-${m.id}`} className="my-3 flex items-center gap-3 px-4 text-[12px] font-semibold text-muted">
+            <span className="h-px flex-1 bg-border" />{dayLabel(m.createdAt)}<span className="h-px flex-1 bg-border" />
+          </div>,
+        );
+      if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
+        dividerShown = true;
+        out.push(<div key={`n-${m.id}`} className="my-1 flex items-center gap-3 px-4 text-[12px] font-semibold text-danger"><span className="h-px flex-1 bg-danger/40" />New messages</div>);
+      }
+      const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString());
+      out.push(<MessageItem key={m.clientId ?? m.id} m={m} compact={compact} onReply={(x) => setThread(x.id)} highlight={focusId === m.id} readLabel={myLast?.id === m.id ? readLabel : null} />);
+      prev = m;
+    }
+    return out;
+  }, [messages, me.id, focusId, myLast?.id, readLabel]);
+
+  const tabCls = (t: typeof tab) => `border-b-2 px-1 pb-2 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
+
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="border-b border-border bg-surface px-4 pt-3">
+          <div className="flex items-center gap-2">
+            <Link href="/chat" className="mr-1 text-[13px] font-semibold text-brand-text md:hidden">←</Link>
+            {dmOther ? <Avatar person={people.get(dmOther)} size={28} presence={presenceOf(dmOther)} /> : <span className="text-[18px] text-muted">{info.kind === "private" ? "🔒" : info.kind === "group" ? "👥" : "#"}</span>}
+            <h1 className="truncate text-[17px] font-bold">{title}</h1>
+            {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] text-muted">Archived</span>}
+            {conv?.muted && <span className="text-[12px] text-muted" title="Muted">🔕</span>}
+            <button type="button" onClick={() => setDetails((d) => !d)} className="ml-auto rounded-md px-2 py-1 text-[13px] font-semibold text-text2 hover:bg-hover" aria-expanded={details}>
+              👤 {info.memberIds.length}
+            </button>
+          </div>
+          {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
+          {dmOther && <DmStatus userId={dmOther} />}
+          <div className="mt-2 flex gap-4">
+            <button type="button" className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
+            <button type="button" className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
+            <button type="button" className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum text-muted">{pins.length}</span> : null}</button>
+          </div>
+        </header>
+
+        {tab === "messages" ? (
+          <>
+            <div
+              ref={scroller}
+              className="flex-1 overflow-y-auto pb-2"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                if (atBottom.current) maybeMarkRead();
+              }}
+            >
+              {hasMore ? (
+                <div className="py-3 text-center"><button type="button" onClick={() => void loadOlder()} className={`${btn.secondary} h-8 px-3 text-[13px]`}>Load earlier messages</button></div>
+              ) : (
+                <div className="px-4 pt-6 pb-2">
+                  <h2 className="text-[18px] font-bold">{info.kind === "dm" ? `Your conversation with ${title}` : info.kind === "group" ? "This is the start of your group" : `This is the start of #${info.name}`}</h2>
+                  <p className="text-[13px] text-text2">{info.topic ?? (info.kind === "channel" ? "Everyone in the organisation can find and join this channel." : "Only the people here can see these messages.")}</p>
+                </div>
+              )}
+              {rendered}
+            </div>
+            <div className="px-4 pb-3">
+              <div className="h-5 text-[12px] text-muted">{typingNames.length ? `${typingNames.slice(0, 3).join(", ")} ${typingNames.length > 1 ? "are" : "is"} typing…` : ""}</div>
+              {info.archived ? (
+                <p className="rounded-md bg-well p-3 text-center text-[13px] text-muted">This channel is archived. You can read it, but not post.</p>
+              ) : info.isMember ? (
+                <Composer
+                  conversationId={info.id}
+                  memberIds={info.memberIds}
+                  placeholder={`Message ${info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title}`}
+                  onOptimistic={(m) => { atBottom.current = true; setMessages((l) => [...l, m]); }}
+                  onSent={(m, clientId) => setMessages((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m) : l.filter((x) => x.clientId !== clientId)))}
+                  autoFocus
+                />
+              ) : (
+                <JoinBar conversationId={info.id} name={info.name ?? ""} onJoined={() => { void refresh(); router.refresh(); }} />
+              )}
+            </div>
+          </>
+        ) : tab === "files" ? (
+          <FilesTab conversationId={info.id} />
+        ) : (
+          <div className="flex-1 overflow-y-auto py-2">
+            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} />) : <p className="p-8 text-center text-[13px] text-muted">Nothing pinned yet. Hover a message and press 📌 to pin it here.</p>}
+          </div>
+        )}
+      </div>
+
+      {thread && <ThreadPanel rootId={thread} info={info} onClose={() => setThread(null)} />}
+      {details && !thread && <DetailsPanel info={info} onClose={() => setDetails(false)} muted={conv?.muted ?? info.muted} />}
+    </div>
+  );
+}
+
+function DmStatus({ userId }: { userId: string }) {
+  const { statuses } = useChat();
+  const presenceOf = usePresenceOf();
+  const s = statuses[userId];
+  const p = presenceOf(userId);
+  const label = p === "dnd" ? "Do not disturb" : p === "online" ? "Online" : p === "idle" ? "Away" : "Offline";
+  return <p className="text-[12px] text-text2">{label}{s?.text ? ` · ${s.emoji ?? ""} ${s.text}` : ""}</p>;
+}
+
+function JoinBar({ conversationId, name, onJoined }: { conversationId: string; name: string; onJoined: () => void }) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md bg-well p-3">
+      <span className="text-[13px] text-text2">You’re viewing #{name}.</span>
+      <button type="button" disabled={pending} onClick={() => start(async () => { const r = await joinChannelAction(conversationId); if (r.ok) onJoined(); else setError(r.error); })} className={`${btn.primary} h-9 px-4 text-sm`}>Join channel</button>
+      {error && <span className="text-[13px] text-danger">{error}</span>}
+    </div>
+  );
+}
+
+function ThreadPanel({ rootId, info, onClose }: { rootId: string; info: ConversationInfo; onClose: () => void }) {
+  const { socket } = useRealtime();
+  const [root, setRoot] = useState<ChatMessagePayload | null>(null);
+  const [replies, setReplies] = useState<ChatMessagePayload[]>([]);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    void fetch(`/api/chat/threads/${rootId}`, { cache: "no-store" }).then(async (r) => {
+      if (!r.ok || !live) return;
+      const j = (await r.json()) as { root: ChatMessagePayload; replies: ChatMessagePayload[] };
+      setRoot(j.root);
+      setReplies(j.replies);
+    });
+    return () => { live = false; };
+  }, [rootId]);
+  useEffect(() => {
+    if (!socket) return;
+    const onMsg = (m: ChatMessagePayload) => {
+      if (m.id === rootId) setRoot(m);
+      if (m.threadRootId === rootId) setReplies((l) => upsert(l, m).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+    };
+    const onDel = (d: { id: string }) => setReplies((l) => l.map((x) => (x.id === d.id ? { ...x, deletedAt: new Date().toISOString(), body: "", attachments: [] } : x)));
+    const onRx = (r: { messageId: string; reactions: ChatMessagePayload["reactions"] }) => setReplies((l) => l.map((x) => (x.id === r.messageId ? { ...x, reactions: r.reactions } : x)));
+    socket.on(RealtimeEvent.ChatMessage, onMsg);
+    socket.on(RealtimeEvent.ChatMessageDeleted, onDel);
+    socket.on(RealtimeEvent.ChatReactions, onRx);
+    return () => {
+      socket.off(RealtimeEvent.ChatMessage, onMsg);
+      socket.off(RealtimeEvent.ChatMessageDeleted, onDel);
+      socket.off(RealtimeEvent.ChatReactions, onRx);
+    };
+  }, [socket, rootId]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [replies.length]);
+  return (
+    <aside className="flex w-full max-w-[400px] min-w-[300px] flex-col border-l border-border bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none" aria-label="Thread">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <h2 className="font-bold">Thread</h2>
+        <button type="button" onClick={onClose} aria-label="Close thread" className="rounded-md px-2 py-1 text-text2 hover:bg-hover">✕</button>
+      </div>
+      <div className="flex-1 overflow-y-auto py-2">
+        {root ? <MessageItem m={root} compact={false} inThread /> : <p className="p-4 text-[13px] text-muted">Loading…</p>}
+        {replies.length > 0 && <div className="my-2 flex items-center gap-3 px-4 text-[12px] text-muted"><span className="h-px flex-1 bg-border" />{replies.length} {replies.length === 1 ? "reply" : "replies"}<span className="h-px flex-1 bg-border" /></div>}
+        {replies.map((m, i) => <MessageItem key={m.clientId ?? m.id} m={m} inThread compact={Boolean(i && replies[i - 1]!.authorId === m.authorId)} />)}
+        <div ref={end} />
+      </div>
+      {info.isMember && !info.archived && (
+        <div className="p-3">
+          <Composer
+            conversationId={info.id}
+            threadRootId={rootId}
+            memberIds={info.memberIds}
+            placeholder="Reply in thread"
+            onOptimistic={(m) => setReplies((l) => [...l, m])}
+            onSent={(m, clientId) => setReplies((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : l.filter((x) => x.clientId !== clientId)))}
+            autoFocus
+          />
+        </div>
+      )}
+    </aside>
+  );
+}
+
+function FilesTab({ conversationId }: { conversationId: string }) {
+  const [files, setFiles] = useState<{ id: string; name: string; mime: string; size: number; createdAt: string; uploaderId: string | null }[] | null>(null);
+  const { names } = useChat();
+  useEffect(() => {
+    void fetch(`/api/chat/search?in=${conversationId}`, { cache: "no-store" }).then(async (r) => {
+      if (r.ok) setFiles(((await r.json()) as { files: NonNullable<typeof files> }).files);
+    });
+  }, [conversationId]);
+  if (!files) return <p className="p-8 text-center text-[13px] text-muted">Loading…</p>;
+  if (!files.length) return <p className="p-8 text-center text-[13px] text-muted">No files shared here yet. Drag a file into the message box (up to 2 MB).</p>;
+  return (
+    <ul className="flex-1 overflow-y-auto p-4">
+      {files.map((f) => (
+        <li key={f.id} className="flex items-center gap-3 border-b border-border py-2.5 text-[14px]">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-tint text-[11px] font-bold text-brand-text uppercase">{f.name.split(".").pop()?.slice(0, 4)}</span>
+          <div className="min-w-0 flex-1">
+            <a href={`/api/chat/files/${f.id}`} target="_blank" rel="noreferrer" className="block truncate font-semibold text-brand-text hover:underline">{f.name}</a>
+            <div className="text-[12px] text-muted">{names.get(f.uploaderId ?? "") ?? "Someone"} · {new Date(f.createdAt).toLocaleDateString("en-IN")} · {Math.max(1, Math.round(f.size / 1024))} KB</div>
+          </div>
+          <a href={`/api/chat/files/${f.id}?download=1`} className="text-[13px] font-semibold text-brand-text">Download</a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DetailsPanel({ info, onClose, muted }: { info: ConversationInfo; onClose: () => void; muted: boolean }) {
+  const router = useRouter();
+  const { me, people, isOrgAdmin, refresh } = useChat();
+  const presenceOf = usePresenceOf();
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [topic, setTopic] = useState(info.topic ?? "");
+  const [name, setName] = useState(info.name ?? "");
+  const canAdmin = info.kind !== "dm" && (isOrgAdmin || info.myRole === "admin");
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) =>
+    start(async () => {
+      setError(null);
+      const r = await fn();
+      if (!r.ok) setError(r.error ?? "Failed");
+      else {
+        after?.();
+        void refresh();
+        router.refresh();
+      }
+    });
+  return (
+    <aside className="w-full max-w-[320px] min-w-[260px] overflow-y-auto border-l border-border bg-surface p-4 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none" aria-label="Details">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-bold">Details</h2>
+        <button type="button" onClick={onClose} aria-label="Close details" className="rounded-md px-2 py-1 text-text2 hover:bg-hover">✕</button>
+      </div>
+      {canAdmin && (
+        <div className="mb-4 flex flex-col gap-2">
+          {info.kind !== "group" && (
+            <>
+              <label className="text-[12px] font-semibold text-muted" htmlFor="d-name">Name</label>
+              <input id="d-name" value={name} onChange={(e) => setName(e.target.value)} className={`${field} h-9 text-[14px]`} />
+            </>
+          )}
+          <label className="text-[12px] font-semibold text-muted" htmlFor="d-topic">Topic</label>
+          <input id="d-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className={`${field} h-9 text-[14px]`} placeholder="What's this about?" />
+          <button type="button" disabled={pending} onClick={() => run(() => updateConversationAction(info.id, { topic, ...(info.kind !== "group" ? { name } : {}) }))} className={`${btn.secondary} h-9 text-[13px]`}>Save</button>
+        </div>
+      )}
+      {!canAdmin && info.topic && <p className="mb-4 text-[13px] text-text2">{info.topic}</p>}
+
+      <div className="mb-2 flex items-center justify-between text-[12px] font-semibold text-muted">
+        Members ({info.memberIds.length})
+        {info.kind !== "dm" && info.isMember && (info.kind !== "private" || canAdmin) && <button type="button" onClick={() => setAdding(true)} className="text-brand-text">Add people</button>}
+      </div>
+      <ul className="mb-4 flex flex-col gap-1">
+        {info.memberIds.map((u) => (
+          <li key={u} className="flex items-center gap-2 text-[14px]">
+            <Avatar person={people.get(u)} size={26} presence={presenceOf(u)} />
+            <span className="flex-1 truncate">{people.get(u)?.name ?? "Former member"}{u === me.id ? " (you)" : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">admin</span> : null}</span>
+            {canAdmin && u !== me.id && !info.isDefault && <button type="button" onClick={() => run(() => removeMemberAction(info.id, u))} className="text-[12px] text-danger">Remove</button>}
+          </li>
+        ))}
+      </ul>
+
+      {info.isMember && (
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <button type="button" onClick={() => run(() => muteAction(info.id, !muted))} className={`${btn.secondary} h-9 text-[13px]`}>{muted ? "Unmute" : "Mute (only @mentions notify)"}</button>
+          {info.kind !== "dm" && !info.isDefault && <button type="button" onClick={() => { if (confirm("Leave this conversation?")) run(() => leaveAction(info.id), () => router.push("/chat")); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>Leave</button>}
+        </div>
+      )}
+      {canAdmin && info.kind !== "group" && (
+        <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3">
+          {isOrgAdmin && info.kind === "channel" && (
+            <label className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" checked={info.isDefault} onChange={(e) => run(() => updateConversationAction(info.id, { isDefault: e.target.checked }))} className="h-4 w-4 accent-[var(--c-brand)]" />
+              Default channel (everyone joins automatically)
+            </label>
+          )}
+          <button type="button" onClick={() => { if (confirm(info.archived ? "Unarchive this channel?" : "Archive this channel? People can still read it, but nobody can post.")) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
+            {info.archived ? "Unarchive channel" : "Archive channel"}
+          </button>
+        </div>
+      )}
+      {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
+      {adding && (
+        <Modal title="Add people" onClose={() => setAdding(false)}>
+          <PeoplePicker selected={picked} onChange={setPicked} exclude={info.memberIds} />
+          <button type="button" disabled={!picked.length || pending} onClick={() => run(() => addMembersAction(info.id, picked), () => { setAdding(false); setPicked([]); })} className={`${btn.primary} mt-3 h-10 w-full text-sm`}>Add {picked.length || ""}</button>
+        </Modal>
+      )}
+    </aside>
+  );
+}

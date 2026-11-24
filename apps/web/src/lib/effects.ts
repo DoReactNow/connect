@@ -3,10 +3,11 @@ import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { Emitter } from "@socket.io/redis-emitter";
 import type { Effects } from "@connect/db/leads";
+import type { ChatEffects } from "@connect/db/chat";
 import { leadSyncJobId, logError, QueueName, RealtimeEvent, rooms, type LeadSyncJob } from "@connect/shared";
 import { notificationsQueue } from "./queue";
 
-const g = globalThis as unknown as { __connectLeadsQueue?: Queue<LeadSyncJob>; __connectEmitter?: Emitter };
+const g = globalThis as unknown as { __connectLeadsQueue?: Queue<LeadSyncJob>; __connectEmitter?: Emitter; __connectChatQueue?: Queue<{ messageId: string }> };
 
 function leadsQueue() {
   if (!g.__connectLeadsQueue) {
@@ -41,5 +42,22 @@ export async function runEffects(fx: Effects) {
     }
   } catch (err) {
     logError("web", "runEffects failed", err);
+  }
+}
+
+function chatQueue() {
+  if (!g.__connectChatQueue)
+    g.__connectChatQueue = new Queue<{ messageId: string }>(QueueName.Chat, { connection: new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: null }) });
+  return g.__connectChatQueue;
+}
+
+/** Chat side effects: live events to members, pushes, link previews. Never throws. */
+export async function runChatEffects(fx: ChatEffects) {
+  try {
+    for (const e of fx.emits) if (e.rooms.length) emitter().to(e.rooms).emit(e.event, e.payload);
+    for (const id of fx.notifications) await notificationsQueue().add("deliver", { notificationId: id });
+    for (const messageId of fx.unfurl) await chatQueue().add("unfurl", { messageId }, { attempts: 2, backoff: { type: "fixed", delay: 5000 }, removeOnComplete: 200, removeOnFail: 200 });
+  } catch (err) {
+    logError("web", "runChatEffects failed", err);
   }
 }

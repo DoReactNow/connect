@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema/index.ts",
-    "./leads": "./src/leads/index.ts"
+    "./leads": "./src/leads/index.ts",
+    "./chat": "./src/chat/index.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",
@@ -16,11 +17,12 @@
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/shift.test.ts",
-    "test:db": "node --import tsx --test test/leads.test.ts"
+    "test:db": "node --import tsx --test --test-concurrency=1 test/leads.test.ts test/chat.test.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
-    "postgres": "3.4.9"
+    "postgres": "3.4.9",
+    "@connect/shared": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

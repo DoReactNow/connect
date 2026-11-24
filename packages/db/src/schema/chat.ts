@@ -1,0 +1,196 @@
+/**
+ * Chat (Phase 2): channels, private channels, direct messages and groups.
+ * Every table carries organization_id and is protected by row-level security (migration 0005).
+ */
+import { sql } from "drizzle-orm";
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { organizations, users } from "./auth";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+const orgId = () =>
+  text("organization_id")
+    .notNull()
+    .references(() => organizations.id, { onDelete: "cascade" });
+
+export const CONVERSATION_KINDS = ["channel", "private", "dm", "group"] as const;
+export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
+
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    kind: text("kind").$type<ConversationKind>().notNull(),
+    name: text("name"), // channels: "sales" (no #); groups: optional title
+    topic: text("topic"),
+    description: text("description"),
+    dmKey: text("dm_key"), // DMs: sorted member ids joined by ":" — one DM per pair
+    isDefault: boolean("is_default").notNull().default(false), // new members join automatically
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    archivedAt: ts("archived_at"),
+    lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
+    lastMessageAt: ts("last_message_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("conversations_org_channel_name_uniq").on(t.organizationId, t.name).where(sql`${t.kind} in ('channel','private')`),
+    uniqueIndex("conversations_org_dm_uniq").on(t.organizationId, t.dmKey).where(sql`${t.dmKey} is not null`),
+    index("conversations_org_idx").on(t.organizationId),
+  ],
+);
+
+export const conversationMembers = pgTable(
+  "conversation_members",
+  {
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("member"), // "admin" (can rename, add/remove) | "member"
+    lastReadSeq: bigint("last_read_seq", { mode: "number" }).notNull().default(0),
+    muted: boolean("muted").notNull().default(false),
+    joinedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index("conversation_members_user_idx").on(t.organizationId, t.userId)],
+);
+
+export const MESSAGE_KINDS = ["text", "system", "card"] as const;
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    seq: bigint("seq", { mode: "number" }).notNull(), // increases per conversation; used for unread + catch-up
+    authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+    kind: text("kind").$type<MessageKind>().notNull().default("text"),
+    body: text("body").notNull().default(""), // plain text with <@userId> mentions
+    clientId: text("client_id"), // sender's optimistic id (dedupe)
+    threadRootId: uuid("thread_root_id"), // null = top level
+    replyCount: integer("reply_count").notNull().default(0),
+    lastReplyAt: ts("last_reply_at"),
+    mentions: text("mentions").array().notNull().default(sql`'{}'::text[]`),
+    mentionAll: boolean("mention_all").notNull().default(false), // @channel / @here
+    data: jsonb("data").$type<Record<string, unknown>>(), // link preview, system/card payload
+    editedAt: ts("edited_at"),
+    deletedAt: ts("deleted_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("messages_conv_seq_uniq").on(t.conversationId, t.seq),
+    index("messages_thread_idx").on(t.threadRootId, t.createdAt).where(sql`${t.threadRootId} is not null`),
+    index("messages_org_created_idx").on(t.organizationId, t.createdAt.desc()),
+    index("messages_mentions_idx").using("gin", t.mentions),
+  ],
+);
+
+export const reactions = pgTable(
+  "reactions",
+  {
+    organizationId: orgId(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
+);
+
+export const pins = pgTable(
+  "pins",
+  {
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    pinnedBy: text("pinned_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.messageId] })],
+);
+
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
+    uploaderId: text("uploader_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    storageKey: text("storage_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attachments_conv_idx").on(t.conversationId, t.createdAt.desc()), index("attachments_message_idx").on(t.messageId)],
+);
+
+/** People following a thread: root author, repliers, people mentioned in it. */
+export const threadFollows = pgTable(
+  "thread_follows",
+  {
+    organizationId: orgId(),
+    rootId: uuid("root_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lastReadAt: ts("last_read_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.rootId, t.userId] })],
+);
+
+/** Personal notification settings (Settings → Notifications). */
+export const notificationPrefs = pgTable(
+  "notification_prefs",
+  {
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    dms: boolean("dms").notNull().default(true),
+    mentions: boolean("mentions").notNull().default(true),
+    threadReplies: boolean("thread_replies").notNull().default(true),
+    allChannelMessages: boolean("all_channel_messages").notNull().default(false),
+    keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
+    emailMissed: boolean("email_missed").notNull().default(false), // email a summary of mentions unread for 2 h
+    dndEnabled: boolean("dnd_enabled").notNull().default(false),
+    dndStart: text("dnd_start").notNull().default("22:00"),
+    dndEnd: text("dnd_end").notNull().default("08:00"),
+    dndDays: integer("dnd_days").array().notNull().default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
+    timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+);
+
+/** Chat settings per organisation (Settings → Chat). */
+export const chatSettings = pgTable("chat_settings", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  whoCanCreateChannels: text("who_can_create_channels").notNull().default("everyone"), // "everyone" | "admins"
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});

@@ -1,0 +1,31 @@
+import { eq } from "drizzle-orm";
+import { isAdminRole, schema, withOrg } from "@connect/db";
+import { ensureDefaultChannels, listMyConversations } from "@connect/db/chat";
+import { ChatShell, type ConvRow } from "@/components/chat/chat-shell";
+import { orgDirectory, statusesOf } from "@/lib/chat";
+import { requireOrg } from "@/lib/session";
+
+export const dynamic = "force-dynamic";
+
+export default async function ChatLayout({ children }: { children: React.ReactNode }) {
+  const { org, user, role } = await requireOrg();
+  const data = await withOrg(org.id, async (tx) => {
+    await ensureDefaultChannels(tx, org.id, user.id);
+    const settings = await tx.query.chatSettings.findFirst({ where: eq(schema.chatSettings.organizationId, org.id) });
+    return {
+      conversations: await listMyConversations(tx, org.id, user.id),
+      people: await orgDirectory(tx, org.id),
+      statuses: await statusesOf(tx, org.id),
+      canCreate: role !== "guest" && (settings?.whoCanCreateChannels !== "admins" || isAdminRole(role)),
+    };
+  });
+  const me = data.people.find((p) => p.id === user.id) ?? { id: user.id, name: user.name || user.email, email: user.email, image: null, role };
+  return (
+    // Full-width below the top bar
+    <div className="fixed inset-x-0 top-14 bottom-0 z-0 bg-bg">
+      <ChatShell me={me} people={data.people} statuses={data.statuses} conversations={data.conversations as unknown as ConvRow[]} canCreateChannels={data.canCreate} isOrgAdmin={isAdminRole(role)}>
+        {children}
+      </ChatShell>
+    </div>
+  );
+}

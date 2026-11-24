@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RealtimeEvent, type NotificationPayload } from "@connect/shared";
 import { useRealtime } from "./realtime-provider";
@@ -39,7 +40,7 @@ export function NotificationBell() {
     const onNew = (n: NotificationPayload) => {
       setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
       setUnread((u) => u + 1);
-      setToast(n);
+      if (!(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
     };
     socket.on(RealtimeEvent.NotificationNew, onNew);
     socket.on("connect", load); // catch up on anything missed while offline
@@ -102,16 +103,19 @@ export function NotificationBell() {
           </div>
           <ul className="max-h-[360px] overflow-y-auto">
             {items.length === 0 && <li className="px-4 py-8 text-center text-[13px] text-muted">You’re all caught up.</li>}
+            <li className="border-t border-border"><Link href="/activity" onClick={() => setOpen(false)} className="block px-4 py-2 text-center text-[13px] font-semibold text-brand-text hover:bg-hover">See all activity</Link></li>
             {items.map((n) => (
-              <li key={n.id} className={`flex gap-3 border-b border-border px-4 py-3 last:border-0 ${n.read ? "" : "bg-tint/40"}`}>
+              <li key={n.id} className="border-b border-border last:border-0">
+                <Link href={n.url ?? "/"} onClick={() => setOpen(false)} className={`flex gap-3 px-4 py-3 hover:bg-hover ${n.read ? "" : "bg-tint/40"}`}>
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-brand"}`} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[13px] font-semibold">{n.title}</span>
                     <span className="shrink-0 text-[12px] text-muted">{timeAgo(n.createdAt)}</span>
                   </div>
-                  {n.body && <p className="mt-0.5 text-[13px] text-text2">{n.body}</p>}
+                  {n.body && <p className="mt-0.5 line-clamp-2 text-[13px] text-text2">{n.body}</p>}
                 </div>
+                </Link>
               </li>
             ))}
           </ul>

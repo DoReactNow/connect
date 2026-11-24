@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { InstallApp } from "./install-app";
+import { StatusMenu } from "./status-menu";
 
 function save(key: string, value: string) {
   try {
@@ -11,7 +13,7 @@ function save(key: string, value: string) {
   } catch {}
 }
 
-export function UserMenu({ name, email, role, isAdmin, leadsOn }: { name: string; email: string; role: string; isAdmin: boolean; leadsOn: boolean }) {
+export function UserMenu({ name, email, role, isAdmin, leadsOn, status }: { name: string; email: string; role: string; isAdmin: boolean; leadsOn: boolean; status: { status: string; text: string | null; emoji: string | null } }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -42,10 +44,16 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn }: { name: string
         {initials}
       </button>
       {open && (
-        <div className="absolute right-0 z-20 mt-2 w-[260px] rounded-lg border border-border bg-raised p-3 shadow-overlay">
+        <div className="absolute right-0 z-20 mt-2 max-h-[80vh] w-[280px] overflow-y-auto rounded-lg border border-border bg-raised p-3 shadow-overlay">
           <div className="truncate font-semibold">{name}</div>
           <div className="truncate text-[13px] text-text2">{email}</div>
-          <div className="mt-1 text-[12px] font-semibold text-muted capitalize">{role}</div>
+          <div className="mt-1 text-[12px] font-semibold text-muted capitalize">{role}{status.text ? ` · ${status.emoji ?? ""} ${status.text}` : ""}</div>
+          <div className="mt-3 border-t border-border pt-3"><StatusMenu current={status} /></div>
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-[14px] font-semibold sm:hidden">
+            <Link href="/chat" onClick={() => setOpen(false)}>Chat</Link>
+            <Link href="/activity" onClick={() => setOpen(false)}>Activity</Link>
+            <Link href="/" onClick={() => setOpen(false)}>Home</Link>
+          </div>
           <Link href="/settings/profile" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text">
             My profile
           </Link>
@@ -59,6 +67,7 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn }: { name: string
               Organisation settings
             </Link>
           )}
+          <InstallApp />
           <div className="mt-3 border-t border-border pt-3 text-[12px] font-semibold text-muted">Theme</div>
           <div className="mt-1 flex gap-1">
             <button type="button" className={opt} onClick={() => setTheme("light")}>Light</button>

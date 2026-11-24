@@ -11,7 +11,9 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     <div className="flex flex-col gap-4">
       <nav aria-label="Settings" className="flex flex-wrap gap-1">
         <Link href="/settings/profile" className={tab}>My profile</Link>
+        <Link href="/settings/notifications" className={tab}>Notifications</Link>
         {admin && <Link href="/settings" className={tab}>General</Link>}
+        {admin && <Link href="/settings/chat" className={tab}>Chat</Link>}
         {leads && <Link href="/settings/leads" className={tab}>Leads</Link>}
         {leads && <Link href="/settings/lead-sources" className={tab}>Lead sources</Link>}
       </nav>

@@ -2,13 +2,18 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { RealtimeEvent } from "@connect/shared";
+import { RealtimeEvent, type PresenceState } from "@connect/shared";
 
 type Status = "connecting" | "connected" | "offline";
-const Ctx = createContext<{ socket: Socket | null; status: Status }>({ socket: null, status: "connecting" });
+interface Ctx {
+  socket: Socket | null;
+  status: Status;
+  presence: Record<string, PresenceState>;
+}
+const RealtimeCtx = createContext<Ctx>({ socket: null, status: "connecting", presence: {} });
 
 export function useRealtime() {
-  return useContext(Ctx);
+  return useContext(RealtimeCtx);
 }
 
 async function fetchToken(): Promise<string | null> {
@@ -17,26 +22,54 @@ async function fetchToken(): Promise<string | null> {
   return ((await r.json()) as { token: string }).token;
 }
 
-/** One realtime connection per tab. `url` empty = same origin (production: Traefik routes /socket.io). */
+const IDLE_AFTER_MS = 10 * 60 * 1000;
+
+/** One realtime connection per tab, plus who is online. `url` empty = same origin (production). */
 export function RealtimeProvider({ url, children }: { url: string; children: React.ReactNode }) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [status, setStatus] = useState<Status>("connecting");
+  const [presence, setPresence] = useState<Record<string, PresenceState>>({});
 
   useEffect(() => {
     const s = io(url || undefined, {
       transports: ["websocket"],
-      // A fresh token on every (re)connect, so expired tokens never block reconnection.
       auth: (cb) => void fetchToken().then((token) => cb({ token })),
     });
-    s.on("connect", () => setStatus("connected"));
+    const loadPresence = () => s.emit(RealtimeEvent.PresenceList, null, (p: Record<string, PresenceState>) => setPresence(p ?? {}));
+    s.on("connect", () => {
+      setStatus("connected");
+      loadPresence();
+    });
     s.on("disconnect", () => setStatus("offline"));
     s.on("connect_error", () => setStatus("offline"));
     s.on(RealtimeEvent.Hello, () => setStatus("connected"));
+    s.on(RealtimeEvent.PresenceUpdate, (p: { userId: string; state?: PresenceState }) => {
+      if (p.state) setPresence((prev) => ({ ...prev, [p.userId]: p.state! }));
+    });
     setSocket(s);
+
+    // Idle after 10 minutes without mouse/keyboard, or when the tab is hidden for that long.
+    let idle = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const setIdle = (v: boolean) => {
+      if (v === idle) return;
+      idle = v;
+      s.emit(RealtimeEvent.PresenceSet, { state: v ? "idle" : "online" });
+    };
+    const activity = () => {
+      setIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), IDLE_AFTER_MS);
+    };
+    const events = ["mousemove", "keydown", "pointerdown", "focus", "scroll"] as const;
+    for (const e of events) window.addEventListener(e, activity, { passive: true });
+    activity();
     return () => {
+      for (const e of events) window.removeEventListener(e, activity);
+      clearTimeout(timer);
       s.disconnect();
     };
   }, [url]);
 
-  return <Ctx.Provider value={{ socket, status }}>{children}</Ctx.Provider>;
+  return <RealtimeCtx.Provider value={{ socket, status, presence }}>{children}</RealtimeCtx.Provider>;
 }

@@ -19,7 +19,8 @@ Until `DEPLOY_ENABLED` is set, steps 1–2 still run on every push, so you can s
 | `connect-app-worker` | Background jobs: notification delivery (later: lead timer, reminders) | internal only |
 | `db` | Postgres 16, data in volume `connect-app_pgdata` | internal only |
 | `redis` | Queue + realtime fan-out, data in volume `connect-app_redisdata` | internal only |
-| `backup` | `pg_dump` every 24 h → `/opt/connect-app/backups/daily-*.sql.gz`, keeps 14 days | internal only |
+| (volume) `connect-app_files` | Chat uploads (≤ 2 MB each), mounted in `connect-app-web` at `/data/files` | — |
+| `backup` | `pg_dump` every 24 h → `/opt/connect-app/backups/daily-*.sql.gz` (14 days) + chat files → `files-*.tgz` (7 days) | internal only |
 
 Traefik: network `root_default`, entrypoint `websecure`, resolver `mytlschallenge` — the ones Junkyard Gold already uses.
 **Connect uses only `app.jdconnect.in`.** `jdconnect.in`, `www`, `api` and `hrm` keep pointing at the existing

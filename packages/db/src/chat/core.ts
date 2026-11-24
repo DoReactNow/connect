@@ -1,0 +1,563 @@
+/**
+ * Chat actions shared by the web app and the worker. Database only; side effects (pushes, live events, link
+ * previews) are collected in ChatEffects and run by the caller. Call inside withOrg(orgId, …) for user actions.
+ */
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { convRoom, RealtimeEvent, rooms, type ChatMessagePayload } from "@connect/shared";
+import * as schema from "../schema/index";
+import type { ConversationKind } from "../schema/chat";
+import type { Tx } from "../leads/core";
+import { createNotification } from "../leads/core";
+import { isOnShift } from "../leads/shift";
+import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText } from "./text";
+
+export type Conversation = typeof schema.conversations.$inferSelect;
+export type Message = typeof schema.messages.$inferSelect;
+export type NotificationPrefs = typeof schema.notificationPrefs.$inferSelect;
+
+export interface ChatEffects {
+  notifications: string[];
+  emits: { rooms: string[]; event: string; payload: unknown }[];
+  unfurl: string[]; // message ids with a link to preview
+}
+export const newChatEffects = (): ChatEffects => ({ notifications: [], emits: [], unfurl: [] });
+
+export class ChatError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+export const MAX_MESSAGE_LENGTH = 8000;
+export const dmKeyOf = (ids: string[]) => [...new Set(ids)].sort().join(":");
+export const conversationUrl = (id: string, messageId?: string) => `/chat/${id}${messageId ? `?m=${messageId}` : ""}`;
+
+// ---------- reading ----------
+
+export async function memberIdsOf(tx: Tx, conversationId: string): Promise<string[]> {
+  const rows = await tx.select({ userId: schema.conversationMembers.userId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.conversationId, conversationId));
+  return rows.map((r) => r.userId);
+}
+
+export async function getMembership(tx: Tx, conversationId: string, userId: string) {
+  return (
+    (await tx.query.conversationMembers.findFirst({
+      where: and(eq(schema.conversationMembers.conversationId, conversationId), eq(schema.conversationMembers.userId, userId)),
+    })) ?? null
+  );
+}
+
+/** The conversation if this person may read it: a member, or any org member for a public channel. */
+export async function readableConversation(tx: Tx, conversationId: string, userId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(conversationId)) return null;
+  const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, conversationId) });
+  if (!conv) return null;
+  const member = await getMembership(tx, conv.id, userId);
+  if (!member && conv.kind !== "channel") return null;
+  return { conv, member };
+}
+
+async function requireMember(tx: Tx, conversationId: string, userId: string) {
+  const r = await readableConversation(tx, conversationId, userId);
+  if (!r) throw new ChatError("Conversation not found", 404);
+  if (!r.member) throw new ChatError("Join the channel first", 403);
+  if (r.conv.archivedAt) throw new ChatError("This channel is archived", 409);
+  return r as { conv: Conversation; member: NonNullable<typeof r.member> };
+}
+
+export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePayload[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((m) => m.id);
+  const [rx, att, pinned] = await Promise.all([
+    tx.select().from(schema.reactions).where(inArray(schema.reactions.messageId, ids)).orderBy(asc(schema.reactions.createdAt)),
+    tx.select().from(schema.attachments).where(inArray(schema.attachments.messageId, ids)).orderBy(asc(schema.attachments.createdAt)),
+    tx.select({ messageId: schema.pins.messageId }).from(schema.pins).where(inArray(schema.pins.messageId, ids)),
+  ]);
+  const pinnedSet = new Set(pinned.map((p) => p.messageId));
+  return rows.map((m) => {
+    const byEmoji = new Map<string, string[]>();
+    for (const r of rx) if (r.messageId === m.id) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.userId]);
+    const deleted = Boolean(m.deletedAt);
+    return {
+      id: m.id,
+      conversationId: m.conversationId,
+      seq: m.seq,
+      authorId: m.authorId,
+      kind: m.kind,
+      body: deleted ? "" : m.body,
+      threadRootId: m.threadRootId,
+      replyCount: m.replyCount,
+      lastReplyAt: m.lastReplyAt?.toISOString() ?? null,
+      editedAt: m.editedAt?.toISOString() ?? null,
+      deletedAt: m.deletedAt?.toISOString() ?? null,
+      createdAt: m.createdAt.toISOString(),
+      clientId: m.clientId,
+      data: deleted ? null : (m.data ?? null),
+      reactions: deleted ? [] : [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
+      attachments: deleted
+        ? []
+        : att.filter((a) => a.messageId === m.id).map((a) => ({ id: a.id, name: a.name, mime: a.mime, size: a.size, width: a.width, height: a.height })),
+      pinned: pinnedSet.has(m.id),
+    };
+  });
+}
+
+/** Top-level messages, newest page first returned oldest→newest. */
+export async function loadMessages(tx: Tx, conversationId: string, opts: { beforeSeq?: number; afterSeq?: number; limit?: number } = {}) {
+  const limit = Math.min(opts.limit ?? 50, 200);
+  const where = and(
+    eq(schema.messages.conversationId, conversationId),
+    isNull(schema.messages.threadRootId),
+    opts.beforeSeq ? lt(schema.messages.seq, opts.beforeSeq) : undefined,
+    opts.afterSeq ? gt(schema.messages.seq, opts.afterSeq) : undefined,
+  );
+  const rows = opts.afterSeq
+    ? await tx.select().from(schema.messages).where(where).orderBy(asc(schema.messages.seq)).limit(limit)
+    : (await tx.select().from(schema.messages).where(where).orderBy(desc(schema.messages.seq)).limit(limit)).reverse();
+  return toPayloads(tx, rows);
+}
+
+export async function loadThread(tx: Tx, rootId: string) {
+  const root = await tx.query.messages.findFirst({ where: eq(schema.messages.id, rootId) });
+  if (!root) return null;
+  const replies = await tx.select().from(schema.messages).where(eq(schema.messages.threadRootId, rootId)).orderBy(asc(schema.messages.createdAt)).limit(500);
+  const [r, ...rest] = await toPayloads(tx, [root, ...replies]);
+  return { root: r!, replies: rest };
+}
+
+// ---------- conversations ----------
+
+async function chatSettings(tx: Tx, organizationId: string) {
+  const row = await tx.query.chatSettings.findFirst({ where: eq(schema.chatSettings.organizationId, organizationId) });
+  return row ?? { organizationId, whoCanCreateChannels: "everyone", updatedAt: new Date() };
+}
+
+async function addMembers(tx: Tx, conv: Conversation, userIds: string[], role: "admin" | "member" = "member") {
+  if (!userIds.length) return;
+  // only people who belong to the organisation (not guests for public channels — guests join by invite)
+  const valid = await tx
+    .select({ userId: schema.members.userId })
+    .from(schema.members)
+    .where(and(eq(schema.members.organizationId, conv.organizationId), inArray(schema.members.userId, userIds)));
+  if (!valid.length) return;
+  await tx
+    .insert(schema.conversationMembers)
+    .values(valid.map((v) => ({ organizationId: conv.organizationId, conversationId: conv.id, userId: v.userId, role, lastReadSeq: conv.lastSeq })))
+    .onConflictDoNothing();
+}
+
+export async function createChannel(
+  tx: Tx,
+  fx: ChatEffects,
+  input: { organizationId: string; createdBy: string; creatorRole: string; name: string; kind: "channel" | "private"; topic?: string | null; memberIds?: string[]; isDefault?: boolean },
+) {
+  const settings = await chatSettings(tx, input.organizationId);
+  if (settings.whoCanCreateChannels === "admins" && !["owner", "admin"].includes(input.creatorRole)) throw new ChatError("Only admins can create channels in this organisation", 403);
+  if (input.creatorRole === "guest") throw new ChatError("Guests can't create channels", 403);
+  const name = normalizeChannelName(input.name);
+  if (!name) throw new ChatError("Channel names use 2–40 letters, numbers or dashes");
+  const exists = await tx.query.conversations.findFirst({
+    where: and(eq(schema.conversations.organizationId, input.organizationId), eq(schema.conversations.name, name), inArray(schema.conversations.kind, ["channel", "private"])),
+  });
+  if (exists) throw new ChatError(`#${name} already exists${exists.archivedAt ? " (archived)" : ""}`, 409);
+  const [conv] = await tx
+    .insert(schema.conversations)
+    .values({ organizationId: input.organizationId, kind: input.kind, name, topic: input.topic?.slice(0, 250) || null, createdBy: input.createdBy, isDefault: Boolean(input.isDefault) && input.kind === "channel" })
+    .returning();
+  await addMembers(tx, conv!, [input.createdBy], "admin");
+  await addMembers(tx, conv!, (input.memberIds ?? []).filter((u) => u !== input.createdBy));
+  if (conv!.isDefault) await addMembers(tx, conv!, (await tx.select({ userId: schema.members.userId }).from(schema.members).where(eq(schema.members.organizationId, input.organizationId))).map((m) => m.userId));
+  await systemMessage(tx, fx, conv!, input.createdBy, { event: "created" });
+  await emitConversation(tx, fx, conv!.id);
+  return conv!;
+}
+
+/** Find or create the DM (2 people) or group (3–9) for exactly these people. */
+export async function openDirect(tx: Tx, fx: ChatEffects, organizationId: string, me: string, others: string[]) {
+  const ids = [...new Set([me, ...others])];
+  if (ids.length < 1 || ids.length > 9) throw new ChatError("Pick 1 to 8 people");
+  const valid = await tx.select({ userId: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, organizationId), inArray(schema.members.userId, ids)));
+  if (valid.length !== ids.length) throw new ChatError("Someone isn't in this organisation", 404);
+  const key = dmKeyOf(ids);
+  const existing = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.dmKey, key)) });
+  if (existing) return existing;
+  const [conv] = await tx
+    .insert(schema.conversations)
+    .values({ organizationId, kind: ids.length <= 2 ? "dm" : "group", dmKey: key, createdBy: me })
+    .returning();
+  await addMembers(tx, conv!, ids);
+  await emitConversation(tx, fx, conv!.id);
+  return conv!;
+}
+
+export async function joinChannel(tx: Tx, fx: ChatEffects, conversationId: string, userId: string) {
+  const r = await readableConversation(tx, conversationId, userId);
+  if (!r || r.conv.kind !== "channel") throw new ChatError("Channel not found", 404);
+  if (r.conv.archivedAt) throw new ChatError("This channel is archived", 409);
+  if (r.member) return r.conv;
+  await addMembers(tx, r.conv, [userId]);
+  await systemMessage(tx, fx, r.conv, userId, { event: "joined" });
+  await emitConversation(tx, fx, r.conv.id, [userId]);
+  return r.conv;
+}
+
+export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId: string, userId: string) {
+  const { conv } = await requireMember(tx, conversationId, userId);
+  if (conv.kind === "dm") throw new ChatError("You can't leave a direct message");
+  if (conv.isDefault) throw new ChatError("Everyone stays in default channels");
+  const before = await memberIdsOf(tx, conv.id);
+  await tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)));
+  await systemMessage(tx, fx, conv, userId, { event: "left" }, before);
+  await emitConversation(tx, fx, conv.id, before);
+}
+
+/** Everyone in the org is in the default channels (#general, #sales…). Cheap to call on every chat visit. */
+export async function ensureDefaultChannels(tx: Tx, organizationId: string, userId: string) {
+  const defaults = await tx
+    .select()
+    .from(schema.conversations)
+    .where(and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.isDefault, true), isNull(schema.conversations.archivedAt)));
+  for (const c of defaults) {
+    await tx
+      .insert(schema.conversationMembers)
+      .values({ organizationId, conversationId: c.id, userId, lastReadSeq: Math.max(0, c.lastSeq - 20) })
+      .onConflictDoNothing();
+  }
+}
+
+/** Tell members' sidebars a conversation changed. */
+export async function emitConversation(tx: Tx, fx: ChatEffects, conversationId: string, extraUserIds: string[] = []) {
+  const ids = new Set([...(await memberIdsOf(tx, conversationId)), ...extraUserIds]);
+  if (ids.size) fx.emits.push({ rooms: [...ids].map(rooms.user), event: RealtimeEvent.ChatConversation, payload: { conversationId } });
+}
+
+// ---------- messages ----------
+
+async function nextSeq(tx: Tx, conversationId: string): Promise<number> {
+  const [r] = await tx
+    .update(schema.conversations)
+    .set({ lastSeq: sql`${schema.conversations.lastSeq} + 1`, lastMessageAt: new Date() })
+    .where(eq(schema.conversations.id, conversationId))
+    .returning({ seq: schema.conversations.lastSeq });
+  return r!.seq;
+}
+
+export async function systemMessage(tx: Tx, fx: ChatEffects, conv: Conversation, actorId: string | null, data: Record<string, unknown>, notifyIds?: string[]) {
+  const seq = await nextSeq(tx, conv.id);
+  const [m] = await tx.insert(schema.messages).values({ organizationId: conv.organizationId, conversationId: conv.id, seq, authorId: actorId, kind: "system", body: "", data }).returning();
+  const [p] = await toPayloads(tx, [m!]);
+  const ids = notifyIds ?? (await memberIdsOf(tx, conv.id));
+  fx.emits.push({ rooms: ids.map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
+  return m!;
+}
+
+async function prefsFor(tx: Tx, organizationId: string, userIds: string[]) {
+  if (!userIds.length) return new Map<string, NotificationPrefs>();
+  const rows = await tx.select().from(schema.notificationPrefs).where(and(eq(schema.notificationPrefs.organizationId, organizationId), inArray(schema.notificationPrefs.userId, userIds)));
+  return new Map(rows.map((r) => [r.userId, r]));
+}
+
+const DEFAULT_PREFS = { dms: true, mentions: true, threadReplies: true, allChannelMessages: false, keywords: [] as string[] };
+
+export function inDnd(p: Pick<NotificationPrefs, "dndEnabled" | "dndStart" | "dndEnd" | "dndDays" | "timezone"> | null | undefined, now = new Date()) {
+  if (!p?.dndEnabled) return false;
+  return isOnShift({ timezone: p.timezone, shiftStart: p.dndStart, shiftEnd: p.dndEnd, shiftDays: p.dndDays }, now);
+}
+
+async function names(tx: Tx, ids: string[]) {
+  if (!ids.length) return new Map<string, string>();
+  const rows = await tx.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, ids));
+  return new Map(rows.map((r) => [r.id, r.name || r.email]));
+}
+
+export async function sendMessage(
+  tx: Tx,
+  fx: ChatEffects,
+  input: { conversationId: string; authorId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string | null },
+) {
+  const { conv } = await requireMember(tx, input.conversationId, input.authorId);
+  const body = input.body.replace(/\r\n/g, "\n").replace(/\s+$/g, "").replace(/^\n+/, "");
+  const attachmentIds = [...new Set(input.attachmentIds ?? [])].slice(0, 10);
+  if (!body && !attachmentIds.length) throw new ChatError("Write a message or attach a file");
+  if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+
+  if (input.clientId) {
+    const dup = await tx.query.messages.findFirst({ where: and(eq(schema.messages.conversationId, conv.id), eq(schema.messages.clientId, input.clientId.slice(0, 64))) });
+    if (dup) return (await toPayloads(tx, [dup]))[0]!;
+  }
+
+  let root: Message | undefined;
+  if (input.threadRootId) {
+    root = await tx.query.messages.findFirst({ where: and(eq(schema.messages.id, input.threadRootId), eq(schema.messages.conversationId, conv.id)) });
+    if (!root || root.threadRootId) throw new ChatError("Thread not found", 404);
+  }
+
+  const memberIds = await memberIdsOf(tx, conv.id);
+  const { mentions, mentionAll } = parseMentions(body, new Set(memberIds));
+  const seq = await nextSeq(tx, conv.id);
+  const [msg] = await tx
+    .insert(schema.messages)
+    .values({
+      organizationId: conv.organizationId,
+      conversationId: conv.id,
+      seq,
+      authorId: input.authorId,
+      kind: "text",
+      body,
+      clientId: input.clientId?.slice(0, 64) ?? null,
+      threadRootId: root?.id ?? null,
+      mentions,
+      mentionAll: mentionAll && conv.kind !== "dm",
+    })
+    .returning();
+
+  if (attachmentIds.length) {
+    const updated = await tx
+      .update(schema.attachments)
+      .set({ messageId: msg!.id })
+      .where(and(inArray(schema.attachments.id, attachmentIds), eq(schema.attachments.conversationId, conv.id), eq(schema.attachments.uploaderId, input.authorId), isNull(schema.attachments.messageId)))
+      .returning({ id: schema.attachments.id });
+    if (updated.length !== attachmentIds.length) throw new ChatError("A file is missing — upload it again", 409);
+  }
+
+  // Threads: counters + followers
+  let followers: string[] = [];
+  if (root) {
+    await tx.update(schema.messages).set({ replyCount: sql`${schema.messages.replyCount} + 1`, lastReplyAt: msg!.createdAt }).where(eq(schema.messages.id, root.id));
+    const follow = [input.authorId, ...(root.authorId ? [root.authorId] : []), ...mentions];
+    await tx
+      .insert(schema.threadFollows)
+      .values([...new Set(follow)].map((userId) => ({ organizationId: conv.organizationId, rootId: root!.id, userId })))
+      .onConflictDoNothing();
+    followers = (await tx.select({ userId: schema.threadFollows.userId }).from(schema.threadFollows).where(eq(schema.threadFollows.rootId, root.id))).map((f) => f.userId);
+  }
+
+  // The sender has read their own message
+  if (!root) await tx.update(schema.conversationMembers).set({ lastReadSeq: seq }).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, input.authorId)));
+
+  const [payload] = await toPayloads(tx, [msg!]);
+  fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload });
+  if (root) {
+    const [rootPayload] = await toPayloads(tx, [(await tx.query.messages.findFirst({ where: eq(schema.messages.id, root.id) }))!]);
+    fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload: rootPayload });
+  }
+  if (firstUrl(body)) fx.unfurl.push(msg!.id);
+
+  await notifyForMessage(tx, fx, { conv, msg: msg!, memberIds, followers, mentions, mentionAll: msg!.mentionAll });
+  return payload!;
+}
+
+async function notifyForMessage(
+  tx: Tx,
+  fx: ChatEffects,
+  a: { conv: Conversation; msg: Message; memberIds: string[]; followers: string[]; mentions: string[]; mentionAll: boolean },
+) {
+  const recipients = a.memberIds.filter((u) => u !== a.msg.authorId);
+  if (!recipients.length) return;
+  const [prefs, memberRows] = await Promise.all([
+    prefsFor(tx, a.conv.organizationId, recipients),
+    tx.select().from(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, a.conv.id), inArray(schema.conversationMembers.userId, recipients))),
+  ]);
+  const muted = new Set(memberRows.filter((m) => m.muted).map((m) => m.userId));
+  const nameMap = await names(tx, [...new Set([a.msg.authorId!, ...a.mentions])].filter(Boolean));
+  const author = nameMap.get(a.msg.authorId!) ?? "Someone";
+  const text = clipText(plainText(a.msg.body, nameMap) || "Sent a file", 180);
+  const where = a.conv.kind === "channel" || a.conv.kind === "private" ? `#${a.conv.name}` : a.conv.kind === "group" ? "your group" : "a direct message";
+  const lower = a.msg.body.toLowerCase();
+
+  for (const uid of recipients) {
+    const p = prefs.get(uid) ?? DEFAULT_PREFS;
+    const direct = a.mentions.includes(uid);
+    let reason: { kind: string; title: string; priority: "normal" | "high" } | null = null;
+    if (direct && p.mentions) reason = { kind: "chat.mention", title: `${author} mentioned you in ${where}`, priority: "high" };
+    else if (muted.has(uid)) reason = null;
+    else if ((a.conv.kind === "dm" || a.conv.kind === "group") && p.dms && !a.msg.threadRootId) reason = { kind: "chat.dm", title: a.conv.kind === "dm" ? `${author}` : `${author} in your group`, priority: "high" };
+    else if (a.mentionAll && p.mentions) reason = { kind: "chat.mention", title: `${author} notified everyone in ${where}`, priority: "normal" };
+    else if (a.msg.threadRootId && a.followers.includes(uid) && p.threadReplies) reason = { kind: "chat.thread", title: `${author} replied in a thread in ${where}`, priority: "normal" };
+    else if (p.keywords.some((k) => k && new RegExp(`(^|\\W)${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\W|$)`, "i").test(lower))) reason = { kind: "chat.keyword", title: `Keyword in ${where} · ${author}`, priority: "normal" };
+    else if (p.allChannelMessages && !a.msg.threadRootId) reason = { kind: "chat.message", title: `${author} in ${where}`, priority: "normal" };
+    if (!reason) continue;
+    fx.notifications.push(
+      await createNotification(tx, {
+        organizationId: a.conv.organizationId,
+        userId: uid,
+        kind: reason.kind,
+        priority: reason.priority,
+        title: reason.title,
+        body: text,
+        url: conversationUrl(a.conv.id, a.msg.threadRootId ?? a.msg.id),
+      }),
+    );
+  }
+}
+
+export async function editMessage(tx: Tx, fx: ChatEffects, messageId: string, userId: string, body: string) {
+  const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
+  if (msg.authorId !== userId || msg.kind !== "text") throw new ChatError("You can only edit your own messages", 403);
+  await requireMember(tx, msg.conversationId, userId);
+  const clean = body.replace(/\r\n/g, "\n").trim();
+  if (!clean) throw new ChatError("A message can't be empty — delete it instead");
+  if (clean.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+  if (clean === msg.body) return (await toPayloads(tx, [msg]))[0]!;
+  const memberIds = await memberIdsOf(tx, msg.conversationId);
+  const { mentions, mentionAll } = parseMentions(clean, new Set(memberIds));
+  const [m] = await tx.update(schema.messages).set({ body: clean, mentions, mentionAll, editedAt: new Date(), data: null }).where(eq(schema.messages.id, msg.id)).returning();
+  const [p] = await toPayloads(tx, [m!]);
+  fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
+  if (firstUrl(clean)) fx.unfurl.push(m!.id);
+  return p!;
+}
+
+export async function deleteMessage(tx: Tx, fx: ChatEffects, messageId: string, userId: string, isOrgAdmin: boolean) {
+  const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
+  const r = await readableConversation(tx, msg.conversationId, userId);
+  if (!r?.member) throw new ChatError("Message not found", 404);
+  if (msg.authorId !== userId && !isOrgAdmin) throw new ChatError("You can only delete your own messages", 403);
+  await tx.update(schema.messages).set({ deletedAt: new Date(), body: "", data: null, mentions: [] }).where(eq(schema.messages.id, msg.id));
+  await tx.update(schema.attachments).set({ messageId: null }).where(eq(schema.attachments.messageId, msg.id)); // files become unreachable
+  await tx.delete(schema.pins).where(eq(schema.pins.messageId, msg.id));
+  const memberIds = await memberIdsOf(tx, msg.conversationId);
+  fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessageDeleted, payload: { id: msg.id, conversationId: msg.conversationId, threadRootId: msg.threadRootId } });
+}
+
+export async function toggleReaction(tx: Tx, fx: ChatEffects, messageId: string, userId: string, emoji: string) {
+  if (!emoji || emoji.length > 16 || /\s/.test(emoji)) throw new ChatError("Unknown reaction");
+  const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
+  await requireMember(tx, msg.conversationId, userId);
+  const removed = await tx
+    .delete(schema.reactions)
+    .where(and(eq(schema.reactions.messageId, msg.id), eq(schema.reactions.userId, userId), eq(schema.reactions.emoji, emoji)))
+    .returning();
+  if (!removed.length) {
+    const count = await tx.select({ e: schema.reactions.emoji }).from(schema.reactions).where(eq(schema.reactions.messageId, msg.id)).groupBy(schema.reactions.emoji);
+    if (count.length >= 20 && !count.some((c) => c.e === emoji)) throw new ChatError("Too many different reactions on this message");
+    await tx.insert(schema.reactions).values({ organizationId: msg.organizationId, messageId: msg.id, userId, emoji });
+  }
+  const [p] = await toPayloads(tx, [msg]);
+  const memberIds = await memberIdsOf(tx, msg.conversationId);
+  fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatReactions, payload: { messageId: msg.id, conversationId: msg.conversationId, threadRootId: msg.threadRootId, reactions: p!.reactions } });
+  return p!.reactions;
+}
+
+export async function setPinned(tx: Tx, fx: ChatEffects, messageId: string, userId: string, pinned: boolean) {
+  const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
+  const { conv } = await requireMember(tx, msg.conversationId, userId);
+  if (pinned) await tx.insert(schema.pins).values({ organizationId: conv.organizationId, conversationId: conv.id, messageId: msg.id, pinnedBy: userId }).onConflictDoNothing();
+  else await tx.delete(schema.pins).where(and(eq(schema.pins.conversationId, conv.id), eq(schema.pins.messageId, msg.id)));
+  const [p] = await toPayloads(tx, [msg]);
+  fx.emits.push({ rooms: (await memberIdsOf(tx, conv.id)).map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
+}
+
+export async function markRead(tx: Tx, fx: ChatEffects, conversationId: string, userId: string, seq: number) {
+  const member = await getMembership(tx, conversationId, userId);
+  if (!member || seq <= member.lastReadSeq) return;
+  const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, conversationId) });
+  const capped = Math.min(seq, conv?.lastSeq ?? seq);
+  await tx.update(schema.conversationMembers).set({ lastReadSeq: capped }).where(and(eq(schema.conversationMembers.conversationId, conversationId), eq(schema.conversationMembers.userId, userId)));
+  // In-app notifications for this conversation are now read too
+  await tx
+    .update(schema.notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(schema.notifications.userId, userId), isNull(schema.notifications.readAt), sql`${schema.notifications.url} like ${`/chat/${conversationId}%`}`));
+  const ids = await memberIdsOf(tx, conversationId);
+  fx.emits.push({ rooms: ids.map(rooms.user), event: RealtimeEvent.ChatRead, payload: { conversationId, userId, seq: capped } });
+}
+
+/** Sidebar: my conversations with unread + mention counts and the last message. */
+export async function listMyConversations(tx: Tx, organizationId: string, userId: string) {
+  const rows = await tx.execute<{
+    id: string;
+    kind: ConversationKind;
+    name: string | null;
+    topic: string | null;
+    is_default: boolean;
+    archived_at: string | null;
+    last_seq: number;
+    last_message_at: string | null;
+    last_read_seq: number;
+    muted: boolean;
+    unread: number;
+    mentions: number;
+    member_ids: string[];
+    last_body: string | null;
+    last_author: string | null;
+    last_kind: string | null;
+  }>(sql`
+    select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, c.last_message_at,
+      m.last_read_seq, m.muted,
+      (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
+         and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId})) as unread,
+      (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
+         and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})) as mentions,
+      (select array_agg(cm.user_id) from conversation_members cm where cm.conversation_id = c.id) as member_ids,
+      l.body as last_body, l.author_id as last_author, l.kind as last_kind
+    from conversation_members m
+    join conversations c on c.id = m.conversation_id
+    left join lateral (select body, author_id, kind from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null
+      order by y.seq desc limit 1) l on true
+    where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null
+    order by coalesce(c.last_message_at, c.created_at) desc
+  `);
+  return [...rows].map((r) => ({ ...r, last_seq: Number(r.last_seq), last_read_seq: Number(r.last_read_seq) }));
+}
+export type MyConversation = Awaited<ReturnType<typeof listMyConversations>>[number];
+
+/** Messages + files search inside conversations this person belongs to. */
+export async function searchMessages(
+  tx: Tx,
+  organizationId: string,
+  userId: string,
+  q: { text?: string; fromUserId?: string; conversationId?: string; hasFile?: boolean; mentionsMe?: boolean; after?: Date; before?: Date; limit?: number },
+) {
+  const text = q.text?.trim().slice(0, 200) ?? "";
+  const conds = [
+    sql`m.organization_id = ${organizationId}`,
+    sql`m.deleted_at is null`,
+    sql`m.kind = 'text'`,
+    sql`exists (select 1 from conversation_members cm where cm.conversation_id = m.conversation_id and cm.user_id = ${userId})`,
+  ];
+  if (text) conds.push(sql`(m.body_tsv @@ websearch_to_tsquery('simple', ${text}) or m.body ilike ${`%${text.replace(/[%_]/g, "")}%`})`);
+  if (q.fromUserId) conds.push(sql`m.author_id = ${q.fromUserId}`);
+  if (q.conversationId) conds.push(sql`m.conversation_id = ${q.conversationId}`);
+  if (q.hasFile) conds.push(sql`exists (select 1 from attachments a where a.message_id = m.id)`);
+  if (q.mentionsMe) conds.push(sql`${userId} = any(m.mentions)`);
+  if (q.after) conds.push(sql`m.created_at >= ${q.after}`);
+  if (q.before) conds.push(sql`m.created_at < ${q.before}`);
+  const rows = await tx.execute<{ id: string }>(sql`
+    select m.id from messages m where ${sql.join(conds, sql` and `)}
+    order by ${text ? sql`ts_rank(m.body_tsv, websearch_to_tsquery('simple', ${text})) desc,` : sql``} m.created_at desc
+    limit ${Math.min(q.limit ?? 30, 100)}`);
+  const ids = [...rows].map((r) => r.id);
+  if (!ids.length) return [];
+  const msgs = await tx.select().from(schema.messages).where(inArray(schema.messages.id, ids));
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return toPayloads(tx, msgs.sort((a, b) => order.get(a.id)! - order.get(b.id)!));
+}
+
+export async function searchFiles(tx: Tx, organizationId: string, userId: string, text: string, conversationId?: string) {
+  const rows = await tx
+    .select({ a: schema.attachments, convName: schema.conversations.name, convKind: schema.conversations.kind })
+    .from(schema.attachments)
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.attachments.conversationId))
+    .where(
+      and(
+        eq(schema.attachments.organizationId, organizationId),
+        sql`${schema.attachments.messageId} is not null`,
+        conversationId ? eq(schema.attachments.conversationId, conversationId) : undefined,
+        text ? sql`${schema.attachments.name} ilike ${`%${text.replace(/[%_]/g, "")}%`}` : undefined,
+        sql`exists (select 1 from conversation_members cm where cm.conversation_id = ${schema.attachments.conversationId} and cm.user_id = ${userId})`,
+      ),
+    )
+    .orderBy(desc(schema.attachments.createdAt))
+    .limit(50);
+  return rows;
+}
+
+export { convRoom };
