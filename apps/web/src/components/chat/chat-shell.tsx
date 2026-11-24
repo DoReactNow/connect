@@ -51,7 +51,14 @@ interface ChatCtx {
   refresh: () => void;
   setActive: (id: string | null) => void;
   markLocallyRead: (id: string, seq: number) => void;
+  /** Conversations pinned to the top of the chat list (this browser). */
+  pinnedConvs: string[];
+  togglePinConv: (id: string) => void;
 }
+
+/** Conversation rooms the chat list keeps open for "typing…" (the conversation view must not leave them). */
+export const sidebarRooms = new Set<string>();
+const PIN_KEY = "connect.pinnedConversations";
 const Ctx = createContext<ChatCtx | null>(null);
 export function useChat() {
   const c = useContext(Ctx);
@@ -71,7 +78,7 @@ export function initials(name: string) {
 }
 
 const PALETTE = ["bg-brand-100 text-brand-800", "bg-success-tint text-success", "bg-warn-tint text-warning", "bg-info-tint text-info", "bg-danger-tint text-danger"];
-export function Avatar({ person, size = 32, presence }: { person?: Person | null; size?: number; presence?: PresenceState | "dnd" }) {
+export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, "id" | "name"> | null; size?: number; presence?: PresenceState | "dnd" }) {
   const name = person?.name ?? "?";
   const tone = PALETTE[(person?.id ?? name).split("").reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];
   return (
@@ -120,6 +127,21 @@ export function ChatShell(props: {
   const activeRef = useRef<string | null>(params.id ?? null);
   const [, force] = useState(0);
   const peopleMap = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+  const [pinnedConvs, setPinnedConvs] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      setPinnedConvs(JSON.parse(localStorage.getItem(PIN_KEY) ?? "[]") as string[]);
+    } catch {}
+  }, []);
+  const togglePinConv = useCallback((id: string) => {
+    setPinnedConvs((list) => {
+      const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+      try {
+        localStorage.setItem(PIN_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
 
   const refresh = useCallback(async () => {
@@ -207,6 +229,8 @@ export function ChatShell(props: {
     refresh,
     setActive: (id) => (activeRef.current = id),
     markLocallyRead: (id, seq) => setConversations((list) => list.map((c) => (c.id === id ? { ...c, last_read_seq: Math.max(seq, c.last_read_seq), unread: 0, mentions: 0 } : c))),
+    pinnedConvs,
+    togglePinConv,
   };
 
   return (
@@ -223,20 +247,174 @@ export function ChatShell(props: {
   );
 }
 
-type Filter = "all" | "unread" | "mentions";
+type Filter = "all" | "unread" | "mentions" | "threads";
+type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
+type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
+
+function when(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+/** "typing…" in the chat list: joins the rooms of the 10 most recent direct messages and groups. */
+function useListTyping(conversations: ConvRow[], meId: string, activeId: string | null) {
+  const { socket } = useRealtime();
+  const [typingIn, setTypingIn] = useState<Record<string, { userId: string; at: number }>>({});
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+  const ids = conversations.filter((c) => c.kind === "dm" || c.kind === "group").slice(0, 10).map((c) => c.id).sort().join(",");
+  useEffect(() => {
+    if (!socket || !ids) return;
+    const list = ids.split(",");
+    const subscribe = async () => {
+      const r = await fetch(`/api/chat/room-token?cs=${ids}`, { cache: "no-store" }).catch(() => null);
+      if (!r?.ok) return;
+      const { tokens } = (await r.json()) as { tokens: Record<string, string> };
+      for (const [id, token] of Object.entries(tokens)) {
+        sidebarRooms.add(id);
+        socket.emit(RealtimeEvent.ChatSubscribe, { token });
+      }
+    };
+    const onTyping = (t: { conversationId: string; userId: string; threadRootId: string | null }) => {
+      if (t.userId === meId || t.threadRootId) return;
+      setTypingIn((s) => ({ ...s, [t.conversationId]: { userId: t.userId, at: Date.now() } }));
+    };
+    const onMsg = (m: ChatMessagePayload) =>
+      setTypingIn((s) => {
+        if (s[m.conversationId]?.userId !== m.authorId) return s;
+        const n = { ...s };
+        delete n[m.conversationId];
+        return n;
+      });
+    if (socket.connected) void subscribe();
+    socket.on("connect", subscribe);
+    socket.on(RealtimeEvent.ChatTyping, onTyping);
+    socket.on(RealtimeEvent.ChatMessage, onMsg);
+    return () => {
+      socket.off("connect", subscribe);
+      socket.off(RealtimeEvent.ChatTyping, onTyping);
+      socket.off(RealtimeEvent.ChatMessage, onMsg);
+      for (const id of list) {
+        sidebarRooms.delete(id);
+        if (id !== activeRef.current) socket.emit(RealtimeEvent.ChatUnsubscribe, { conversationId: id });
+      }
+    };
+  }, [socket, ids, meId]);
+  useEffect(() => {
+    const i = setInterval(() => setTypingIn((t) => {
+      const live = Object.entries(t).filter(([, v]) => Date.now() - v.at < 6000);
+      return live.length === Object.keys(t).length ? t : Object.fromEntries(live);
+    }), 2000);
+    return () => clearInterval(i);
+  }, []);
+  return typingIn;
+}
+
+/** Design Main board: "Set up Connect · 3 of 5 done" card at the bottom of the chat list (owners and admins). */
+function SetupCard({ onNewChannel, version }: { onNewChannel: () => void; version: number }) {
+  const [data, setData] = useState<{ show: boolean; steps: SetupStep[] } | null>(null);
+  const [dismissed, setDismissed] = useState(true);
+  useEffect(() => {
+    try {
+      setDismissed(localStorage.getItem("connect.setupDismissed") === "1");
+    } catch {
+      setDismissed(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (dismissed) return;
+    let live = true;
+    void fetch("/api/chat/setup", { cache: "no-store" }).then(async (r) => r.ok && live && setData(await r.json()));
+    return () => { live = false; };
+  }, [dismissed, version]);
+  if (dismissed || !data?.show) return null;
+  const done = data.steps.filter((s) => s.done).length;
+  const pct = Math.round((done / data.steps.length) * 100);
+  const next = data.steps.find((s) => !s.done)!;
+  return (
+    <div className="relative mx-3 mt-2 mb-3 rounded-[14px] bg-tint p-3.5">
+      <button type="button" aria-label="Dismiss setup checklist" onClick={() => { setDismissed(true); try { localStorage.setItem("connect.setupDismissed", "1"); } catch {} }}
+        className="absolute top-2 right-2 inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg text-text2 hover:bg-surface hover:text-text"><Icon name="x" size={15} /></button>
+      <div className="text-[14px] font-bold text-text">Set up Connect</div>
+      <div className="tnum mt-0.5 text-[12px] text-text2">{done} of {data.steps.length} done</div>
+      <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Setup progress" className="mt-2.5 mb-3 h-1.5 overflow-hidden rounded-full bg-surface">
+        <span className="block h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="flex items-center gap-2 text-[13px] text-text">
+        <Icon name="circle" size={16} strokeWidth={2} className="text-brand-text" />
+        <span className="flex-1">{next.label}</span>
+        {next.href === "#new-channel" ? (
+          <button type="button" onClick={onNewChannel} className="text-[13px] font-bold text-brand-text hover:underline">{next.action}</button>
+        ) : (
+          <Link href={next.href} className="text-[13px] font-bold text-brand-text hover:underline">{next.action}</Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
+  const { people } = useChat();
+  const { socket } = useRealtime();
+  const [threads, setThreads] = useState<ThreadItem[] | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/chat/threads", { cache: "no-store" }).then(async (r) => r.ok && live && setThreads(((await r.json()) as { threads: ThreadItem[] }).threads));
+    return () => { live = false; };
+  }, [tick]);
+  useEffect(() => {
+    if (!socket) return;
+    const on = (m: ChatMessagePayload) => m.threadRootId && setTick((t) => t + 1);
+    socket.on(RealtimeEvent.ChatMessage, on);
+    return () => { socket.off(RealtimeEvent.ChatMessage, on); };
+  }, [socket]);
+  if (!threads) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Loading…</p>;
+  if (!threads.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">No new replies in threads you follow.</p>;
+  return (
+    <ul className="flex flex-col gap-0.5 pt-2">
+      {threads.map((t) => (
+        <li key={t.rootId}>
+          <button type="button" onClick={() => onOpen(t.url)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
+            <span className="flex items-center gap-1.5 text-[12px] text-text2">
+              <Icon name="thread" size={13} className="text-muted" />
+              <span className="flex-1 truncate font-semibold">{t.conversationName}</span>
+              <span className="tnum text-[11px] text-muted">{when(t.lastReplyAt)}</span>
+            </span>
+            <span className="line-clamp-2 text-[13px] text-text">{t.body || "Thread"}</span>
+            <span className="flex items-center gap-2">
+              <span className="flex -space-x-1.5">{t.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(a.id) ?? a} size={18} /></span>)}</span>
+              <span className="text-[12px] font-bold text-brand-text">{t.newCount} new {t.newCount === 1 ? "reply" : "replies"}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
-  const { conversations, me, names, people, canCreateChannels } = useChat();
+  const router = useRouter();
+  const { conversations, me, names, people, canCreateChannels, pinnedConvs } = useChat();
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
   const [dialog, setDialog] = useState<null | "channel" | "dm">(null);
+  const typingIn = useListTyping(conversations, me.id, activeId);
   const shown = conversations.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "mentions" ? c.mentions > 0 : true));
   const unreadTotal = conversations.filter((c) => c.unread > 0).length;
   const mentionTotal = conversations.reduce((n, c) => n + c.mentions, 0);
+  const pinned = shown.filter((c) => pinnedConvs.includes(c.id));
+  const rest = shown.filter((c) => !pinnedConvs.includes(c.id));
   const groups: [string, ConvRow[]][] = [
-    ["Channels", shown.filter((c) => c.kind === "channel" || c.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))],
-    ["Direct messages", shown.filter((c) => c.kind === "dm")],
-    ["Groups", shown.filter((c) => c.kind === "group")],
+    ["Pinned", pinned],
+    ["Channels", rest.filter((c) => c.kind === "channel" || c.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))],
+    ["Direct messages", rest.filter((c) => c.kind === "dm")],
+    ["Groups", rest.filter((c) => c.kind === "group")],
   ];
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   // Design .chip: 28px pill, tint + brand text when on
@@ -247,19 +425,10 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
       {n ? <span className={`tnum text-[11px] ${filter === f ? "text-brand-text" : "text-muted"}`}>{n}</span> : null}
     </button>
   );
-  const when = (iso: string | null) => {
-    if (!iso) return "";
-    const d = new Date(iso), now = new Date();
-    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-    const y = new Date(now); y.setDate(now.getDate() - 1);
-    if (d.toDateString() === y.toDateString()) return "Yesterday";
-    if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
-    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-  };
   const preview = (c: ConvRow) => {
-    if (!c.last_body) return c.last_kind === "card" ? "Task card" : c.last_kind === "system" ? "" : "";
+    if (!c.last_body) return c.last_kind === "card" ? "Task card" : "";
     const txt = c.last_body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? "someone"}`).replace(/[*_~`]/g, "");
-    return c.last_author === me.id ? `You: ${txt}` : txt;
+    return c.last_author === me.id ? <><span className="text-muted">You: </span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? "Someone"}: ${txt}` : txt;
   };
   const badge = (c: ConvRow) =>
     c.mentions > 0 ? (
@@ -267,6 +436,48 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     ) : c.unread > 0 && !c.muted ? (
       <span className="tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold text-on-brand">{c.unread > 99 ? "99+" : c.unread}</span>
     ) : null;
+
+  const row = (c: ConvRow) => {
+    const title = convTitle(c, me.id, names);
+    const on = activeId === c.id;
+    const unread = c.unread > 0 && !c.muted;
+    if (c.kind === "channel" || c.kind === "private")
+      return (
+        <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+          className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
+          {c.kind === "private" ? <span aria-label="Private" className="w-4 text-center text-[12px]">🔒</span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
+          <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
+          {badge(c)}
+        </button>
+      );
+    const other = c.kind === "dm" ? c.member_ids.find((u) => u !== me.id) ?? me.id : null;
+    const bold = unread || c.mentions > 0;
+    const typing = typingIn[c.id];
+    return (
+      <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+        className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[7px] text-left ${on ? "bg-tint" : "hover:bg-hover"}`}>
+        {other ? (
+          <Avatar person={people.get(other)} size={32} presence={presenceOf(other)} />
+        ) : (
+          <span className="flex w-8 justify-center -space-x-2">
+            {c.member_ids.filter((u) => u !== me.id).slice(0, 2).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={22} /></span>)}
+          </span>
+        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-px">
+          <span className="flex items-baseline gap-1.5">
+            <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
+            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? "now" : when(c.last_message_at)}</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>
+              {typing ? <span className="font-semibold text-brand-text">{c.kind === "group" ? `${names.get(typing.userId)?.split(" ")[0] ?? "Someone"} is typing…` : "typing…"}</span> : preview(c)}
+            </span>
+            {badge(c)}
+          </span>
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="flex h-full flex-col">
@@ -287,65 +498,37 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
           Search or jump to…
           <kbd className="absolute right-2 rounded-md border border-border2 bg-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-text2">⌘K</kbd>
         </button>
-        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}</div>
+        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}{chip("threads", "Threads")}</div>
       </div>
       <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label="Conversations">
-        {groups.map(([label, list]) =>
-          list.length || (label === "Channels" && filter === "all") ? (
-            <div key={label}>
-              <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
-                <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
-                  className="inline-flex items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
-                  <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} />{label}
-                </button>
-                <span className="flex-1" />
-                {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">Browse</Link>}
-                <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={`Add to ${label}`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
-              </div>
-              {!closed[label] && list.map((c) => {
-                const title = convTitle(c, me.id, names);
-                const on = activeId === c.id;
-                const unread = c.unread > 0 && !c.muted;
-                if (c.kind === "channel" || c.kind === "private")
-                  return (
-                    <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
-                      className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
-                      {c.kind === "private" ? <span aria-label="Private" className="w-4 text-center text-[12px]">🔒</span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
-                      <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
-                      {badge(c)}
+        {filter === "threads" ? (
+          <ThreadList onOpen={(url) => router.push(url)} />
+        ) : (
+          <>
+            {groups.map(([label, list]) =>
+              list.length || (label === "Channels" && filter === "all") ? (
+                <div key={label}>
+                  <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
+                    <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
+                      className="inline-flex items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
+                      <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} />{label}
                     </button>
-                  );
-                const other = c.kind === "dm" ? c.member_ids.find((u) => u !== me.id) ?? me.id : null;
-                const bold = unread || c.mentions > 0;
-                return (
-                  <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
-                    className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[7px] text-left ${on ? "bg-tint" : "hover:bg-hover"}`}>
-                    {other ? (
-                      <Avatar person={people.get(other)} size={32} presence={presenceOf(other)} />
-                    ) : (
-                      <span className="flex w-8 justify-center -space-x-2">
-                        {c.member_ids.filter((u) => u !== me.id).slice(0, 2).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={22} /></span>)}
-                      </span>
+                    <span className="flex-1" />
+                    {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">Browse</Link>}
+                    {label !== "Pinned" && (
+                      <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={`Add to ${label}`}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
                     )}
-                    <span className="flex min-w-0 flex-1 flex-col gap-px">
-                      <span className="flex items-baseline gap-1.5">
-                        <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
-                        <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{when(c.last_message_at)}</span>
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>{preview(c)}</span>
-                        {badge(c)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null,
+                  </div>
+                  {!closed[label] && list.map(row)}
+                </div>
+              ) : null,
+            )}
+            {!shown.length && <p className="px-2 pt-6 text-center text-[13px] text-muted">{filter === "all" ? "No conversations yet." : "All caught up."}</p>}
+          </>
         )}
-        {!shown.length && <p className="px-2 pt-6 text-center text-[13px] text-muted">{filter === "all" ? "No conversations yet." : "All caught up."}</p>}
       </nav>
+      <SetupCard onNewChannel={() => setDialog("channel")} version={conversations.length} />
       {dialog && <NewConversationDialog mode={dialog} onClose={() => setDialog(null)} />}
     </div>
   );

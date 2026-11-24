@@ -72,10 +72,20 @@ async function requireMember(tx: Tx, conversationId: string, userId: string) {
 export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePayload[]> {
   if (!rows.length) return [];
   const ids = rows.map((m) => m.id);
-  const [rx, att, pinned] = await Promise.all([
+  const roots = rows.filter((m) => m.replyCount > 0).map((m) => m.id);
+  const [rx, att, pinned, repliers] = await Promise.all([
     tx.select().from(schema.reactions).where(inArray(schema.reactions.messageId, ids)).orderBy(asc(schema.reactions.createdAt)),
     tx.select().from(schema.attachments).where(inArray(schema.attachments.messageId, ids)).orderBy(asc(schema.attachments.createdAt)),
     tx.select({ messageId: schema.pins.messageId }).from(schema.pins).where(inArray(schema.pins.messageId, ids)),
+    // Thread summary avatars: the latest distinct repliers of each root
+    roots.length
+      ? tx
+          .select({ rootId: schema.messages.threadRootId, authorId: schema.messages.authorId, last: sql<string>`max(${schema.messages.createdAt})` })
+          .from(schema.messages)
+          .where(and(inArray(schema.messages.threadRootId, roots), isNull(schema.messages.deletedAt)))
+          .groupBy(schema.messages.threadRootId, schema.messages.authorId)
+          .orderBy(desc(sql`max(${schema.messages.createdAt})`))
+      : Promise.resolve([] as { rootId: string | null; authorId: string | null; last: string }[]),
   ]);
   const pinnedSet = new Set(pinned.map((p) => p.messageId));
   return rows.map((m) => {
@@ -102,6 +112,7 @@ export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePa
         ? []
         : att.filter((a) => a.messageId === m.id).map((a) => ({ id: a.id, name: a.name, mime: a.mime, size: a.size, width: a.width, height: a.height })),
       pinned: pinnedSet.has(m.id),
+      ...(m.replyCount > 0 ? { replierIds: repliers.filter((r) => r.rootId === m.id && r.authorId).slice(0, 3).map((r) => r.authorId!) } : {}),
     };
   });
 }
@@ -287,8 +298,21 @@ async function names(tx: Tx, ids: string[]) {
 export async function sendMessage(
   tx: Tx,
   fx: ChatEffects,
-  input: { conversationId: string; authorId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string | null },
-) {
+  input: {
+    conversationId: string;
+    authorId: string;
+    body: string;
+    threadRootId?: string | null;
+    attachmentIds?: string[];
+    clientId?: string | null;
+    /** Quoted reply: a message in the same conversation (shown above the text). */
+    quoteId?: string | null;
+    /** Thread reply that is also posted to the conversation ("Also send to #channel"). */
+    alsoToChannel?: boolean;
+    /** Internal: the channel copy of a thread reply. */
+    alsoFrom?: { rootId: string; replyId: string } | null;
+  },
+): Promise<ChatMessagePayload> {
   const { conv } = await requireMember(tx, input.conversationId, input.authorId);
   const body = input.body.replace(/\r\n/g, "\n").replace(/\s+$/g, "").replace(/^\n+/, "");
   const attachmentIds = [...new Set(input.attachmentIds ?? [])].slice(0, 10);
@@ -306,6 +330,13 @@ export async function sendMessage(
     if (!root || root.threadRootId) throw new ChatError("Thread not found", 404);
   }
 
+  let data: Record<string, unknown> | null = null;
+  if (input.quoteId && /^[0-9a-f-]{36}$/i.test(input.quoteId)) {
+    const q = await tx.query.messages.findFirst({ where: and(eq(schema.messages.id, input.quoteId), eq(schema.messages.conversationId, conv.id)) });
+    if (q && !q.deletedAt && q.kind === "text") data = { quote: { id: q.id, authorId: q.authorId, text: clipText(q.body.replace(/```[\s\S]*?```/g, "[code]").replace(/\s+/g, " ").trim(), 200) } };
+  }
+  if (input.alsoFrom) data = { ...(data ?? {}), alsoFrom: input.alsoFrom };
+
   const memberIds = await memberIdsOf(tx, conv.id);
   const { mentions, mentionAll } = parseMentions(body, new Set(memberIds));
   const seq = await nextSeq(tx, conv.id);
@@ -322,6 +353,7 @@ export async function sendMessage(
       threadRootId: root?.id ?? null,
       mentions,
       mentionAll: mentionAll && conv.kind !== "dm",
+      data,
     })
     .returning();
 
@@ -362,6 +394,10 @@ export async function sendMessage(
   if (conv.kind === "channel" && !root) {
     const author = (await names(tx, [input.authorId])).get(input.authorId) ?? "Someone";
     await queueOutgoing(tx, conv.organizationId, "message.posted", { channel: { id: conv.id, name: conv.name }, message: { id: msg!.id, text: msg!.body, createdAt: msg!.createdAt.toISOString() }, author: { id: input.authorId, name: author } }, { conversationId: conv.id });
+  }
+  // "Also send to #channel": a copy of the reply in the conversation, linked back to the thread
+  if (root && input.alsoToChannel && body) {
+    await sendMessage(tx, fx, { conversationId: conv.id, authorId: input.authorId, body, alsoFrom: { rootId: root.id, replyId: msg!.id } });
   }
   return payload!;
 }
@@ -422,7 +458,10 @@ export async function editMessage(tx: Tx, fx: ChatEffects, messageId: string, us
   if (clean === msg.body) return (await toPayloads(tx, [msg]))[0]!;
   const memberIds = await memberIdsOf(tx, msg.conversationId);
   const { mentions, mentionAll } = parseMentions(clean, new Set(memberIds));
-  const [m] = await tx.update(schema.messages).set({ body: clean, mentions, mentionAll, editedAt: new Date(), data: null }).where(eq(schema.messages.id, msg.id)).returning();
+  // Keep the quote / thread link; drop the old link preview (the worker re-reads the new text)
+  const old = (msg.data ?? {}) as Record<string, unknown>;
+  const kept = Object.fromEntries(Object.entries(old).filter(([k]) => k === "quote" || k === "alsoFrom"));
+  const [m] = await tx.update(schema.messages).set({ body: clean, mentions, mentionAll, editedAt: new Date(), data: Object.keys(kept).length ? kept : null }).where(eq(schema.messages.id, msg.id)).returning();
   const [p] = await toPayloads(tx, [m!]);
   fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
   if (firstUrl(clean)) fx.unfurl.push(m!.id);
@@ -485,6 +524,35 @@ export async function markRead(tx: Tx, fx: ChatEffects, conversationId: string, 
     .where(and(eq(schema.notifications.userId, userId), isNull(schema.notifications.readAt), sql`${schema.notifications.url} like ${`/chat/${conversationId}%`}`));
   const ids = await memberIdsOf(tx, conversationId);
   fx.emits.push({ rooms: ids.map(rooms.user), event: RealtimeEvent.ChatRead, payload: { conversationId, userId, seq: capped } });
+}
+
+/** Thread "Following" toggle (design Thread board). Following again marks it read from now. */
+export async function setThreadFollow(tx: Tx, rootId: string, userId: string, follow: boolean) {
+  const root = await tx.query.messages.findFirst({ where: eq(schema.messages.id, rootId) });
+  if (!root || root.threadRootId) throw new ChatError("Thread not found", 404);
+  const r = await readableConversation(tx, root.conversationId, userId);
+  if (!r) throw new ChatError("Thread not found", 404);
+  if (follow) await tx.insert(schema.threadFollows).values({ organizationId: root.organizationId, rootId: root.id, userId, lastReadAt: new Date() }).onConflictDoNothing();
+  else await tx.delete(schema.threadFollows).where(and(eq(schema.threadFollows.rootId, root.id), eq(schema.threadFollows.userId, userId)));
+  return follow;
+}
+export async function isFollowingThread(tx: Tx, rootId: string, userId: string) {
+  return Boolean(await tx.query.threadFollows.findFirst({ where: and(eq(schema.threadFollows.rootId, rootId), eq(schema.threadFollows.userId, userId)) }));
+}
+
+/** Same number as the app badge: unread direct/group messages + unread mentions in channels (org switcher, rail tile). */
+export async function unreadBadge(tx: Tx, organizationId: string, userId: string) {
+  const rows = await tx.execute<{ n: number }>(sql`
+    select coalesce(sum(case when c.kind in ('dm','group') then
+        (select count(*) from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
+           and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId}))
+      else
+        (select count(*) from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
+           and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId}))
+      end), 0)::int as n
+    from conversation_members m join conversations c on c.id = m.conversation_id
+    where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null and c.last_seq > m.last_read_seq`);
+  return Number([...rows][0]?.n ?? 0);
 }
 
 /** Sidebar: my conversations with unread + mention counts and the last message. */

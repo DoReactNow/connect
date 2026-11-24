@@ -50,6 +50,8 @@ export interface ChatMessagePayload {
   reactions: { emoji: string; userIds: string[] }[];
   attachments: { id: string; name: string; mime: string; size: number; width: number | null; height: number | null }[];
   pinned: boolean;
+  /** Thread roots: up to three latest repliers (thread summary avatars). */
+  replierIds?: string[];
 }
 
 /** Signed claim that lets a socket join one conversation room (typing indicators). */

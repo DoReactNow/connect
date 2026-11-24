@@ -47,6 +47,7 @@ export default async function ConversationPage({ params, searchParams }: { param
         isDefault: r.conv.isDefault,
         archived: Boolean(r.conv.archivedAt),
         createdAt: r.conv.createdAt.toISOString(),
+        createdBy: r.conv.createdBy,
         memberIds: members.map((x) => x.userId),
         memberRoles: Object.fromEntries(members.map((x) => [x.userId, x.role])),
         readSeqs: Object.fromEntries(members.map((x) => [x.userId, x.lastReadSeq])),
