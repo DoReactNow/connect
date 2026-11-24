@@ -9,6 +9,7 @@ import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
 import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
+import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
@@ -284,17 +285,37 @@ async function digest() {
   return { users: byUser.size };
 }
 
+/** Home → Daily digest: weekdays 9:00 in each person's time zone (packages/db/src/home/digest.ts). */
+async function dailyDigest() {
+  const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
+  const { notificationIds, emails } = await runDailyDigests(db, appUrl);
+  for (const id of notificationIds) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
+  let sent = 0;
+  if (mailer)
+    for (const e of emails) {
+      try {
+        await mailer.sendMail({ from: process.env.EMAIL_FROM ?? process.env.SMTP_USER, to: e.email, subject: `Your Connect digest: ${e.content.body}`, text: e.content.text });
+        sent++;
+      } catch (err) {
+        logError("worker", "daily digest email failed", err, { userId: e.userId });
+      }
+    }
+  return { inApp: notificationIds.length, emails: sent };
+}
+
 const chatWorker = new Worker(
   QueueName.Chat,
   async (job) => {
     if (job.name === "unfurl") return unfurl((job.data as { messageId: string }).messageId);
     if (job.name === "digest") return digest();
+    if (job.name === "daily-digest") return dailyDigest();
     return null;
   },
   { connection, concurrency: 4 },
 );
 chatWorker.on("failed", (job, err) => logError("worker", "chat job failed", err, { jobId: job?.id, name: job?.name }));
 void chatQueue.upsertJobScheduler("chat-digest", { every: 5 * 60_000 }, { name: "digest", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+void chatQueue.upsertJobScheduler("daily-digest", { every: 5 * 60_000 }, { name: "daily-digest", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 // Phase 6 integrations: outgoing webhooks (outbox) every 15 s; GST invoices for last month, checked daily.
 const integrationsQueue = new Queue(QueueName.Integrations, { connection });

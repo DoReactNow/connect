@@ -186,6 +186,11 @@ export const notificationPrefs = pgTable(
     dndEnd: text("dnd_end").notNull().default("08:00"),
     dndDays: integer("dnd_days").array().notNull().default(sql`'{1,2,3,4,5,6,7}'::integer[]`),
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
+    // Daily digest (Home → Daily digest): weekdays 9:00 in this time zone; off until the person turns it on
+    dailyDigest: boolean("daily_digest").notNull().default(false),
+    digestInApp: boolean("digest_in_app").notNull().default(true),
+    digestEmail: boolean("digest_email").notNull().default(true),
+    digestSentOn: text("digest_sent_on"), // local date (YYYY-MM-DD) of the last digest, so it goes once a day
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],

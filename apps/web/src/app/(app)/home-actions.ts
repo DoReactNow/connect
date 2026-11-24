@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit, getDb, isFeatureOn, schema, withOrg } from "@connect/db";
 import { markThreadRead, messagesForSummary, snoozeItem } from "@connect/db/home";
+import { setDigestPrefs } from "@connect/db/home/digest";
 import { summarise, type SummaryResult } from "@/lib/ai";
 import { requireOrg } from "@/lib/session";
 
@@ -53,4 +54,13 @@ export async function catchUpAction(conversationId: string, threadRootId?: strin
   // Who asked for what (no message text) — buyers ask where data is processed (R08, DPDP Act)
   if (result.ok) await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "ai.summary", targetType: threadRootId ? "thread" : "conversation", targetId: threadRootId ?? conversationId, data: { messages: input.messages.length, model: result.model } });
   return result;
+}
+
+/** Home → Daily digest: switch it on/off and pick In app / Email. */
+export async function setDigestAction(patch: { dailyDigest?: boolean; digestInApp?: boolean; digestEmail?: boolean }) {
+  const { user, org } = await requireOrg();
+  const clean: typeof patch = {};
+  for (const k of ["dailyDigest", "digestInApp", "digestEmail"] as const) if (typeof patch[k] === "boolean") clean[k] = patch[k];
+  await setDigestPrefs(getDb(), org.id, user.id, clean);
+  revalidatePath("/");
 }
