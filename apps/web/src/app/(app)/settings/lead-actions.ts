@@ -89,6 +89,74 @@ export async function saveSource(sourceId: string, form: FormData): Promise<Resu
   return { ok: true, message: "Saved." };
 }
 
+// ---------- save-on-change controls on Settings → Lead sources (board LeadSources) ----------
+
+async function sourceIn(orgId: string, sourceId: string) {
+  return withOrg(orgId, (tx) => tx.query.leadSources.findFirst({ where: and(eq(schema.leadSources.id, sourceId), eq(schema.leadSources.organizationId, orgId)) }));
+}
+
+/** "Accept leads from this website" switch. */
+export async function setSourceEnabled(sourceId: string, on: boolean): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ enabled: on }).where(eq(schema.leadSources.id, sourceId)));
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { enabled: on } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true };
+}
+
+/** "Send status and notes to the site" switch — needs a site endpoint first. */
+export async function setSourceSync(sourceId: string, on: boolean): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const src = await sourceIn(ctx.org.id, sourceId);
+  if (!src) return { ok: false, error: "Not found" };
+  if (on && !src.syncUrl) return { ok: false, error: "Add the site endpoint first" };
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ syncEnabled: on }).where(eq(schema.leadSources.id, sourceId)));
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { syncEnabled: on } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true };
+}
+
+/** Round-robin / Manual segment. Same column as the old radio buttons (assignment_mode). */
+export async function setSourceMode(sourceId: string, mode: string): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  if (!ASSIGNMENT_MODES.includes(mode as never)) return { ok: false, error: "Unknown assignment mode" };
+  if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ assignmentMode: mode as never }).where(eq(schema.leadSources.id, sourceId)));
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { mode } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true };
+}
+
+/** Tick / untick one person in a website's rotation. */
+export async function setRotationMember(sourceId: string, userId: string, on: boolean): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
+  await withOrg(ctx.org.id, async (tx) => {
+    const m = await tx.query.members.findFirst({ where: and(eq(schema.members.organizationId, ctx.org.id), eq(schema.members.userId, userId)) });
+    if (!m) throw new Error("Not a member");
+    if (on) await tx.insert(schema.leadSourceMembers).values({ organizationId: ctx.org.id, sourceId, userId }).onConflictDoNothing();
+    else await tx.delete(schema.leadSourceMembers).where(and(eq(schema.leadSourceMembers.sourceId, sourceId), eq(schema.leadSourceMembers.userId, userId)));
+  });
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { rotation: on ? "added" : "removed", userId } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true };
+}
+
+/** Site endpoint for sync back (a text field, so it keeps a Save button). */
+export async function saveSyncUrl(sourceId: string, form: FormData): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const syncUrl = String(form.get("syncUrl") ?? "").trim();
+  if (syncUrl && !/^https:\/\/[^\s]+$/.test(syncUrl)) return { ok: false, error: "Site endpoint must start with https://" };
+  if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
+  await withOrg(ctx.org.id, (tx) =>
+    tx.update(schema.leadSources).set({ syncUrl: syncUrl || null, ...(syncUrl ? {} : { syncEnabled: false }) }).where(eq(schema.leadSources.id, sourceId)),
+  );
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { syncUrl: Boolean(syncUrl) } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true, message: syncUrl ? "Saved. Switch sync on when the website’s Connect update is live." : "Endpoint removed — sync is off." };
+}
+
 export async function regenerateSecret(sourceId: string): Promise<Result> {
   const ctx = await requireLeadAdmin();
   await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ secret: newSecret() }).where(eq(schema.leadSources.id, sourceId)));
