@@ -2,6 +2,7 @@ import Link from "next/link";
 import { and, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { getLeadSettings, isOnShift } from "@connect/db/leads";
+import { assignableMembers } from "@/lib/leads";
 import { AvailabilityToggle } from "./lead-controls";
 
 /** Site badge colours (design: Junkyard Gold amber, Tagore Fusion green, Used Engine Transmission blue) from tokens. */
@@ -19,16 +20,23 @@ export function SiteBadge({ short, name, size = 28 }: { short?: string | null; n
   );
 }
 
-/** "Leads · Night shift 20:00–06:00 IST · On shift" — shared by the inbox list card and the dashboard. */
+/** "Night shift · 5 on shift" (board LeadsInbox header) + my own On shift / Away switch. */
 export async function LeadsShift({ orgId, userId }: { orgId: string; userId: string }) {
-  const { settings, status } = await withOrg(orgId, async (tx) => ({
+  const { settings, status, people } = await withOrg(orgId, async (tx) => ({
     settings: await getLeadSettings(tx, orgId),
     status: (await tx.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, orgId), eq(schema.memberStatus.userId, userId)) }))?.status,
+    people: await assignableMembers(tx, orgId),
   }));
+  const on = isOnShift(settings);
+  const startH = Number(settings.shiftStart.slice(0, 2));
+  const night = startH >= 18 || startH < 4; // e.g. 20:00–06:00 IST for US leads
+  const available = people.filter((p) => p.status !== "away").length;
   return (
     <>
-      <span className="tnum text-[12px] text-text2">Shift {settings.shiftStart}–{settings.shiftEnd} IST</span>
-      <AvailabilityToggle status={status === "away" ? "away" : "available"} onShift={isOnShift(settings)} />
+      <span className="tnum text-[12px] text-text2" title={`Shift ${settings.shiftStart}–${settings.shiftEnd} IST`}>
+        {on ? `${night ? "Night shift" : "Shift"} · ${available} on shift` : `Off shift · starts ${settings.shiftStart} IST`}
+      </span>
+      <AvailabilityToggle status={status === "away" ? "away" : "available"} onShift={on} />
     </>
   );
 }

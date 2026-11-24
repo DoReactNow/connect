@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { can, getDb, schema, withOrg } from "@connect/db";
 import { activeUserIds, billingMonth } from "@connect/db/billing";
-import { inviteStatus, listInvites, listMembers } from "@connect/db/people";
+import { inviteStatus, listInvites, listMembers, memberActivity } from "@connect/db/people";
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
 import { MembersAdmin } from "./members-admin";
@@ -13,13 +13,16 @@ export default async function MembersPage() {
   const { org, role, user } = await requireOrg();
   if (!can(role, "members.manage")) redirect("/settings/profile");
   const db = getDb();
-  const [members, invites, teams, teamRows, billable] = await Promise.all([
+  const [members, invites, teams, teamRows, billable, activity, titles] = await Promise.all([
     listMembers(db, org.id),
     listInvites(db, org.id),
     withOrg(org.id, (tx) => tx.select({ id: schema.teams.id, name: schema.teams.name }).from(schema.teams).where(eq(schema.teams.organizationId, org.id))),
     withOrg(org.id, (tx) => tx.select({ userId: schema.teamMembers.userId, teamId: schema.teamMembers.teamId }).from(schema.teamMembers).where(eq(schema.teamMembers.organizationId, org.id))),
     activeUserIds(db, org.id, billingMonth(new Date())), // same rule as Plan & billing
+    memberActivity(db, org.id),
+    withOrg(org.id, (tx) => tx.select({ userId: schema.memberProfiles.userId, title: schema.memberProfiles.title }).from(schema.memberProfiles).where(eq(schema.memberProfiles.organizationId, org.id))),
   ]);
+  const billed = new Set(billable);
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   return (
     <MembersAdmin
@@ -38,6 +41,11 @@ export default async function MembersPage() {
         deactivated: Boolean(m.deactivatedAt),
         twoFactor: Boolean(m.twoFactor),
         teams: teamRows.filter((t) => t.userId === m.userId).map((t) => teamName.get(t.teamId) ?? "").filter(Boolean),
+        title: titles.find((t) => t.userId === m.userId)?.title ?? null,
+        billed: billed.has(m.userId),
+        channels: activity.get(m.userId)?.channels ?? 0,
+        openTasks: activity.get(m.userId)?.openTasks ?? 0,
+        devices: activity.get(m.userId)?.devices ?? [],
       }))}
       invites={invites.map(({ inv, inviter }) => ({
         id: inv.id,

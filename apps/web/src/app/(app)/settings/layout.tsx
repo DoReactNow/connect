@@ -11,6 +11,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     { label: "My account", items: [
       { href: "/settings/profile", label: "Profile", icon: "users" },
       { href: "/settings/notifications", label: "Notifications", icon: "bell" },
+      { href: "/settings/appearance", label: "Appearance", icon: "smile" },
     ] },
     ...(admin
       ? [

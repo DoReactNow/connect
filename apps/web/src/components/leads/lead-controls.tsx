@@ -31,17 +31,24 @@ function useAction() {
   return { pending, error, run };
 }
 
-export function AssignControl({ leadId, current, members, canManage }: { leadId: string; current: string | null; members: { userId: string; name: string; away: boolean }[]; canManage: boolean }) {
+export function AssignControl({ leadId, current, members, canManage, asButton }: { leadId: string; current: string | null; members: { userId: string; name: string; away: boolean }[]; canManage: boolean; asButton?: boolean }) {
   const { pending, error, run } = useAction();
+  const [open, setOpen] = useState(!asButton);
   if (!canManage) return null;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>{current ? "Reassign" : "Assign"}</button>
+    );
   return (
     <div>
       <label htmlFor="assignee" className="sr-only">Assign to</label>
       <select
         id="assignee"
+        autoFocus={asButton}
         disabled={pending}
         value={current ?? ""}
-        onChange={(e) => run(() => assignLeadAction(leadId, e.target.value || null))}
+        onChange={(e) => run(() => assignLeadAction(leadId, e.target.value || null), () => asButton && setOpen(false))}
+        onBlur={() => asButton && !pending && setOpen(false)}
         className={`${field} h-[30px] w-auto text-[12px]`}
       >
         <option value="">Unassigned</option>
@@ -134,6 +141,42 @@ export function LogReplyButtons({ leadId, canEdit }: { leadId: string; canEdit: 
         <Icon name="chat" size={14} />I texted them
       </button>
       {error && <p role="alert" className="w-full text-[13px] text-danger">{error}</p>}
+    </div>
+  );
+}
+
+/** Lead header "More" menu (board LeadsInbox → ibtn more): open on the website, copy a link, lead settings. */
+export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId: string; adminUrl: string | null; siteName: string; canManage: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-hover";
+  return (
+    <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
+      <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover">
+        <Icon name="more" size={18} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-20 mt-1 w-[240px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
+          {adminUrl && (
+            <a role="menuitem" href={adminUrl} target="_blank" rel="noreferrer" className={item}><Icon name="link" size={15} className="text-text2" />Open on {siteName}</a>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            className={item}
+            onClick={() => {
+              void navigator.clipboard?.writeText(`${window.location.origin}/leads?id=${leadId}`).then(() => {
+                setCopied(true);
+                setTimeout(() => { setCopied(false); setOpen(false); }, 900);
+              });
+            }}
+          >
+            <Icon name={copied ? "check" : "copy"} size={15} className="text-text2" />{copied ? "Link copied" : "Copy link to this lead"}
+          </button>
+          {canManage && <a role="menuitem" href="/settings/lead-sources" className={item}><Icon name="settings" size={15} className="text-text2" />Lead sources</a>}
+          {canManage && <a role="menuitem" href="/settings/leads" className={item}><Icon name="clock" size={15} className="text-text2" />Shift and reply limit</a>}
+        </div>
+      )}
     </div>
   );
 }

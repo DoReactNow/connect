@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { isAdminRole, schema, withOrg } from "@connect/db";
+import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
 import { API_SCOPES } from "@connect/db/schema";
 import { ActionButton, ActionForm } from "@/components/action-form";
-import { SecretReveal } from "@/components/secret-reveal";
-import { card, field } from "@/components/ui";
+import { field } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { CopyButton, SecretField } from "@/components/settings-copy";
+import { PageHead, Pill, Section } from "@/components/settings-ui";
+import { btn } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
+import { IntegrationTabs } from "../integrations/tabs";
 import { createIncomingWebhook, regenerateWebhook, revealWebhookUrl, revokeKey, revokeWebhook, sendTestWebhookMessage } from "../integration-actions";
 import { CreateKey } from "./create-key";
 
@@ -25,7 +29,9 @@ export default async function ApiWebhooksPage() {
   const { org, role } = await requireOrg();
   if (!isAdminRole(role)) redirect("/settings/profile");
   const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
-  const { hooks, channels, keys, people } = await withOrg(org.id, async (tx) => {
+  const sample = `curl -X POST <webhook URL> \\\n  -H "Content-Type: application/json" \\\n  -d '{"text":"Deploy #482 finished ✅"}'`;
+  const leadsOn = await isFeatureOn(getDb(), org.id, "leads");
+  const { hooks, channels, keys, outgoingN, people } = await withOrg(org.id, async (tx) => {
     const hooks = await tx
       .select({ h: schema.incomingWebhooks, channel: schema.conversations.name })
       .from(schema.incomingWebhooks)
@@ -40,40 +46,32 @@ export default async function ApiWebhooksPage() {
     const keys = await tx.select().from(schema.apiKeys).where(and(eq(schema.apiKeys.organizationId, org.id), isNull(schema.apiKeys.revokedAt))).orderBy(desc(schema.apiKeys.createdAt));
     const ids = [...new Set(keys.map((k) => k.createdBy).filter(Boolean) as string[])];
     const people = ids.length ? await tx.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, ids)) : [];
-    return { hooks, channels, keys, people: new Map(people.map((p) => [p.id, p.name])) };
+    const outgoingN = (await tx.select({ id: schema.outgoingWebhooks.id }).from(schema.outgoingWebhooks).where(eq(schema.outgoingWebhooks.organizationId, org.id))).length;
+    return { hooks, channels, keys, outgoingN, people: new Map(people.map((p) => [p.id, p.name])) };
   });
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-[20px] font-bold">API &amp; webhooks</h1>
-        <p className="text-[13px] text-text2">Build your own: post into channels from any system, or use Connect’s REST API with an organisation key.</p>
-      </div>
+      <PageHead title="Build your own" subtitle="Webhooks and API keys — post into channels from any system, or use Connect’s REST API" actions={<a href="#new-key" className={`${btn.primary} h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Create key</a>} />
+      <IntegrationTabs active="build" installed={(hooks.length + outgoingN > 0 ? 1 : 0) + (keys.length > 0 ? 1 : 0) + (leadsOn ? 1 : 0)} />
 
-      <section className={`${card} p-5`}>
-        <h2 className="text-[16px] font-bold">Incoming webhooks</h2>
-        <p className="text-[13px] text-text2">Post messages into a channel from CI, monitoring or any tool. Anyone with the URL can post, so keep it secret. Up to 30 messages a minute per webhook.</p>
+      <Section title="Incoming webhooks" desc="Post messages into a channel from CI, monitoring or any tool. Anyone with the URL can post, so keep it secret. Up to 30 messages a minute per webhook.">
         <div className="mt-4 flex flex-col gap-4">
           {hooks.length === 0 && <p className="text-[14px] text-muted">No incoming webhooks yet.</p>}
           {hooks.map(({ h, channel }) => (
-            <div key={h.id} className="rounded-md border border-border p-4">
+            <div key={h.id} className="rounded-[14px] border border-border p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-well px-1.5 py-0.5 font-mono text-[12px] font-bold">{"{ }"}</span>
+                <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-text font-mono text-[11px] font-extrabold text-surface">{"{ }"}</span>
                 <span className="mr-auto text-[15px] font-bold">{h.name} → #{channel}</span>
                 <span className="text-[12px] text-muted">{h.useCount} messages · last used {ago(h.lastUsedAt)}</span>
               </div>
-              <dl className="mt-3 grid gap-2 text-[14px]">
+              <div className="mt-3 flex flex-col gap-3">
+                <SecretField label="Webhook URL" reveal={revealWebhookUrl.bind(null, h.id)} />
                 <div>
-                  <dt className="text-[12px] font-semibold text-muted">Webhook URL</dt>
-                  <dd><SecretReveal reveal={revealWebhookUrl.bind(null, h.id)} /></dd>
+                  <div className="mb-1.5 flex items-center gap-2"><span className="flex-1 text-[12px] font-bold text-text2">Sample request</span><CopyButton value={sample} label="sample request" text="Copy" /></div>
+                  <pre className="overflow-x-auto rounded-lg border border-border bg-code p-3 font-mono text-[12px]">{sample}</pre>
                 </div>
-                <div>
-                  <dt className="text-[12px] font-semibold text-muted">Sample request</dt>
-                  <dd>
-                    <pre className="overflow-x-auto rounded bg-well p-2 font-mono text-[12px]">{`curl -X POST <webhook URL> \\\n  -H "Content-Type: application/json" \\\n  -d '{"text":"Deploy #482 finished ✅"}'`}</pre>
-                  </dd>
-                </div>
-              </dl>
+              </div>
               <div className="mt-3 flex flex-wrap gap-3">
                 <ActionButton action={sendTestWebhookMessage.bind(null, h.id)} label="Send test message" />
                 <ActionButton action={regenerateWebhook.bind(null, h.id)} label="Make a new URL" confirm={`Make a new URL for “${h.name}”? Tools using the old URL stop posting until you update them.`} className="text-[13px] font-semibold text-danger" />
@@ -97,11 +95,9 @@ export default async function ApiWebhooksPage() {
             </label>
           </div>
         </ActionForm>
-      </section>
+      </Section>
 
-      <section className={`${card} p-5`}>
-        <h2 className="text-[16px] font-bold">API keys</h2>
-        <p className="text-[13px] text-text2">Keys act as a bot for {org.name}. Connect stores only a fingerprint of each key — copy it when you create it. Unused keys are flagged after 90 days. Up to 120 requests a minute per key.</p>
+      <Section title="API keys" desc={`Keys act as a bot for ${org.name}. Connect stores only a fingerprint of each key — copy it when you create it. Unused keys are flagged after 90 days. Up to 120 requests a minute per key.`}>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-[14px]">
             <thead className="text-[12px] text-muted">
@@ -114,7 +110,7 @@ export default async function ApiWebhooksPage() {
                 return (
                   <tr key={k.id} className="border-t border-border align-top">
                     <td className="py-2"><div className="font-semibold">{k.name}</div><code className="font-mono text-[12px] text-muted">{k.prefix}…</code></td>
-                    <td className="py-2"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <code key={s} className="rounded bg-well px-1.5 font-mono text-[12px]">{s}</code>)}</div></td>
+                    <td className="py-2"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <Pill key={s} small tone={s.endsWith(":write") ? "info" : "neutral"}>{s}</Pill>)}</div></td>
                     <td className="py-2 text-text2">{day(k.createdAt)} · {people.get(k.createdBy ?? "") ?? "—"}</td>
                     <td className={`py-2 ${stale ? "font-semibold text-warning" : "text-text2"}`}>{ago(k.lastUsedAt)}{stale ? " · unused 90+ days" : ""}</td>
                     <td className="py-2 text-right"><ActionButton action={revokeKey.bind(null, k.id)} label="Revoke" confirm={`Revoke “${k.name}”? Anything using it stops working straight away.`} className="text-[13px] font-semibold text-danger" /></td>
@@ -124,15 +120,13 @@ export default async function ApiWebhooksPage() {
             </tbody>
           </table>
         </div>
-        <div className="mt-5 border-t border-border pt-4">
+        <div id="new-key" className="mt-5 scroll-mt-4 border-t border-border pt-4">
           <h3 className="mb-2 text-[14px] font-bold">New API key</h3>
           <CreateKey scopes={API_SCOPES} />
         </div>
-      </section>
+      </Section>
 
-      <section className={`${card} p-5`}>
-        <h2 className="text-[16px] font-bold">REST API v1</h2>
-        <p className="text-[13px] text-text2">Base URL <code className="rounded bg-well px-1.5 font-mono text-[12px]">{appUrl}/api/v1</code> · send <code className="rounded bg-well px-1.5 font-mono text-[12px]">Authorization: Bearer cnk_…</code></p>
+      <Section title="REST API v1" desc={<>Base URL <code className="rounded bg-well px-1.5 font-mono text-[12px]">{appUrl}/api/v1</code> · send <code className="rounded bg-well px-1.5 font-mono text-[12px]">Authorization: Bearer cnk_…</code></>} right={<CopyButton value={`${appUrl}/api/v1`} label="base URL" text="Copy base URL" />}>
         <ul className="mt-3 grid gap-1 font-mono text-[13px]">
           <li>GET  /me</li>
           <li>GET  /channels · channels:read</li>
@@ -141,7 +135,8 @@ export default async function ApiWebhooksPage() {
           <li>GET  /leads · leads:read — POST /leads {"{ source, name, phone, email }"} · leads:write</li>
           <li>GET  /users · users:read</li>
         </ul>
-      </section>
+        <p className="mt-3 text-[12px] text-muted">Outgoing webhooks (Connect → your server, signed) are under Apps &amp; integrations → Installed.</p>
+      </Section>
     </div>
   );
 }
