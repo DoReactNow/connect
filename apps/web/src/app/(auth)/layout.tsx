@@ -14,8 +14,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="relative w-[440px] max-w-full rounded-[20px] border border-border bg-surface p-7 shadow-[0_20px_60px_rgba(20,24,36,.06)] sm:p-9">
         {children}
       </div>
-      <p className="relative text-[12px] text-muted">
-        <Link href="/privacy" className="text-brand-text">Privacy Policy</Link> · <Link href="/support" className="text-brand-text">Support</Link> · jdconnect.in
+      {/* Design p4.py → auth_page footer. There is no separate Terms page yet, so only the Privacy Policy is linked. */}
+      <p className="relative text-center text-[12px] text-muted">
+        By continuing you agree to the <Link href="/privacy" className="text-brand-text">Privacy Policy</Link> · <Link href="/support" className="text-brand-text">Support</Link> · jdconnect.in
       </p>
     </div>
   );

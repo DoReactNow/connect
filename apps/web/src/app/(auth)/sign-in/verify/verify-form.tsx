@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/icons";
 import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
@@ -15,6 +16,31 @@ export function VerifyForm({ email, next = "/" }: { email: string; next?: string
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [wait, setWait] = useState(RESEND_AFTER);
+  const boxes = useRef<(HTMLInputElement | null)[]>([]);
+  const form = useRef<HTMLFormElement>(null);
+  const tried = useRef("");
+
+  /** Six boxes (design AuthOTP). Typing, pasting or the phone's code autofill can put several digits in one box. */
+  function fill(at: number, raw: string) {
+    let digits = raw.replace(/\D/g, "");
+    if (digits.length > 6) digits = digits.slice(-6);
+    const cur = code.padEnd(6, " ").split("");
+    if (!digits) {
+      cur[at] = " ";
+      setCode(cur.join("").trimEnd());
+      return;
+    }
+    const start = digits.length >= 6 ? 0 : at; // a whole code always starts at the first box
+    digits.slice(0, 6 - start).split("").forEach((d, i) => (cur[start + i] = d));
+    setCode(cur.join("").trimEnd());
+    setError(null);
+    const focusAt = Math.min(5, start + digits.length);
+    requestAnimationFrame(() => boxes.current[focusAt]?.focus());
+  }
+  // Auto-submit once all six digits are in (each code is tried once; change a digit to try again)
+  useEffect(() => {
+    if (/^\d{6}$/.test(code) && tried.current !== code && !busy) form.current?.requestSubmit();
+  }, [code, busy]);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -26,6 +52,7 @@ export function VerifyForm({ email, next = "/" }: { email: string; next?: string
     e.preventDefault();
     setError(null);
     if (!/^\d{6}$/.test(code)) return setError("Enter the 6-digit code from the email.");
+    tried.current = code;
     setBusy(true);
     const { data, error } = await authClient.signIn.emailOtp({ email, otp: code });
     if (error) {
@@ -50,29 +77,49 @@ export function VerifyForm({ email, next = "/" }: { email: string; next?: string
 
   return (
     <>
-      <Link href="/sign-in" className={`${btn.ghost} -ml-2 h-8 px-2 text-[13px] text-text2`}>← Back</Link>
-      <h1 className="mt-5 mb-1.5 text-[24px] leading-[30px] font-bold">Check your email</h1>
+      <Link href={next !== "/" ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} className={`${btn.ghost} -ml-2 h-8 gap-1 px-2 text-[13px] text-text2`}><Icon name="right" size={15} className="rotate-180" />Back</Link>
+      <div className="mt-[18px] flex h-12 w-12 items-center justify-center rounded-[14px] bg-tint text-brand-text"><Icon name="mail" size={22} /></div>
+      <h1 className="mt-[18px] mb-1.5 text-[24px] leading-[30px] font-bold">Check your email</h1>
       <p className="text-[13px] leading-[19px] text-text2">
         We sent a 6-digit code to <strong className="font-semibold text-text">{email}</strong>. It expires in 10 minutes.
       </p>
 
-      <form onSubmit={verify} className="mt-6" noValidate>
-        <label htmlFor="code" className="mb-1.5 block text-[13px] font-semibold">Verification code</label>
-        <input
-          id="code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          autoFocus
-          maxLength={6}
-          value={code}
-          onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          placeholder="000000"
-          className={`${field} h-12 text-center font-mono text-[22px] tracking-[0.5em]`}
-          aria-invalid={Boolean(error)}
-        />
+      <form ref={form} onSubmit={verify} className="mt-6" noValidate>
+        <fieldset className="m-0 border-0 p-0">
+          <legend className="sr-only">Verification code</legend>
+          <div className="flex justify-between gap-2" onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/\d/.test(t)) { e.preventDefault(); fill(t.replace(/\D/g, "").length >= 6 ? 0 : Math.max(0, boxes.current.findIndex((b) => b === document.activeElement)), t); } }}>
+            {Array.from({ length: 6 }, (_, i) => (
+              <input
+                key={i}
+                ref={(el) => { boxes.current[i] = el; }}
+                id={i === 0 ? "code" : undefined}
+                aria-label={`Digit ${i + 1}`}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete={i === 0 ? "one-time-code" : "off"}
+                autoFocus={i === 0}
+                maxLength={6}
+                value={code[i]?.trim() ?? ""}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/\D/g, "");
+                  const old = code[i]?.trim() ?? "";
+                  fill(i, v.length === 2 && old && v.includes(old) ? v.replace(old, "") : v); // typed over a filled box
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Backspace" && !code[i]?.trim() && i > 0) { e.preventDefault(); fill(i - 1, ""); boxes.current[i - 1]?.focus(); }
+                  if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); boxes.current[i - 1]?.focus(); }
+                  if (e.key === "ArrowRight" && i < 5) { e.preventDefault(); boxes.current[i + 1]?.focus(); }
+                }}
+                className={`${field} tnum h-[60px] w-full max-w-[52px] p-0 text-center text-[24px] font-bold`}
+                aria-invalid={Boolean(error)}
+              />
+            ))}
+          </div>
+        </fieldset>
         {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
         {info && !error && <p role="status" className="mt-2 text-[13px] text-success">{info}</p>}
-        <button type="submit" disabled={busy} className={`${btn.primary} mt-3 h-11 w-full text-sm`}>
+        <button type="submit" disabled={busy || !/^\d{6}$/.test(code)} className={`${btn.primary} mt-5 h-11 w-full text-sm`}>
           {busy ? "Verifying…" : "Verify"}
         </button>
       </form>

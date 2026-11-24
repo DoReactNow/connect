@@ -12,6 +12,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
   const router = useRouter();
   const sp = useSearchParams();
   const next = safeNext(sp.get("next")); // e.g. back to an invite link
+  const creating = next === "/create-organisation";
   const [email, setEmail] = useState(sp.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,7 +57,9 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     <>
       <Logo size={36} />
       <h1 className="mt-7 mb-1.5 text-[24px] leading-[30px] font-bold">Sign in to Connect</h1>
-      <p className="text-[13px] leading-[19px] text-text2">Chat and tasks for your whole team.{next.startsWith("/invite/") ? "" : " New here? Enter your work email — you can set up your company next."}</p>
+      <p className="text-[13px] leading-[19px] text-text2">
+        {creating ? "Enter your work email. We’ll send a code, then you can set up your organisation." : "Chat and tasks for your whole team."}
+      </p>
 
       {anySocial && (
         <>
@@ -110,12 +113,21 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
         )}
         {error && <p id="email-error" role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
         <button type="submit" disabled={busy} className={`${btn.primary} mt-3 h-11 w-full text-sm`}>
-          {busy ? "Please wait…" : password ? "Sign in" : "Email me a code"}
+          {busy ? "Please wait…" : password ? "Sign in" : "Send code"}
         </button>
         {password && (
-          <button type="button" onClick={() => void sendCode()} disabled={busy} className={`${btn.ghost} mt-2 h-10 w-full text-[13px]`}>Email me a code instead</button>
+          <button type="button" onClick={() => void sendCode()} disabled={busy} className={`${btn.ghost} mt-2 h-10 w-full text-[13px]`}>Send a code instead</button>
         )}
       </form>
+      {!next.startsWith("/invite/") && (
+        <p className="mt-5 text-center text-[14px] text-text2">
+          {creating ? (
+            <>Already have an organisation? <Link href="/sign-in" className="font-bold text-brand-text hover:underline">Sign in</Link></>
+          ) : (
+            <>New here? <Link href={`/sign-in?next=${encodeURIComponent("/create-organisation")}${email ? `&email=${encodeURIComponent(email.trim())}` : ""}`} className="font-bold text-brand-text hover:underline">Create an organisation</Link></>
+          )}
+        </p>
+      )}
     </>
   );
 }
