@@ -1,14 +1,10 @@
 # What's waiting on Amit (Phases 4–6)
 
-Built on 2026-11-24 and merged into `main` on Amit's Mac. **Not pushed, not deployed** (pushing `main` deploys
-app.jdconnect.in). Everything below needs Amit: a sign-in, an account, money, or a business decision.
+Built on 2026-11-24. **Deployed to app.jdconnect.in on 2026-11-24** (Amit's go-ahead; migrations 0012–0014 applied,
+pre-deploy database backup taken). Everything below needs Amit: a sign-in, an account, money, or a business decision.
 Details are in `docs/PHASE4.md`, `docs/PHASE5.md` and `docs/PHASE6.md`.
 
-## 1. Go-ahead to deploy
-- Review, then push `main` → GitHub deploys app.jdconnect.in. Migrations 0012–0014 run on start (a database backup is
-  taken first by the deploy). New features are off or empty by default, so JD Fusion's pilot keeps working as today.
-- The Phase 2/3 pilots are still running (to 2026-12-08). Deploying now adds Home / Activity / Search / Team and the
-  new Settings pages for everyone. Option: deploy after the pilot.
+## 1. ~~Go-ahead to deploy~~ — done 2026-11-24
 
 ## 2. Phone push (Phase 4)
 - **iPhone:** in `apps/mobile`, run `npx eas-cli@latest credentials` → iOS → Push Notifications key; sign in to the
