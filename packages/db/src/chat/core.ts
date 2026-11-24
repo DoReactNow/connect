@@ -10,6 +10,7 @@ import type { Tx } from "../leads/core";
 import { createNotification } from "../leads/core";
 import { isOnShift } from "../leads/shift";
 import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText } from "./text";
+import { queueOutgoing } from "../integrations/outbox";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
@@ -357,6 +358,11 @@ export async function sendMessage(
   if (firstUrl(body)) fx.unfurl.push(msg!.id);
 
   await notifyForMessage(tx, fx, { conv, msg: msg!, memberIds, followers, mentions, mentionAll: msg!.mentionAll });
+  // Outgoing webhooks (Settings → Integrations): top-level messages in public channels only
+  if (conv.kind === "channel" && !root) {
+    const author = (await names(tx, [input.authorId])).get(input.authorId) ?? "Someone";
+    await queueOutgoing(tx, conv.organizationId, "message.posted", { channel: { id: conv.id, name: conv.name }, message: { id: msg!.id, text: msg!.body, createdAt: msg!.createdAt.toISOString() }, author: { id: input.authorId, name: author } }, { conversationId: conv.id });
+  }
   return payload!;
 }
 
@@ -373,7 +379,8 @@ async function notifyForMessage(
   ]);
   const muted = new Set(memberRows.filter((m) => m.muted).map((m) => m.userId));
   const nameMap = await names(tx, [...new Set([a.msg.authorId!, ...a.mentions])].filter(Boolean));
-  const author = nameMap.get(a.msg.authorId!) ?? "Someone";
+  const bot = (a.msg.data as { bot?: { name?: string } } | null)?.bot?.name;
+  const author = bot ?? nameMap.get(a.msg.authorId!) ?? "Someone";
   const text = clipText(plainText(a.msg.body, nameMap) || "Sent a file", 180);
   const where = a.conv.kind === "channel" || a.conv.kind === "private" ? `#${a.conv.name}` : a.conv.kind === "group" ? "your group" : "a direct message";
   const lower = a.msg.body.toLowerCase();
@@ -568,6 +575,34 @@ export async function searchFiles(tx: Tx, organizationId: string, userId: string
     .orderBy(desc(schema.attachments.createdAt))
     .limit(50);
   return rows;
+}
+
+/**
+ * A message from an integration (incoming webhook or API key) — no person as author. The bot's name rides in
+ * data.bot and the web/phone apps show it with a "BOT" tag. @mentions of members and @here still notify.
+ */
+export async function postBotMessage(tx: Tx, fx: ChatEffects, input: { conversationId: string; text: string; bot: { name: string; via: "webhook" | "api"; id: string } }) {
+  const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
+  if (!conv || conv.kind === "dm" || conv.kind === "group") throw new ChatError("Channel not found", 404);
+  if (conv.archivedAt) throw new ChatError("This channel is archived", 409);
+  const body = input.text.replace(/\r\n/g, "\n").trim();
+  if (!body) throw new ChatError('"text" is required');
+  if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+  const memberIds = await memberIdsOf(tx, conv.id);
+  const { mentions, mentionAll } = parseMentions(body, new Set(memberIds));
+  const seq = await nextSeq(tx, conv.id);
+  const [msg] = await tx
+    .insert(schema.messages)
+    .values({
+      organizationId: conv.organizationId, conversationId: conv.id, seq, authorId: null, kind: "text", body, mentions, mentionAll,
+      data: { bot: { name: input.bot.name.slice(0, 60), via: input.bot.via, id: input.bot.id } },
+    })
+    .returning();
+  const [payload] = await toPayloads(tx, [msg!]);
+  fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload });
+  if (firstUrl(body)) fx.unfurl.push(msg!.id);
+  await notifyForMessage(tx, fx, { conv, msg: msg!, memberIds, followers: [], mentions, mentionAll });
+  return payload!;
 }
 
 export { convRoom };

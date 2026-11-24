@@ -6,6 +6,7 @@ import { and, desc, eq, gte, isNull, or, sql } from "drizzle-orm";
 import * as schema from "../schema/index";
 import { LEAD_KINDS, LEAD_STATUSES } from "../schema/leads";
 import type { Db } from "../index";
+import { queueOutgoing } from "../integrations/outbox";
 import {
   addEvent,
   adminIds,
@@ -181,6 +182,12 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   }
   await tx.update(schema.leadSources).set({ lastReceivedAt: now }).where(eq(schema.leadSources.id, source.id));
   fx.changed.push({ orgId: source.organizationId, leadId: current.id });
+  // Outgoing webhooks (Settings → Integrations). Test leads are not sent.
+  if (!opts.test)
+    await queueOutgoing(tx, source.organizationId, "lead.created", {
+      lead: { id: current.id, label: leadLabel(current), kind: current.kind, status: current.status, name: current.name, phone: current.phone, email: current.email, partType: current.partType, vehicle: current.vehicle, state: current.state, assignedTo: current.assignedTo, receivedAt: current.receivedAt.toISOString() },
+      source: { id: source.id, name: source.name, domain: source.domain },
+    });
   return current;
 }
 
