@@ -14,6 +14,7 @@ import { assignableMembers, fmtTime, KIND_LABEL, requireLeads } from "@/lib/lead
 import { SaveSegment } from "../appearance/appearance-controls";
 import { regenerateSecret, revealSecret, saveSyncUrl, sendTestLead, setSourceEnabled, setSourceMode, setSourceSync } from "../lead-actions";
 import { RotationCheck } from "./rotation-check";
+import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,8 @@ const MAPPING: { key: keyof LeadRow; form: string; label: string }[] = [
 ];
 
 export default async function LeadSourcesPage() {
-  const { org, role } = await requireLeads();
+  const { org, role, user } = await requireLeads();
+  const { clock } = await getTimePrefs(user.id);
   if (!isAdminRole(role)) redirect("/leads");
   const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
   const support = process.env.SUPPORT_EMAIL || "support@jdconnect.in";
@@ -152,7 +154,7 @@ export default async function LeadSourcesPage() {
                   </table>
                 </div>
                 <p className="mt-2.5 text-[12px] text-muted">
-                  {last ? `Values from the latest lead (${fmtTime(last.receivedAt, TZ, true)} IST${last.test ? ", test" : ""}).` : "No leads yet — values appear after the first one."} The same customer (phone or email) within 24 hours is linked to the earlier lead and kept with the same salesperson.
+                  {last ? `Values from the latest lead (${fmtTime(last.receivedAt, TZ, true, clock)} IST${last.test ? ", test" : ""}).` : "No leads yet — values appear after the first one."} The same customer (phone or email) within 24 hours is linked to the earlier lead and kept with the same salesperson.
                 </p>
               </Section>
 

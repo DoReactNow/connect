@@ -4,6 +4,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg, type Tx } from "@connect/db";
 import { getLeadSettings, isOnShift } from "@connect/db/leads";
 import { requireOrg } from "./session";
+import { fmtDateTime, type Clock } from "./time-format";
 
 export const VIEWS = ["open", "unassigned", "late", "mine", "won", "all"] as const;
 export type LeadView = (typeof VIEWS)[number];
@@ -141,8 +142,9 @@ export async function shiftInfo(tx: Tx, orgId: string) {
   return { settings, onShift: isOnShift(settings) };
 }
 
-export function fmtTime(d: Date | string, tz: string, withDay = false) {
-  return new Date(d).toLocaleString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", ...(withDay ? { weekday: "short", month: "short", day: "numeric" } : {}) });
+/** Lead times, in the viewer's Clock (Settings → Appearance): "3:05 PM" / "15:05". */
+export function fmtTime(d: Date | string, tz: string, withDay = false, clock: Clock = "12h") {
+  return fmtDateTime(d, clock, withDay ? { weekday: "short", month: "short", day: "numeric" } : {}, tz, "en-US");
 }
 
 export { withOrg, inArray };

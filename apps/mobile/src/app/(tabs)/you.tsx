@@ -12,6 +12,7 @@ import { liveStatusText, PAUSE_TEXT, pausedUntil, useMe } from "@/lib/me";
 import { registerForPush, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
+import { fmtTime } from "@/lib/dates";
 
 const ROLES: Record<string, string> = { owner: "Owner", admin: "Admin", manager: "Manager", member: "Member", guest: "Guest" };
 const THEMES: Record<ThemePref, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -35,7 +36,7 @@ export default function You() {
   const custom = liveStatusText(me);
   const paused = pausedUntil(me);
   const tz = me.timezone;
-  const timeOf = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+  const timeOf = (d: Date) => fmtTime(d, tz);
   const pause = (minutes: number | null) =>
     void (async () => {
       if (minutes == null) await rpc("me.status", { status: "available" });

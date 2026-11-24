@@ -9,6 +9,7 @@ import { setDigestPrefs } from "@connect/db/home/digest";
 import { summarise, type SummaryResult } from "@/lib/ai";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
+import { getTimePrefs } from "@/lib/time-prefs";
 
 const SNOOZE = { "1h": 3600_000, "3h": 3 * 3600_000, tomorrow: 0 } as const;
 
@@ -32,11 +33,12 @@ export async function dismissCatchUpAction(conversationId: string, lastMessageAt
   revalidatePath("/");
 }
 
-/** Home → This week: the week `offset` weeks from this one (Mon–Sun), with my tasks per day. */
+/** Home → This week: the week `offset` weeks from this one (from my week start, Mon or Sun), with my tasks per day. */
 export async function weekAction(offset: number) {
   const { user, org, role } = await requireOrg();
   if (!(await isFeatureOn(getDb(), org.id, "tasks")) || role === "guest") return [];
-  const days = await withOrg(org.id, async (tx) => weekOf(tx, org.id, await viewerFor(tx, org.id, user.id, role), await userTimezone(tx, user.id), Number(offset) || 0));
+  const { weekStart } = await getTimePrefs(user.id);
+  const days = await withOrg(org.id, async (tx) => weekOf(tx, org.id, await viewerFor(tx, org.id, user.id, role), await userTimezone(tx, user.id), Number(offset) || 0, new Date(), weekStart));
   return days.map((d) => ({ start: d.start.toISOString(), count: d.count, tasks: d.tasks }));
 }
 

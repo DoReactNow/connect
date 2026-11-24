@@ -1,3 +1,5 @@
+import { fmtDateTime } from "./dates";
+
 /** Customer's local time from their US state (design MLead: "Columbus, OH · 11:01 AM EST"). Main zone per state. */
 const E = "America/New_York", C = "America/Chicago", M = "America/Denver", P = "America/Los_Angeles";
 const ZONE: Record<string, string> = {
@@ -10,7 +12,7 @@ export function customerTime(state: string | null | undefined, now = new Date())
   const tz = state ? ZONE[state.trim().toUpperCase()] : undefined;
   if (!tz) return null;
   try {
-    return new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(now);
+    return fmtDateTime(now, { timeZoneName: "short" }, tz, "en-US");
   } catch {
     return null;
   }

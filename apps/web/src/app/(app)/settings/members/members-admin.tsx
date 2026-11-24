@@ -12,6 +12,8 @@ import {
 } from "../people-actions";
 import { CsvImport } from "./csv-import";
 import { InviteForm } from "./invite-form";
+import { useTimePrefs } from "@/components/time-prefs";
+import { fmtDateTime, type Clock } from "@/lib/time-format";
 
 type Member = {
   userId: string; name: string; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
@@ -32,7 +34,7 @@ export function ago(iso: string | null) {
 }
 const daysSince = (iso: string | null) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 864e5) : null);
 const dateIN = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const dateTimeIN = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const dateTimeIN = (iso: string, clock: Clock) => fmtDateTime(iso, clock, { day: "numeric", month: "short" }, "Asia/Kolkata");
 const roleLabel = (r: string) => ROLE_LABELS[r as Role] ?? r;
 const ROLE_TONE: Record<string, Tone> = { owner: "brand", admin: "brand", manager: "info", member: "neutral", guest: "warning" };
 const INACTIVE_DAYS = 7;
@@ -278,6 +280,7 @@ function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, on
   run: (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => void; onClose: () => void;
 }) {
   const [role, setRole] = useState(m.role);
+  const { clock } = useTimePrefs();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -325,7 +328,7 @@ function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, on
 
           <Eyebrow className="mt-[18px] mb-2">Activity</Eyebrow>
           {row("Joined", dateIN(m.joinedAt))}
-          {row("Last active", m.lastActiveAt ? dateTimeIN(m.lastActiveAt) : "—")}
+          {row("Last active", m.lastActiveAt ? dateTimeIN(m.lastActiveAt, clock) : "—")}
           {row("Devices", m.devices.join(", ") || "—")}
           {row("Channels", m.channels)}
           {row("Open tasks", m.openTasks)}

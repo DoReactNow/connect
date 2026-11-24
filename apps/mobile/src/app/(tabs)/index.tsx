@@ -13,6 +13,7 @@ import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 import { openUrl } from "@/lib/open-url";
+import { fmtTime } from "@/lib/dates";
 
 type Item = { kind: "mention" | "dm" | "review" | "lead"; key: string; at: string; actorId: string | null; actorName: string | null; action: string; context: string | null; body: string | null; url: string; late: boolean; taskId: string | null; leadId: string | null; conversationId: string | null };
 type Due = { id: string; key: string; title: string; dueAt: string | null; dueAllDay: boolean; completedAt: string | null; status: string };
@@ -34,7 +35,7 @@ export default function Home() {
   const inbox = data?.inbox ?? [];
   const due = (data?.due ?? []).filter((t) => !t.completedAt && !done.has(t.id));
   const today = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(new Date());
-  const timeOf = (iso: string) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  const timeOf = (iso: string) => fmtTime(iso, tz);
   const badge: Record<Item["kind"], { icon: IconName; color: string }> = { mention: { icon: "at", color: c.brand }, dm: { icon: "chat", color: c.success }, review: { icon: "check", color: c.warning }, lead: { icon: "target", color: c.danger } };
 
   const snooze = (key: string) =>

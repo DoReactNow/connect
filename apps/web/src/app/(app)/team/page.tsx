@@ -7,6 +7,7 @@ import { card } from "@/components/ui";
 import { fmtDuration } from "@/lib/lead-stats";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
+import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export default async function TeamDashboard({ searchParams }: { searchParams: Pr
   const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
   const { scope, stats, tz, since } = await withOrg(org.id, async (tx) => {
     const tz = await userTimezone(tx, user.id);
-    const { weekStart } = dayBounds(tz);
+    const { weekStart } = dayBounds(tz, new Date(), (await getTimePrefs(user.id)).weekStart);
     const scope = await dashboardScope(tx, org.id, user.id, role);
     return { scope, tz, since: weekStart, stats: await peopleStats(tx, org.id, scope.userIds, { since: weekStart, leadsOn }) };
   });

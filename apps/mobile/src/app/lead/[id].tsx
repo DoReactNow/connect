@@ -13,6 +13,7 @@ import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { customerTime } from "@/lib/us-time";
 import { useApi } from "@/lib/use-api";
+import { fmtDateTime, fmtTime } from "@/lib/dates";
 
 type Detail = {
   lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
@@ -43,8 +44,8 @@ export default function LeadDetail() {
     if (!p?.leadId || p.leadId === id) void refresh();
   });
   const tz = me?.timezone ?? "Asia/Kolkata";
-  const fmt = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const fmt = (iso: string) => fmtDateTime(iso, { day: "numeric", month: "short" }, tz);
+  const timeOnly = (iso: string) => fmtTime(iso, tz);
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {

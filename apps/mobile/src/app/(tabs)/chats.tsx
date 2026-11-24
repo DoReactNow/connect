@@ -12,6 +12,7 @@ import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
+import { fmtTime } from "@/lib/dates";
 
 type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
 const plain = (b: string | null, name: (id: string) => string) => (b ?? "").replace(/<@([^>]+)>/g, (_, id: string) => `@${name(id)}`).replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
@@ -22,7 +23,7 @@ function when(iso: string | null) {
   const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00"));
   if (Number.isNaN(d.getTime())) return "";
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return fmtTime(d);
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return "Yest.";

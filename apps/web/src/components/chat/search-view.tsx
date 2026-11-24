@@ -8,6 +8,7 @@ import { field } from "../ui";
 import { Avatar, convTitle, useChat } from "./chat-shell";
 import { MessageText } from "./message-text";
 import { ago, timeOf } from "./message-item";
+import { useTimePrefs } from "@/components/time-prefs";
 
 type FileHit = { id: string; name: string; size: number; conversationId: string; createdAt: string; convName: string | null; convKind: string };
 
@@ -15,6 +16,7 @@ export function SearchView() {
   const router = useRouter();
   const sp = useSearchParams();
   const { conversations, people, names, me } = useChat();
+  const { clock } = useTimePrefs();
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [res, setRes] = useState<{ messages: ChatMessagePayload[]; files: FileHit[] } | null>(null);
   const [tab, setTab] = useState<"messages" | "files" | "people" | "channels">("messages");
@@ -89,7 +91,7 @@ export function SearchView() {
                 <div className="flex gap-2">
                   <Avatar person={people.get(m.authorId ?? "")} size={28} />
                   <div className="min-w-0 text-[14px]">
-                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt)}</span>
+                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
                     <div className="break-words"><MessageText body={m.body} names={names} me={me.id} /></div>
                   </div>
                 </div>

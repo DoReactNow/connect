@@ -4,13 +4,16 @@ import { can, getDb, schema } from "@connect/db";
 import { btn, card, fieldBase } from "@/components/ui";
 import { AUDIT_GROUPS, auditEntries, parseAuditFilter } from "@/lib/audit";
 import { requireOrg } from "@/lib/session";
+import { getTimePrefs } from "@/lib/time-prefs";
+import { fmtDateTime, type Clock } from "@/lib/time-format";
 
 export const dynamic = "force-dynamic";
 
-const when = (d: Date) => d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const when = (d: Date, clock: Clock) => fmtDateTime(d, clock, { day: "numeric", month: "short" }, "Asia/Kolkata");
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { org, role } = await requireOrg();
+  const { org, role, user } = await requireOrg();
+  const { clock } = await getTimePrefs(user.id);
   if (!can(role, "security.manage")) redirect("/settings/profile");
   const f = parseAuditFilter(await searchParams);
   const [rows, people] = await Promise.all([
@@ -62,7 +65,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
                   <td className={td}>{r.label}<div className="font-mono text-[11px] text-muted">{r.action}</div></td>
                   <td className={`${td} text-text2`}>{r.target}</td>
                   <td className={`${td} font-mono text-[13px] text-text2`}>{r.ip ?? "—"}</td>
-                  <td className={`${td} whitespace-nowrap text-text2 tnum`}>{when(r.at)}</td>
+                  <td className={`${td} whitespace-nowrap text-text2 tnum`}>{when(r.at, clock)}</td>
                 </tr>
               ))}
               {rows.length === 0 && <tr><td className={`${td} text-muted`} colSpan={5}>Nothing for these filters.</td></tr>}

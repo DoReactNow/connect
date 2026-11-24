@@ -10,7 +10,7 @@ import { Avatar, BottomBar, Btn, IconButton, KeyValue, Person, Pill, PriorityBad
 import { Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { API_URL } from "@/lib/config";
-import { fmtDue, tomorrowLocal } from "@/lib/dates";
+import { fmtDateTime, fmtDue, tomorrowLocal } from "@/lib/dates";
 import { useMe, usePeople } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -101,7 +101,7 @@ export default function TaskDetail() {
     }
   };
   const doneN = data.checklist.filter((x) => x.done).length;
-  const fmtTime = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const fmtTime = (iso: string) => fmtDateTime(iso, { day: "numeric", month: "short" }, tz);
   return (
     <Screen style={{ backgroundColor: c.surface }}>
       <Stack.Screen

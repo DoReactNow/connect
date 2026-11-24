@@ -4,16 +4,19 @@ import { useState } from "react";
 import type { TaskRow } from "@connect/db/tasks";
 import { Icon } from "../icons";
 import { STATUS, dayKey, fmtDue, useTasks } from "./task-ui";
+import { useTimePrefs } from "@/components/time-prefs";
+import { daysIntoWeek, weekdayLabels } from "@/lib/time-format";
 
-/** Month view in the viewer's time zone. */
+/** Month view in the viewer's time zone; weeks start on their chosen day. */
 export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
   const { tz, openTask } = useTasks();
+  const { weekStart } = useTimePrefs();
   const todayKey = dayKey(new Date(), tz);
   const [y0, m0] = todayKey.split("-").map(Number) as [number, number];
   const [ym, setYm] = useState({ y: y0, m: m0 });
   const [openDay, setOpenDay] = useState<string | null>(null);
   const first = new Date(Date.UTC(ym.y, ym.m - 1, 1));
-  const lead = (first.getUTCDay() + 6) % 7; // Monday first
+  const lead = daysIntoWeek(first.getUTCDay(), weekStart); // Monday or Sunday first (Settings → Appearance)
   const days = new Date(Date.UTC(ym.y, ym.m, 0)).getUTCDate();
   const cells = Array.from({ length: Math.ceil((lead + days) / 7) * 7 }, (_, i) => {
     const d = new Date(Date.UTC(ym.y, ym.m - 1, i - lead + 1));
@@ -41,7 +44,7 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
       </div>
       <div className="overflow-hidden rounded-[14px] border border-border">
         <div className="grid grid-cols-7 border-b border-border bg-well text-[12px] font-semibold text-text2">
-          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-2.5 py-2">{d}</div>)}
+          {weekdayLabels(weekStart).map((d) => <div key={d} className="px-2.5 py-2">{d}</div>)}
         </div>
         <div className="grid grid-cols-7">
           {cells.map((k, i) => {

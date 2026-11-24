@@ -27,12 +27,15 @@ export function zonedMidnight(tz: string, y: number, m: number, d: number): Date
   return new Date(guess - off);
 }
 
-/** Start of today and of this week (Monday) in the person's time zone. */
-export function dayBounds(tz: string, now = new Date()) {
+/** Days since the start of the week (Settings → Appearance → Week starts on). wd: 1 = Monday … 7 = Sunday. */
+const intoWeek = (wd: number, weekStartsOn: "mon" | "sun") => (weekStartsOn === "sun" ? wd % 7 : wd - 1);
+
+/** Start of today and of this week (Monday, or Sunday if the person chose it) in the person's time zone. */
+export function dayBounds(tz: string, now = new Date(), weekStartsOn: "mon" | "sun" = "mon") {
   const p = partsIn(tz, now);
   const start = zonedMidnight(tz, p.y, p.m, p.d);
   const end = zonedMidnight(tz, p.y, p.m, p.d + 1);
-  const weekStart = zonedMidnight(tz, p.y, p.m, p.d - (p.wd - 1));
+  const weekStart = zonedMidnight(tz, p.y, p.m, p.d - intoWeek(p.wd, weekStartsOn));
   return { start, end, weekStart };
 }
 
@@ -273,12 +276,12 @@ export interface WeekDay {
 }
 
 /**
- * Home "This week": Monday to Sunday of the week `offset` weeks from now (0 = this week), my tasks due each day
+ * Home "This week": the 7 days (from the person's week start, Monday by default) of the week `offset` weeks from now (0 = this week), my tasks due each day
  * (open ones, plus those already done), in my time zone.
  */
-export async function weekOf(tx: Tx, organizationId: string, v: Viewer, tz: string, offset = 0, now = new Date()): Promise<WeekDay[]> {
+export async function weekOf(tx: Tx, organizationId: string, v: Viewer, tz: string, offset = 0, now = new Date(), weekStartsOn: "mon" | "sun" = "mon"): Promise<WeekDay[]> {
   const p = partsIn(tz, now);
-  const monday = p.d - (p.wd - 1) + 7 * Math.max(-52, Math.min(52, Math.trunc(offset)));
+  const monday = p.d - intoWeek(p.wd, weekStartsOn) + 7 * Math.max(-52, Math.min(52, Math.trunc(offset)));
   const days = Array.from({ length: 7 }, (_, i) => ({ start: zonedMidnight(tz, p.y, p.m, monday + i), end: zonedMidnight(tz, p.y, p.m, monday + i + 1) }));
   const rows = await listTasks(tx, organizationId, v, { scope: "my", dueFrom: days[0]!.start, dueTo: days[6]!.end, includeDone: true, limit: 300 });
   return days.map((d) => {

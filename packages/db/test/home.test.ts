@@ -50,6 +50,9 @@ test("dayBounds: today and Monday in the person's own time zone", () => {
   assert.equal(ist.weekStart.toISOString(), "2026-11-22T18:30:00.000Z"); // Mon 23 Nov 00:00 IST
   const ny = dayBounds("America/New_York", now);
   assert.equal(ny.start.toISOString(), "2026-11-25T05:00:00.000Z");
+  // Settings → Appearance → Week starts on Sunday
+  assert.equal(dayBounds("Asia/Kolkata", now, "sun").weekStart.toISOString(), "2026-11-21T18:30:00.000Z"); // Sun 22 Nov 00:00 IST
+  assert.equal(dayBounds("Asia/Kolkata", new Date("2026-11-22T06:30:00Z"), "sun").weekStart.toISOString(), "2026-11-21T18:30:00.000Z"); // on the Sunday itself
 });
 
 test("Needs you: unanswered mention + waiting DM; replying, reacting and snoozing clear them", async () => {

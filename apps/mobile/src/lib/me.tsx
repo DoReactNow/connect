@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { setTimePrefs } from "./dates";
 import { useApi } from "./use-api";
 
 export type Alerts = {
@@ -13,6 +14,8 @@ export type Me = {
   role: string;
   timezone: string;
   theme: "system" | "light" | "dark";
+  clock?: "12h" | "24h"; // Settings → Appearance (older servers don't send it → 12-hour)
+  weekStart?: "mon" | "sun";
   status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null; expiresAt?: string | null };
   statuses?: Record<string, string>; // userId → "available" | "away" | "dnd"
   features: { leads: boolean };
@@ -45,6 +48,8 @@ const Ctx = createContext<{ me: Me | null; meta: Meta | null; reload: () => Prom
 export function MeProvider({ children }: { children: React.ReactNode }) {
   const me = useApi<Me>("/api/m/me");
   const meta = useApi<Meta>("/api/tasks/meta");
+  // Clock / Week starts on (Settings → Appearance): set before children render so their times follow it
+  if (me.data) setTimePrefs(me.data.clock, me.data.weekStart);
   const reload = async () => {
     await Promise.all([me.reload(), meta.reload()]);
   };

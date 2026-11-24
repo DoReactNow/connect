@@ -9,6 +9,8 @@ import { MessageText, toComposer, toStorage } from "./message-text";
 import { Icon, type IconName } from "../icons";
 import { TaskCard } from "../tasks/task-card";
 import { CreateTaskModal } from "../tasks/create-task-modal";
+import { useTimePrefs } from "@/components/time-prefs";
+import { fmtTime, type Clock } from "@/lib/time-format";
 
 const QUICK = ["👍", "✅", "😂", "🙏"];
 
@@ -35,8 +37,9 @@ export function plainLine(body: string, names: Map<string, string>) {
     .trim();
 }
 
-export function timeOf(iso: string) {
-  return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+/** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
+export function timeOf(iso: string, clock: Clock = "12h") {
+  return fmtTime(iso, clock);
 }
 export function ago(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -90,6 +93,7 @@ export function MessageItem({
   readLabel?: string | null;
 }) {
   const { me, people, names, isOrgAdmin } = useChat();
+  const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -116,7 +120,7 @@ export function MessageItem({
       <div id={`m-${m.id}`} className="my-2 flex items-center justify-center gap-2 px-4 text-[13px] text-text2">
         <Icon name="userplus" size={15} className="text-muted" />
         <span>{systemText(m, names)}</span>
-        <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt)}</span>
+        <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
       </div>
     );
 
@@ -296,7 +300,7 @@ export function MessageItem({
               <span className="text-[14px] font-bold text-text">{name}</span>
             )}
             {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">BOT</span>}
-            <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt)}</span>
+            <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
             {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />Pinned</span>}
           </div>
         )}
@@ -312,7 +316,7 @@ export function MessageItem({
         {mine && !compact && !pending && (
           <div className="mt-1 flex items-center justify-end gap-1.5 text-[12px] text-muted">
             {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />Pinned</span>}
-            <span className="tnum">{timeOf(m.createdAt)}</span>
+            <span className="tnum">{timeOf(m.createdAt, clock)}</span>
             {readLabel && (
               <>
                 <span aria-hidden>·</span>

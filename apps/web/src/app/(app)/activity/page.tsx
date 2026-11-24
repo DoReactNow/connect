@@ -11,6 +11,8 @@ import { Initials } from "@/components/home/avatar";
 import { MarkAllRead } from "./mark-all-read";
 import { MarkOneRead, MarkShownRead } from "./mark-read";
 import { ActivityReply } from "./reply-box";
+import { getTimePrefs } from "@/lib/time-prefs";
+import { fmtTime } from "@/lib/time-format";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +48,7 @@ function Who({ id, name, kind, size = 36 }: { id: string | null; name: string | 
 export default async function Activity({ searchParams }: { searchParams: Promise<{ tab?: string; unread?: string; before?: string; n?: string }> }) {
   const sp = await searchParams;
   const { org, user, role } = await requireOrg();
+  const { clock } = await getTimePrefs(user.id);
   const db = getDb();
   const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
   const types = activityTypesFor(role, { leadsOn, tasksOn });
@@ -92,7 +95,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   }
   const unreadShown = list.rows.filter((n) => !n.readAt).map((n) => n.id);
 
-  const time = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+  const time = (d: Date) => fmtTime(d, clock, tz);
   const focus = preview?.messages.find((m) => m.id === preview.focusId) ?? null;
   const replyTo = focus?.authorName && focus.authorId ? focus.authorName.split(" ")[0] : null;
 

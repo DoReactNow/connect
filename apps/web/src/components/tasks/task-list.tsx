@@ -5,6 +5,7 @@ import type { TaskRow } from "@connect/db/tasks";
 import { setStatusAction, updateTaskAction } from "@/app/(app)/tasks/actions";
 import { Icon } from "../icons";
 import { Faces, Face, LabelChip, MenuItem, PRIORITY, PersonCell, Popover, STATUS_ORDER, StatusPill, fmtDue, toLocalInput, useTasks } from "./task-ui";
+import { useTimePrefs } from "@/components/time-prefs";
 
 /*
  * Columns hide by the width of the list itself (container queries), not the window — so a task list in a narrow
@@ -31,7 +32,8 @@ function DoneCheck({ t }: { t: TaskRow }) {
 
 function DueChip({ t, soft = false }: { t: TaskRow; soft?: boolean }) {
   const { tz } = useTasks();
-  const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt));
+  const { clock } = useTimePrefs();
+  const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt), clock);
   if (!due.text) return null;
   return (
     <span className={`tnum inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-semibold ${due.late ? "bg-danger-tint text-danger" : due.today ? "bg-warn-tint text-warning" : soft ? "bg-hover text-text2" : "text-text2"}`}>

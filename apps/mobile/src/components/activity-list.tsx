@@ -13,6 +13,7 @@ import { openUrl } from "@/lib/open-url";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { useApi } from "@/lib/use-api";
+import { fmtTime } from "@/lib/dates";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
 type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number };
@@ -106,7 +107,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
                   {n.body ? <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{n.body}</T> : null}
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 6 }}>
-                  <T size={12} tone="muted">{new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(n.at))}</T>
+                  <T size={12} tone="muted">{fmtTime(n.at, tz)}</T>
                   {!n.read && <View accessibilityLabel="Unread" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
                 </View>
               </Pressable>

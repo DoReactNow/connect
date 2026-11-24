@@ -21,6 +21,8 @@ import {
 } from "@/lib/leads";
 import { schema } from "@connect/db";
 import { eq } from "drizzle-orm";
+import { getTimePrefs } from "@/lib/time-prefs";
+import type { Clock } from "@/lib/time-format";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +37,7 @@ function qs(base: Record<string, string | undefined>, patch: Record<string, stri
 
 const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-function describe(e: { type: string; data: unknown; actor: string | null; actorName: string | null }) {
+function describe(e: { type: string; data: unknown; actor: string | null; actorName: string | null }, clock: Clock) {
   const d = (e.data ?? {}) as Record<string, unknown>;
   const who = e.actorName || e.actor || "System";
   switch (e.type) {
@@ -54,7 +56,7 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
     case "note":
       return `${who}: “${String(d.text ?? "")}”`;
     case "follow_up":
-      return d.at ? `${who} set a follow-up for ${fmtTime(String(d.at), TZ, true)} IST` : `${who} cleared the follow-up`;
+      return d.at ? `${who} set a follow-up for ${fmtTime(String(d.at), TZ, true, clock)} IST` : `${who} cleared the follow-up`;
     case "missed":
       return `Past the ${d.limit}-minute limit (${d.assignee ? `with ${d.assignee}` : "unassigned"})${d.movedTo ? ` — moved to ${d.movedTo}` : ""}`;
     case "site_update": {
@@ -73,6 +75,7 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
 export default async function LeadsInbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
   const { org, user, canManage } = await requireLeads();
+  const { clock } = await getTimePrefs(user.id);
   const onlyUserId = canManage ? undefined : user.id; // agents see only their own leads
   const allowed: readonly LeadView[] = canManage ? VIEWS : VIEWS.filter((v) => v !== "unassigned");
   const view = (allowed.includes(sp.view as LeadView) ? sp.view : "open") as LeadView;
@@ -164,7 +167,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                     {r.state && <span className="text-[12px] text-muted">{r.state}</span>}
                     {r.test && <span className="text-[11px] font-semibold text-muted">test</span>}
                     <span className="flex-1" />
-                    <span className="tnum shrink-0 text-[12px] text-muted">{fmtTime(r.receivedAt, TZ)}</span>
+                    <span className="tnum shrink-0 text-[12px] text-muted">{fmtTime(r.receivedAt, TZ, false, clock)}</span>
                   </span>
                   <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || KIND_LABEL[r.kind]}</span>
                   <span className="mt-[5px] flex items-center gap-2">
@@ -202,8 +205,8 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   <StatusPill s={lead.status} />
                 </div>
                 <div className="tnum truncate text-[13px] text-text2">
-                  {leadLabel(lead)}{lead.ref ? ` · ${lead.ref}` : ""} · {KIND_LABEL[lead.kind]} from {detail.source.name} · {fmtTime(lead.receivedAt, TZ, true)} IST
-                  {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
+                  {leadLabel(lead)}{lead.ref ? ` · ${lead.ref}` : ""} · {KIND_LABEL[lead.kind]} from {detail.source.name} · {fmtTime(lead.receivedAt, TZ, true, clock)} IST
+                  {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone, false, clock)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
                 </div>
               </div>
               <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
@@ -220,7 +223,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               <div className={lab}>Contact</div>
               {kv("Phone", lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
               {kv("Email", lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
-              {kv("Location", <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {TZ_LABEL[lead.customerTimezone]} time ({fmtTime(new Date(), lead.customerTimezone)} now)</span> : null}</>)}
+              {kv("Location", <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {TZ_LABEL[lead.customerTimezone]} time ({fmtTime(new Date(), lead.customerTimezone, false, clock)} now)</span> : null}</>)}
 
               <div className={lab}>Assignment</div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -254,15 +257,15 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   return (
                     <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">
                       <Icon name={icon} size={15} className={`mt-0.5 ${tone}`} />
-                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e)}</span>
-                      <span className="tnum shrink-0 text-muted">{fmtTime(e.at, TZ)}</span>
+                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e, clock)}</span>
+                      <span className="tnum shrink-0 text-muted">{fmtTime(e.at, TZ, false, clock)}</span>
                     </li>
                   );
                 })}
                 {lead.timed && !lead.firstReplyAt && lead.status === "new" && lead.replyDueAt && (
                   <li className="flex gap-2.5 py-1.5 text-[13px] text-text2">
                     <Icon name="clock" size={15} className="mt-0.5 text-warning" />
-                    <span className="flex-1">Reassigns to the next person at {fmtTime(lead.replyDueAt, TZ)} IST if there’s no reply</span>
+                    <span className="flex-1">Reassigns to the next person at {fmtTime(lead.replyDueAt, TZ, false, clock)} IST if there’s no reply</span>
                     <span className="text-muted">pending</span>
                   </li>
                 )}

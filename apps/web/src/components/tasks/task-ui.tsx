@@ -5,6 +5,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { RealtimeEvent } from "@connect/shared";
 import type { TaskRow } from "@connect/db/tasks";
 import { useRealtime } from "../realtime-provider";
+import { fmtTime, type Clock } from "@/lib/time-format";
 
 export const STATUS: Record<string, { label: string; cls: string }> = {
   todo: { label: "To do", cls: "bg-hover text-text2" },
@@ -109,14 +110,14 @@ export function dayKey(d: Date, tz: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-export function fmtDue(iso: string | null, allDay: boolean, tz: string, done = false) {
+export function fmtDue(iso: string | null, allDay: boolean, tz: string, done = false, clock: Clock = "12h") {
   if (!iso) return { text: "", late: false, today: false };
   const d = new Date(iso);
   const now = new Date();
   const dk = dayKey(d, tz);
   const today = dayKey(now, tz);
   const tomorrow = dayKey(new Date(now.getTime() + 86400000), tz);
-  const time = allDay ? "" : ` ${d.toLocaleTimeString("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" })}`;
+  const time = allDay ? "" : ` ${fmtTime(d, clock, tz)}`;
   const late = !done && d.getTime() < now.getTime();
   if (late) {
     const days = Math.floor((Date.parse(today) - Date.parse(dk)) / 86400000);

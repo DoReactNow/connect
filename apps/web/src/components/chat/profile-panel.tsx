@@ -13,13 +13,15 @@ import { useRealtime } from "../realtime-provider";
 import { CreateTaskModal } from "../tasks/create-task-modal";
 import { dueChip } from "../tasks/task-card";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
+import { useTimePrefs } from "@/components/time-prefs";
+import { fmtTime, type Clock } from "@/lib/time-format";
 
 type Profile = { role: string; deactivated: boolean; title: string | null; teams: string[]; location: string | null; timezone: string | null; sharedChannels: { id: string; name: string | null; kind: string }[] };
 
-function localTime(tz: string) {
+function localTime(tz: string, clock: Clock) {
   try {
     const now = new Date();
-    const time = new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(now);
+    const time = fmtTime(now, clock, tz);
     const zone = new Intl.DateTimeFormat("en-IN", { timeZone: tz, timeZoneName: "short" }).formatToParts(now).find((p) => p.type === "timeZoneName")?.value;
     return `${time} local time${zone ? ` (${zone === "GMT+5:30" ? "IST" : zone})` : ""}`;
   } catch {
@@ -35,6 +37,7 @@ function localTime(tz: string) {
 export function ProfilePanel({ userId, onClose }: { userId: string; onClose: () => void }) {
   const router = useRouter();
   const { me, people, statuses } = useChat();
+  const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const { socket } = useRealtime();
   const [profile, setProfile] = useState<Profile | null | false>(null);
@@ -71,7 +74,7 @@ export function ProfilePanel({ userId, onClose }: { userId: string; onClose: () 
 
   const label = pres === "dnd" ? "Do not disturb" : pres === "online" ? "Available" : pres === "idle" ? "Away" : "Offline";
   const sub = profile ? [profile.title, profile.teams[0]].filter(Boolean).join(" · ") || (profile.role ? profile.role[0]!.toUpperCase() + profile.role.slice(1) : "") : "";
-  const time = profile && profile.timezone ? localTime(profile.timezone) : null;
+  const time = profile && profile.timezone ? localTime(profile.timezone, clock) : null;
   const lab = (s: string) => <h3 className="mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{s}</h3>;
   const sec = "border-t border-border px-5 py-4";
   const kv = (icon: "mail" | "building" | "target" | "users", k: string, v: React.ReactNode) => (

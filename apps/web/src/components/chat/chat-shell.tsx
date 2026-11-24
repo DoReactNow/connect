@@ -7,6 +7,8 @@ import { RealtimeEvent, type ChatMessagePayload, type PresenceState } from "@con
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
+import { useTimePrefs } from "@/components/time-prefs";
+import { fmtTime, type Clock } from "@/lib/time-format";
 
 export interface Person {
   id: string;
@@ -251,10 +253,10 @@ type Filter = "all" | "unread" | "mentions" | "threads";
 type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
 type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
 
-function when(iso: string | null) {
+function when(iso: string | null, clock: Clock) {
   if (!iso) return "";
   const d = new Date(iso), now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return fmtTime(d, clock);
   const y = new Date(now); y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return "Yesterday";
   if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
@@ -360,6 +362,7 @@ function SetupCard({ onNewChannel, version }: { onNewChannel: () => void; versio
 
 function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   const { people } = useChat();
+  const { clock } = useTimePrefs();
   const { socket } = useRealtime();
   const [threads, setThreads] = useState<ThreadItem[] | null>(null);
   const [tick, setTick] = useState(0);
@@ -384,7 +387,7 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
             <span className="flex items-center gap-1.5 text-[12px] text-text2">
               <Icon name="thread" size={13} className="text-muted" />
               <span className="flex-1 truncate font-semibold">{t.conversationName}</span>
-              <span className="tnum text-[11px] text-muted">{when(t.lastReplyAt)}</span>
+              <span className="tnum text-[11px] text-muted">{when(t.lastReplyAt, clock)}</span>
             </span>
             <span className="line-clamp-2 text-[13px] text-text">{t.body || "Thread"}</span>
             <span className="flex items-center gap-2">
@@ -401,6 +404,7 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
   const router = useRouter();
   const { conversations, me, names, people, canCreateChannels, pinnedConvs } = useChat();
+  const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
   const [dialog, setDialog] = useState<null | "channel" | "dm">(null);
@@ -466,7 +470,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         <span className="flex min-w-0 flex-1 flex-col gap-px">
           <span className="flex items-baseline gap-1.5">
             <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
-            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? "now" : when(c.last_message_at)}</span>
+            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? "now" : when(c.last_message_at, clock)}</span>
           </span>
           <span className="flex items-center gap-1.5">
             <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>

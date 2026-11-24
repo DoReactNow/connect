@@ -22,6 +22,8 @@ import { Icon, type IconName } from "../icons";
 import { Face, LabelChip, MenuItem, PRIORITY, Popover, STATUS, STATUS_ORDER, StatusPill, fmtDue, fmtMinutes, parseMinutes, toLocalInput, useTasks } from "./task-ui";
 import { TaskRowView } from "./task-list";
 import { REQUEST_TYPES, SendBackDialog } from "./send-back-dialog";
+import { useTimePrefs } from "@/components/time-prefs";
+import { fmtDateTime } from "@/lib/time-format";
 
 const ACTIVITY: Record<string, (d: Record<string, unknown>, n: (id: string) => string) => string> = {
   created: () => "created the task",
@@ -111,6 +113,7 @@ const iconBtn = "inline-flex h-[26px] w-[26px] flex-none items-center justify-ce
 
 function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> }) {
   const { me, people, projects, tz, openTask, role } = useTasks();
+  const { clock } = useTimePrefs();
   const t = d.task;
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -141,7 +144,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
   const name = (id: string) => people.get(id)?.name ?? "Someone";
   const isAdmin = ["owner", "admin"].includes(role);
   const isReviewer = t.reviewerId === me.id || (!t.reviewerId && isAdmin);
-  const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt));
+  const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt), clock);
   const project = projects.find((p) => p.id === t.projectId);
   const watching = d.watcherIds.includes(me.id);
   const label = "text-[13px] text-text2";
@@ -181,7 +184,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
   const when = (iso: string) => {
     const dt = new Date(iso);
     const same = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(dt) === new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
-    return dt.toLocaleString("en-IN", same ? { timeZone: tz, hour: "numeric", minute: "2-digit" } : { timeZone: tz, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    return fmtDateTime(dt, clock, same ? {} : { day: "numeric", month: "short" }, tz);
   };
   // "Activity & comments": history lines and comment bubbles, oldest first
   const timeline = [
@@ -259,7 +262,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
           <div className="mt-3 rounded-xl border border-border bg-warn-tint/60 p-3 text-[13px]">
             <div className="flex items-center gap-2 font-semibold text-text"><Icon name="reply" size={15} className="text-warning" />{req.byUserId === me.id ? `You sent this back to ${name(req.toUserId ?? "")}` : `${name(req.byUserId)} sent this back`} · {REQUEST_TYPES[req.type as keyof typeof REQUEST_TYPES]}</div>
             <p className="mt-1 text-text2">“{req.reason}”</p>
-            {req.proposedDueAt && <p className="mt-1 text-text2">New date asked for: <strong className="text-text">{new Date(req.proposedDueAt).toLocaleString("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</strong></p>}
+            {req.proposedDueAt && <p className="mt-1 text-text2">New date asked for: <strong className="text-text">{fmtDateTime(req.proposedDueAt, clock, { weekday: "short", day: "numeric", month: "short" }, tz)}</strong></p>}
             {(req.toUserId === me.id || isAdmin) && req.byUserId !== me.id ? (
               <div className="mt-2 flex gap-2">
                 <button type="button" disabled={pending} onClick={() => run(() => resolveChangeAction(t.id, true))} className="inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[12px] font-semibold text-on-brand hover:bg-brand-hover"><Icon name="check" size={14} strokeWidth={2.4} />{req.proposedDueAt ? "Accept new date" : "Accept"}</button>

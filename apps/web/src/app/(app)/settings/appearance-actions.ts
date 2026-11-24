@@ -17,6 +17,7 @@ export async function saveClock(clock: string): Promise<R> {
   const { user } = await requireOrg();
   if (clock !== "12h" && clock !== "24h") return { ok: false, error: "Pick 12-hour or 24-hour" };
   await save(user.id, { clock });
+  revalidatePath("/", "layout"); // every screen's times follow it
   return { ok: true };
 }
 
@@ -25,6 +26,7 @@ export async function saveWeekStart(day: string): Promise<R> {
   const { user } = await requireOrg();
   if (day !== "mon" && day !== "sun") return { ok: false, error: "Pick Monday or Sunday" };
   await save(user.id, { weekStart: day });
+  revalidatePath("/", "layout"); // calendars and "This week" follow it
   return { ok: true };
 }
 

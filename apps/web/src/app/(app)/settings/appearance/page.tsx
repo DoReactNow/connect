@@ -28,7 +28,6 @@ export default async function AppearancePage() {
         <SRow label="Week starts on" desc="For calendars and “this week”." last>
           <SaveSegment label="Week starts on" options={[["mon", "Monday"], ["sun", "Sunday"]]} value={prefs?.weekStart ?? "mon"} action={saveWeekStart} />
         </SRow>
-        <p className="mt-2 text-[12px] text-muted">Clock and week start are saved to your account now; screens switch over to them step by step.</p>
       </Section>
     </div>
   );

@@ -4,9 +4,12 @@ import { FEATURE_KEYS, FEATURES, getDb, isAdminRole, isFeatureOn, ROLE_LABELS, s
 import { card } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { FeatureToggle } from "./feature-toggle";
+import { getTimePrefs } from "@/lib/time-prefs";
+import { fmtDateTime } from "@/lib/time-format";
 
 export default async function SettingsPage() {
-  const { org, role } = await requireOrg();
+  const { org, role, user } = await requireOrg();
+  const { clock } = await getTimePrefs(user.id);
   if (!isAdminRole(role)) redirect("/settings/profile");
   const db = getDb();
 
@@ -74,7 +77,7 @@ export default async function SettingsPage() {
             <tbody>
               {log.map((l) => (
                 <tr key={l.id}>
-                  <td className={`${td} whitespace-nowrap text-text2 tnum`}>{l.at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</td>
+                  <td className={`${td} whitespace-nowrap text-text2 tnum`}>{fmtDateTime(l.at, clock, { day: "numeric", month: "numeric", year: "numeric", second: "2-digit" }, "Asia/Kolkata")}</td>
                   <td className={`${td} text-text2`}>{l.actor ?? "system"}</td>
                   <td className={`${td} font-mono text-[13px]`}>{l.action}{l.targetId ? ` · ${l.targetId.slice(0, 12)}` : ""}</td>
                 </tr>

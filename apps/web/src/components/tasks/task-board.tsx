@@ -6,6 +6,7 @@ import { moveTaskAction } from "@/app/(app)/tasks/actions";
 import { Icon } from "../icons";
 import { QuickAdd } from "./quick-add";
 import { Face, LabelChip, PRIORITY, STATUS, STATUS_DOT, STATUS_ORDER, fmtDue, useTasks } from "./task-ui";
+import { useTimePrefs } from "@/components/time-prefs";
 
 /**
  * Columns by status; drag a card to move it (with review on, "Done" goes to "In review" first). Design board
@@ -13,6 +14,7 @@ import { Face, LabelChip, PRIORITY, STATUS, STATUS_DOT, STATUS_ORDER, fmtDue, us
  */
 export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; setTasks: (t: TaskRow[]) => void; projectId?: string }) {
   const { tz, openTask, people } = useTasks();
+  const { clock } = useTimePrefs();
   const [over, setOver] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -55,7 +57,7 @@ export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; se
             </h3>
             <ul className="flex min-h-[40px] flex-col gap-2.5">
               {c.items.map((t) => {
-                const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt));
+                const due = fmtDue(t.dueAt, t.dueAllDay, tz, Boolean(t.completedAt), clock);
                 const pct = t.checklistTotal ? Math.round((t.checklistDone / t.checklistTotal) * 100) : 0;
                 const who = t.assigneeIds[0];
                 return (

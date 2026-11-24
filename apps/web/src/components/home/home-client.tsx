@@ -7,6 +7,8 @@ import { catchUpAction, dismissCatchUpAction, markThreadReadAction, setDigestAct
 import { Icon } from "../icons";
 import { setStatusAction } from "@/app/(app)/tasks/actions";
 import { btn } from "../ui";
+import { useTimePrefs } from "../time-prefs";
+import { fmtTime } from "@/lib/time-format";
 
 /** "Search or jump to… ⌘K" — opens the command palette. */
 export function PaletteButton() {
@@ -195,8 +197,9 @@ export function DeclineButton({ taskId, title }: { taskId: string; title: string
 
 type Day = Awaited<ReturnType<typeof weekAction>>[number];
 
-/** Home → This week: Mon–Sun with ‹ › to move a week, dots for tasks due; click a day to list its tasks. */
+/** Home → This week: 7 days from the person's week start (Mon or Sun) with ‹ › to move a week, dots for tasks due; click a day to list its tasks. */
 export function WeekStrip({ initial, tz, overdue = [] }: { initial: Day[]; tz: string; overdue?: Day["tasks"] }) {
+  const { clock } = useTimePrefs();
   const [offset, setOffset] = useState(0);
   const [days, setDays] = useState(initial);
   const todayKey = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
@@ -243,7 +246,7 @@ export function WeekStrip({ initial, tz, overdue = [] }: { initial: Day[]; tz: s
       <div className="mb-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{sel === todayKey ? "Today" : day ? f(day.start, { weekday: "short", day: "numeric", month: "short" }) : ""} · {open} due</div>
       {list.slice(0, 6).map((t) => {
         const late = !t.completedAt && t.dueAt && Date.parse(t.dueAt) < now;
-        const label = t.completedAt ? "Done" : late ? "Overdue" : t.dueAllDay || !t.dueAt ? "All day" : f(t.dueAt, { hour: "numeric", minute: "2-digit" });
+        const label = t.completedAt ? "Done" : late ? "Overdue" : t.dueAllDay || !t.dueAt ? "All day" : fmtTime(t.dueAt, clock, tz);
         return (
           <Link key={t.id} href={`/tasks?t=${t.key}`} className="flex items-center gap-2.5 border-t border-border py-[7px] hover:text-brand-text">
             <span className={`tnum w-[60px] flex-none text-[12px] font-semibold ${late ? "text-danger" : t.completedAt ? "text-success" : "text-text2"}`}>{label}</span>

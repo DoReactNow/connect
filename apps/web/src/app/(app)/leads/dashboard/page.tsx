@@ -9,6 +9,7 @@ import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { SiteSelect } from "@/components/leads/site-select";
 import { fmtTime, requireLeads } from "@/lib/leads";
 import { fmtDuration, leadStats, RANGES, type Range } from "@/lib/lead-stats";
+import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
 const TZ = "Asia/Kolkata";
@@ -24,7 +25,8 @@ function health(s: { lastReceivedAt: Date | null; syncEnabled: boolean; lastSync
 
 export default async function LeadDashboard({ searchParams }: { searchParams: Promise<{ range?: string; source?: string }> }) {
   const sp = await searchParams;
-  const { org, canManage } = await requireLeads();
+  const { org, user, canManage } = await requireLeads();
+  const { clock } = await getTimePrefs(user.id);
   if (!canManage) redirect("/leads");
   const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
   const { stats, limit } = await withOrg(org.id, async (tx) => {
@@ -49,7 +51,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex-1">
           <h1 className="text-[24px] leading-[30px] font-bold">Lead dashboard</h1>
-          <p className="tnum mt-0.5 text-[13px] text-text2">{range === "shift" ? "Tonight’s shift · live · " : ""}{fmtTime(stats.window.start, TZ, true)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true)} IST</p>
+          <p className="tnum mt-0.5 text-[13px] text-text2">{range === "shift" ? "Tonight’s shift · live · " : ""}{fmtTime(stats.window.start, TZ, true, clock)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true, clock)} IST</p>
         </div>
         <LeadsTabs active="dashboard" canManage={canManage} />
         <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">

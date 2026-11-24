@@ -11,13 +11,16 @@ import { Icon } from "@/components/icons";
 import { PageHead, Section, SRow } from "@/components/settings-ui";
 import { deviceLabel } from "../device-label";
 import { RequireTwoFactorToggle, SessionTimeout } from "./require-toggle";
+import { getTimePrefs } from "@/lib/time-prefs";
+import { fmtDateTime, type Clock } from "@/lib/time-format";
 
 export const dynamic = "force-dynamic";
 
-const when = (d: Date) => d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const when = (d: Date, clock: Clock) => fmtDateTime(d, clock, { day: "numeric", month: "short" }, "Asia/Kolkata");
 
 export default async function SecurityPage() {
   const { org, role, user, session } = await requireOrg({ allowMissing2fa: true });
+  const { clock } = await getTimePrefs(user.id);
   const db = getDb();
   const admin = can(role, "security.manage");
   const [sessions, pw, settings, missing, ipRules, recent] = await Promise.all([
@@ -70,8 +73,8 @@ export default async function SecurityPage() {
                 <tr key={s.id}>
                   <td className={`${td} pl-[22px]`}>{deviceLabel(s.userAgent)}{s.id === session.id && <span className="ml-2 rounded-full bg-success-tint px-2 py-0.5 text-[12px] font-semibold text-success">This device</span>}</td>
                   <td className={`${td} font-mono text-[13px] text-text2`}>{s.ipAddress ?? "—"}</td>
-                  <td className={`${td} whitespace-nowrap text-text2`}>{when(s.createdAt)}</td>
-                  <td className={`${td} whitespace-nowrap text-text2`}>{when(s.updatedAt)}</td>
+                  <td className={`${td} whitespace-nowrap text-text2`}>{when(s.createdAt, clock)}</td>
+                  <td className={`${td} whitespace-nowrap text-text2`}>{when(s.updatedAt, clock)}</td>
                   <td className={`${td} text-right`}>{s.id !== session.id && <ActionButton action={revokeMySession.bind(null, s.id)} label="Sign out" />}</td>
                 </tr>
               ))}
@@ -106,7 +109,7 @@ export default async function SecurityPage() {
                     <td className={`${td} font-semibold`}>{r.label}</td>
                     <td className={`${td} text-text2`}>{r.target}</td>
                     <td className={`${td} font-mono text-[12px] text-text2`}>{r.ip ?? "—"}</td>
-                    <td className={`${td} whitespace-nowrap text-text2 tnum`}>{when(r.at)}</td>
+                    <td className={`${td} whitespace-nowrap text-text2 tnum`}>{when(r.at, clock)}</td>
                   </tr>
                 ))}
                 {recent.length === 0 && <tr><td className={`${td} pl-[22px] text-muted`} colSpan={5}>Nothing in the last 30 days.</td></tr>}

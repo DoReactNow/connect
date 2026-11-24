@@ -7,9 +7,11 @@ import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { authedSource } from "@/lib/upload";
 import { TaskCard } from "./task-card";
+import { fmtTime } from "@/lib/dates";
 
 export const plainBody = (body: string, name: (id: string) => string) => body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
-export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+/** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
+export const timeOf = (iso: string) => fmtTime(iso);
 
 function Thumb({ id }: { id: string }) {
   const [src, setSrc] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);

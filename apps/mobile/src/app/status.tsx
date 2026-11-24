@@ -8,12 +8,13 @@ import { useTheme } from "@/hooks/use-theme";
 import { liveStatusText, PAUSE_TEXT, useMe } from "@/lib/me";
 import { rpc } from "@/lib/rpc";
 import { EMOJI, showSheet } from "@/lib/sheet";
+import { daysIntoWeek } from "@/lib/dates";
 
 type S = "available" | "away" | "dnd";
 type Clear = "30m" | "1h" | "today" | "week" | "never";
 const CLEAR: [Clear, string][] = [["30m", "30 min"], ["1h", "1 hour"], ["today", "Today"], ["week", "This week"], ["never", "Never"]];
 
-/** Minutes until the chosen "Clear after" moment in the person's time zone (end of today / end of Sunday). */
+/** Minutes until the chosen "Clear after" moment in the person's time zone (end of today / end of the week — Sunday, or Saturday if their week starts on Sunday). */
 function minutesFor(c: Clear, tz: string) {
   if (c === "never") return null;
   if (c === "30m") return 30;
@@ -22,7 +23,7 @@ function minutesFor(c: Clear, tz: string) {
   const left = 24 * 60 - (Number(p.hour) * 60 + Number(p.minute));
   if (c === "today") return Math.max(1, left);
   const dow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(String(p.weekday)); // 0 = Monday
-  return Math.max(1, left + (6 - Math.max(0, dow)) * 24 * 60);
+  return Math.max(1, left + (6 - daysIntoWeek(Math.max(0, dow))) * 24 * 60);
 }
 
 /**

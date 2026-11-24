@@ -12,8 +12,10 @@ import { OrgSwitcher } from "@/components/org-switcher";
 import { RealtimeProvider } from "@/components/realtime-provider";
 import { RegisterSW } from "@/components/register-sw";
 import { ThemeSync } from "@/components/theme-control";
+import { TimePrefsProvider } from "@/components/time-prefs";
 import { UserMenu } from "@/components/user-menu";
 import { requireOrg } from "@/lib/session";
+import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -46,12 +48,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const expired = st?.statusExpiresAt && st.statusExpiresAt.getTime() < Date.now();
   const status = { status: st?.status ?? "available", text: expired ? null : (st?.statusText ?? null), emoji: expired ? null : (st?.statusEmoji ?? null) };
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
+  const timePrefs = await getTimePrefs(user.id);
   const badges = await railBadges(org.id, user.id, leadsOn).catch(() => ({ tasks: 0, leads: 0 }));
   const isManager = ["owner", "admin", "manager"].includes(role);
   const name = user.name || user.email;
   return (
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
       <ThemeSync saved={theme} />
+      <TimePrefsProvider value={timePrefs}>
       <div data-app-root className="flex h-dvh bg-bg">
         <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email }} role={role} isAdmin={isAdminRole(role)} isManager={isManager} leadsOn={leadsOn} status={status} badges={badges} />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -75,6 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <DesktopChrome meId={user.id} org={{ id: org.id, name: org.name }} />
       <OfflineBanner />
       <UpdateCard />
+      </TimePrefsProvider>
     </RealtimeProvider>
   );
 }

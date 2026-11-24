@@ -11,6 +11,8 @@ import { Icon } from "@/components/icons";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
 import { SearchFilters } from "./filters";
+import { getTimePrefs } from "@/lib/time-prefs";
+import { fmtTime as fmtClock } from "@/lib/time-format";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,7 @@ function Hl({ text, q }: { text: string; q: string }) {
 export default async function SearchPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const { user, org, role } = await requireOrg();
+  const { clock } = await getTimePrefs(user.id);
   const db = getDb();
   const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
   const q = (sp.q ?? "").slice(0, 200);
@@ -85,7 +88,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     return `/search?${p.toString()}`;
   };
   const fmtDay = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }).format(d);
-  const fmtTime = (d: Date) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(d);
+  const fmtTime = (d: Date) => fmtClock(d, clock, tz);
   const anything = q || sp.from || sp.mentions || sp.has;
   const total = Object.values(count).reduce((a, b) => a + b, 0);
   const filtered = Boolean(sp.from || sp.in || sp.date || sp.after || sp.before || sp.has || sp.mentions);

@@ -28,13 +28,17 @@ export async function GET() {
     return { settings, prefs, status, tz, statuses };
   });
   const p = data.prefs;
+  const up = await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true, clock: true, weekStart: true } });
   return Response.json({
     user: { id: uid, name: a.s.user.name, email: a.s.user.email },
     org: orgs.find((o) => o.id === a.orgId) ?? { id: a.orgId, name: "", role: a.role },
     orgs,
     role: a.role,
     timezone: data.tz,
-    theme: (await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true } }))?.theme ?? "system",
+    theme: up?.theme ?? "system",
+    // Settings → Appearance → Clock and Week starts on (additive)
+    clock: up?.clock === "24h" ? "24h" : "12h",
+    weekStart: up?.weekStart === "sun" ? "sun" : "mon",
     // Everyone's own status (Away / Do not disturb) for the presence dots; live online/offline comes from realtime.
     statuses: Object.fromEntries(Object.entries(data.statuses).map(([id, s]) => [id, s.status])),
     // expiresAt (additive): when the custom status text clears — the phone's "Pause notifications" uses it too.
