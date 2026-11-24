@@ -290,4 +290,5 @@ Razorpay webhook with a locally signed body).
   embedded window — email code / password work. Windows installer: built by GitHub (`.github/workflows/desktop.yml`,
   runs when apps/desktop changes or by hand; download from the run page, kept 30 days) — unsigned until there's a
   certificate. App icon = the phone icon (`apps/desktop/build/icon.png`).
+  Linux: the same workflow builds `Connect-<version>-amd64.deb` (Ubuntu/Debian/Mint; program name `connect`).
 - Signing, notarising, update hosting (needs Amit, above).
