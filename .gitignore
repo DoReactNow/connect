@@ -34,3 +34,6 @@ apps/mobile/.expo/
 # Test app files (APK / IPA) — large, not in git
 builds/
 apps/mobile/ios/build-device/
+
+# Claude Code worktrees (temporary copies used while building)
+.claude/worktrees/
