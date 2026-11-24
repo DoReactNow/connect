@@ -100,7 +100,7 @@ export async function syncLeadFollowUpTask(tx: Tx, fx: TaskEffects, leadId: stri
   }
   let project = await tx.query.projects.findFirst({ where: and(eq(schema.projects.organizationId, lead.organizationId), eq(schema.projects.name, "Lead follow-ups")) });
   if (!project)
-    [project] = await tx.insert(schema.projects).values({ organizationId: lead.organizationId, name: "Lead follow-ups", description: "Created automatically from lead follow-up dates", color: "#0E64AD", visibility: "org" }).returning();
+    [project] = await tx.insert(schema.projects).values({ organizationId: lead.organizationId, name: "Lead follow-ups", description: "Created automatically from lead follow-up dates. Private: each agent sees only their own follow-ups (like leads); owners, admins and managers see all.", color: "#0E64AD", visibility: "private" }).returning();
   await createTask(tx, fx, lead.organizationId, actor, {
     title,
     description: `${[lead.partType, lead.vehicle].filter(Boolean).join(" · ")}${lead.phone ? `\nPhone: ${lead.phone}` : ""}\nLead: /leads?id=${lead.id}`,

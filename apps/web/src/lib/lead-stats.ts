@@ -65,7 +65,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, so
     .from(schema.leads)
     .leftJoin(schema.users, eq(schema.users.id, schema.leads.assignedTo))
     .where(inRange)
-    .groupBy(schema.leads.assignedTo, schema.users.name)
+    .groupBy(schema.leads.assignedTo, schema.users.name, schema.users.email)
     .orderBy(sql`count(*) desc`);
 
   const pastLimit = await tx

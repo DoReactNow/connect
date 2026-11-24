@@ -129,6 +129,9 @@ test("lead follow-up becomes a task and finishing it clears the follow-up", asyn
   await withOrg(A, (tx) => syncLeadFollowUpTask(tx, newTaskEffects(), lead!.id, act(boss)));
   const task = await db.query.tasks.findFirst({ where: eq(schema.tasks.leadId, lead!.id) });
   assert.equal(task!.title, "Follow up: Sarah (JG)");
+  // Customer details stay as private as the lead itself (D06): the assignee sees it, other agents don't
+  assert.ok(await withOrg(A, async (tx) => findTask(tx, A, await viewerFor(tx, A, ravi, "member"), task!.id)));
+  assert.equal(await withOrg(A, async (tx) => findTask(tx, A, await viewerFor(tx, A, neha, "member"), task!.id)), null);
   const fx = newTaskEffects();
   await withOrg(A, async (tx) => setStatus(tx, fx, (await getTaskForUpdate(tx, task!.id))!, "done", act(ravi)));
   assert.equal((await db.query.leads.findFirst({ where: eq(schema.leads.id, lead!.id) }))!.followUpAt, null);

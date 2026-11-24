@@ -1,0 +1,196 @@
+/**
+ * Extra demo data (local / CI only) so every feature has something to look at and test:
+ * teams + locations, time zones, projects of every kind, tasks in every state, review, dependencies, repeats,
+ * custom fields, automations, templates, lead follow-up tasks, task cards in chat, a private channel,
+ * reactions, pins, notifications and a (switched-off) IP rule.
+ *
+ * Everything demo is recognisable so `seed --remove-demo` can delete it:
+ *   people @connect.test · leads with external id "seed-…" · names ending in "(demo)" · org "org_demo".
+ */
+import { and, eq, inArray, like, or, sql } from "drizzle-orm";
+import { schema, withOrg, type Db } from "./index";
+import { createChannel, ensureDefaultChannels, newChatEffects, postCard, sendMessage, setPinned, toggleReaction } from "./chat/index";
+import { addComment, checklistOp, createTask, newTaskEffects, setBlockedBy, setStatus, syncLeadFollowUpTask, taskKey, taskPrefix } from "./tasks/index";
+
+const H = 3600_000;
+const D = 24 * H;
+export const DEMO_MARK = "(demo)";
+
+type Ids = Record<string, string>;
+
+export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: string | null) {
+  // People's time zones: night-shift sales on US Eastern, everyone else IST
+  for (const [k, tz] of [["ananya", "America/New_York"], ["karan", "America/Chicago"], ["ravi", "Asia/Kolkata"], ["priya", "Asia/Kolkata"]] as const)
+    await db.insert(schema.userPrefs).values({ userId: ids[k]!, timezone: tz }).onConflictDoNothing();
+
+  const done = await withOrg(orgId, (tx) => tx.query.projects.findFirst({ where: and(eq(schema.projects.organizationId, orgId), eq(schema.projects.name, `Daily operations ${DEMO_MARK}`)) }));
+  if (done) return console.log("[seed] demo work: already there");
+
+  const me = ownerId ?? ids.priya!;
+  const A = (k: string) => ({ id: ids[k] ?? me, label: k });
+  const fx = newTaskEffects();
+  const cfx = newChatEffects();
+
+  await withOrg(orgId, async (tx) => {
+    for (const k of ["priya", "ravi", "ananya", "karan"]) await ensureDefaultChannels(tx, orgId, ids[k]!);
+    if (ownerId) await ensureDefaultChannels(tx, orgId, ownerId);
+    // ---- org structure ----
+    const [noida] = await tx.insert(schema.locations).values({ organizationId: orgId, name: `Noida office ${DEMO_MARK}`, timezone: "Asia/Kolkata" }).returning();
+    const [remote] = await tx.insert(schema.locations).values({ organizationId: orgId, name: `Remote ${DEMO_MARK}`, timezone: "America/New_York" }).returning();
+    const [night] = await tx.insert(schema.teams).values({ organizationId: orgId, name: `Sales – Night shift ${DEMO_MARK}`, description: "US leads, 8 PM–6 AM IST", locationId: noida!.id }).returning();
+    const [ops] = await tx.insert(schema.teams).values({ organizationId: orgId, name: `Operations ${DEMO_MARK}`, locationId: noida!.id }).returning();
+    await tx.insert(schema.teamMembers).values([
+      { organizationId: orgId, teamId: night!.id, userId: ids.ravi!, role: "manager" },
+      { organizationId: orgId, teamId: night!.id, userId: ids.ananya!, role: "member" },
+      { organizationId: orgId, teamId: night!.id, userId: ids.karan!, role: "member" },
+      { organizationId: orgId, teamId: ops!.id, userId: ids.priya!, role: "manager" },
+      { organizationId: orgId, teamId: ops!.id, userId: ids.karan!, role: "member" },
+    ]);
+    for (const [k, loc, title] of [["ravi", noida, "Sales manager"], ["ananya", remote, "Sales executive"], ["karan", noida, "Sales executive"], ["priya", noida, "Operations head"]] as const)
+      await tx.insert(schema.memberProfiles).values({ organizationId: orgId, userId: ids[k]!, locationId: loc!.id, title }).onConflictDoNothing();
+    // An example IP rule, switched OFF so nobody is locked out
+    await tx.insert(schema.ipRules).values({ organizationId: orgId, kind: "allow", cidr: "203.0.113.0/24", label: `Office Wi-Fi example ${DEMO_MARK}`, locationId: noida!.id, enabled: false, createdBy: me });
+
+    // ---- channels ----
+    const sales = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "sales")) });
+    const mgr = await createChannel(tx, cfx, { organizationId: orgId, createdBy: ids.priya!, creatorRole: "admin", name: "managers-demo", kind: "private", topic: `Managers only ${DEMO_MARK}`, memberIds: [ids.ravi!, me] });
+
+    // ---- projects ----
+    const proj = async (name: string, v: { visibility: "org" | "team" | "private"; teamId?: string; color: string; channelId?: string | null; fields?: (typeof schema.projects.$inferInsert)["fields"]; members: string[] }) => {
+      const [p] = await tx.insert(schema.projects).values({ organizationId: orgId, name: `${name} ${DEMO_MARK}`, description: `Demo project — ${v.visibility === "private" ? "private, members only" : v.visibility === "team" ? "visible to its team" : "everyone can see it"}`, color: v.color, visibility: v.visibility, teamId: v.teamId ?? null, channelId: v.channelId ?? null, fields: v.fields ?? [], createdBy: me }).returning();
+      await tx.insert(schema.projectMembers).values(v.members.map((u, i) => ({ organizationId: orgId, projectId: p!.id, userId: u, role: i === 0 ? "admin" : "member" }))).onConflictDoNothing();
+      return p!;
+    };
+    const daily = await proj("Daily operations", { visibility: "org", color: "#5B4FE9", channelId: sales?.id, members: [me, ids.priya!] });
+    const nightP = await proj("Night sales", {
+      visibility: "team", teamId: night!.id, color: "#0E64AD", members: [ids.ravi!],
+      fields: [{ id: "site", name: "Website", type: "select", options: ["JG", "TF", "UET"] }, { id: "value", name: "Order value ($)", type: "number" }],
+    });
+    const hiring = await proj("Hiring", { visibility: "private", color: "#C42B2B", members: [me, ids.priya!] });
+
+    // ---- tasks in every state ----
+    const now = Date.now();
+    const T = async (who: string, input: Parameters<typeof createTask>[4]) => createTask(tx, fx, orgId, A(who), input);
+    const overdue = await T("priya", { title: "Renew courier contract with BlueDart", projectId: daily.id, assigneeIds: [ids.priya!], dueAt: new Date(now - 2 * D), priority: "high", labels: ["vendor"] });
+    await T("priya", { title: "Reconcile yesterday's payments", projectId: daily.id, assigneeIds: [me], dueAt: new Date(now + 2 * H), priority: "medium", labels: ["billing"], checklist: ["Stripe", "PayPal", "Bank transfer"] });
+    const recurring = await T("priya", { title: "Check unreplied leads before shift ends", projectId: daily.id, assigneeIds: [ids.ravi!], dueAt: new Date(now + 6 * H), recurrence: { freq: "weekdays" }, labels: ["leads"] });
+    void recurring;
+    await T("ravi", { title: "Update price sheet for transmissions", projectId: daily.id, assigneeIds: [ids.karan!], dueAt: new Date(now + 3 * D), dueAllDay: true, priority: "low", labels: ["pricing"] });
+    await T("karan", { title: "Order new headsets for the sales desk", projectId: daily.id, assigneeIds: [], labels: ["office"] }); // no date, unassigned
+
+    // review → in review (waiting for Priya)
+    const rev = await T("ravi", { title: "Write the refund policy page", projectId: daily.id, assigneeIds: [ids.ananya!], reviewerId: ids.priya!, requiresReview: true, dueAt: new Date(now + D), priority: "medium" });
+    await setStatus(tx, fx, (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, rev.id) }))!, "done", A("ananya"));
+    // review → sent back with a reason
+    const back = await T("ravi", { title: "Draft the warranty email template", projectId: daily.id, assigneeIds: [ids.karan!], reviewerId: ids.priya!, requiresReview: true, dueAt: new Date(now + 2 * D) });
+    let b = (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, back.id) }))!;
+    b = await setStatus(tx, fx, b, "done", A("karan"));
+    await setStatus(tx, fx, b, "in_progress", A("priya"), { reason: "Please add the 6-month warranty wording." });
+
+    // dependencies: B is blocked by A
+    const a1 = await T("priya", { title: "Get GST invoice format approved", projectId: daily.id, assigneeIds: [me], dueAt: new Date(now + D) });
+    const b1 = await T("priya", { title: "Send GST invoices to dealers", projectId: daily.id, assigneeIds: [ids.priya!], dueAt: new Date(now + 2 * D) });
+    await setBlockedBy(tx, fx, (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, b1.id) }))!, A("priya"), a1.id, true);
+
+    // subtasks + checklist + comments
+    const parent = await T("ravi", { title: "Launch weekend promo on all 3 sites", projectId: daily.id, assigneeIds: [ids.ravi!], dueAt: new Date(now + 4 * D), priority: "high", labels: ["marketing"] });
+    for (const [t, who] of [["Banner for Junkyard Gold", "karan"], ["Banner for Tagore Fusion", "ananya"], ["Email to past customers", "ravi"]] as const)
+      await T("ravi", { title: t, projectId: daily.id, parentId: parent.id, assigneeIds: [ids[who]!] });
+    const p = (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, parent.id) }))!;
+    await checklistOp(tx, fx, p, A("ravi"), { add: "Pick discount %" });
+    await checklistOp(tx, fx, p, A("ravi"), { add: "Check stock" });
+    await addComment(tx, fx, p, A("priya"), `Let's keep it to 10% <@${ids.ravi}> — margins are thin this month.`);
+    await addComment(tx, fx, p, A("ravi"), "Agreed, 10% it is.");
+
+    // done tasks (for "Completed" and the dashboard)
+    for (const [t, days] of [["Set up Connect for the sales team", 1], ["Move #general from Cliq", 3]] as const) {
+      const d = await T("priya", { title: t, projectId: daily.id, assigneeIds: [ids.priya!], dueAt: new Date(now - days * D) });
+      await setStatus(tx, fx, (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, d.id) }))!, "done", A("priya"), { isAdmin: true });
+    }
+
+    // team project with custom fields, statuses spread for the board
+    const board: [string, string, "todo" | "in_progress" | "blocked" | "done", string, number][] = [
+      ["Call back Mike Turner (F-150 engine)", "ananya", "todo", "UET", 2800],
+      ["Ship Silverado transmission to Atlanta", "karan", "in_progress", "UET", 1900],
+      ["Waiting for photos of the Accord engine bay", "ananya", "blocked", "JG", 0],
+      ["Camry engine — payment received", "karan", "done", "TF", 1450],
+    ];
+    for (const [t, who, st, site, value] of board) {
+      const row = await T("ravi", { title: t, projectId: nightP.id, assigneeIds: [ids[who]!], dueAt: new Date(now + (st === "done" ? -1 : 1) * D), customValues: { site, value } });
+      if (st !== "todo") await setStatus(tx, fx, (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, row.id) }))!, st, A(who), { isAdmin: false });
+    }
+    // overdue on the team board (dashboard "overdue by person")
+    await T("ravi", { title: "Send tracking number to Linda Brooks", projectId: nightP.id, assigneeIds: [ids.ananya!], dueAt: new Date(now - 30 * H), priority: "urgent", dueTz: "America/New_York", customValues: { site: "UET" } });
+
+    // private project
+    await T("priya", { title: "Shortlist candidates for night-shift sales", projectId: hiring.id, assigneeIds: [ids.priya!], dueAt: new Date(now + 5 * D) });
+
+    // task created from a chat message + task card in #sales
+    if (sales) {
+      const msg = await sendMessage(tx, cfx, { conversationId: sales.id, authorId: ids.ravi!, body: "Can someone confirm the core charge for the Silverado transmission?" });
+      const fromMsg = await T("karan", { title: "Confirm Silverado core charge", projectId: nightP.id, assigneeIds: [ids.karan!], dueAt: new Date(now + 5 * H), sourceMessageId: msg.id, sourceConversationId: sales.id });
+      const prefix = await taskPrefix(tx, orgId);
+      const card = await postCard(tx, cfx, sales.id, ids.karan!, { type: "task", taskId: fromMsg.id, key: taskKey(prefix, fromMsg.number) });
+      await tx.update(schema.tasks).set({ cardMessageId: card.id }).where(eq(schema.tasks.id, fromMsg.id));
+      await toggleReaction(tx, cfx, msg.id, ids.ananya!, "👍");
+      await toggleReaction(tx, cfx, msg.id, ids.priya!, "👀");
+      const pin = await sendMessage(tx, cfx, { conversationId: sales.id, authorId: ids.priya!, body: "📌 Reply to every timed lead within **15 minutes**. Log calls in the lead." });
+      await setPinned(tx, cfx, pin.id, ids.priya!, true);
+    }
+    await sendMessage(tx, cfx, { conversationId: mgr.id, authorId: ids.priya!, body: `Weekly numbers are on the Manager dashboard now <@${ids.ravi}>.` });
+
+    // ---- automations + templates ----
+    await tx.insert(schema.taskAutomations).values([
+      { organizationId: orgId, name: `Overdue → tell team managers ${DEMO_MARK}`, rule: { when: { type: "overdue" }, then: { type: "notify", to: "team_managers" } }, createdBy: me },
+      { organizationId: orgId, projectId: nightP.id, name: `Blocked → urgent ${DEMO_MARK}`, rule: { when: { type: "status_changed", to: "blocked" }, then: { type: "set_priority", priority: "urgent" } }, createdBy: me },
+    ]);
+    await tx.insert(schema.taskTemplates).values([
+      { organizationId: orgId, name: `New dealer onboarding ${DEMO_MARK}`, data: { title: "Onboard dealer: ", priority: "medium", requiresReview: true, checklist: ["Collect GST certificate", "Add to price list", "Welcome call"] }, createdBy: me },
+      { organizationId: orgId, projectId: nightP.id, name: `Order shipped ${DEMO_MARK}`, data: { title: "Shipped: ", labels: ["shipping"], checklist: ["Tracking number to customer", "Update site dashboard"] }, createdBy: me },
+    ]);
+
+    // ---- lead follow-ups become tasks ----
+    for (const [ext, hours] of [["seed-tf-1", 3], ["seed-uet-2", -5]] as const) {
+      const lead = await tx.query.leads.findFirst({ where: eq(schema.leads.externalId, ext) });
+      if (!lead) continue;
+      await tx.update(schema.leads).set({ followUpAt: new Date(now + hours * H) }).where(eq(schema.leads.id, lead.id));
+      await syncLeadFollowUpTask(tx, fx, lead.id, A("ravi"));
+    }
+
+    void overdue;
+  });
+  // A couple of unread notifications for the bell (no push is sent by the seed)
+  await withOrg(orgId, (tx) =>
+    tx.insert(schema.notifications).values([
+      { organizationId: orgId, userId: me, kind: "task.assigned", title: "Priya assigned you a task", body: "Reconcile yesterday's payments", url: "/tasks", priority: "normal" },
+      { organizationId: orgId, userId: ids.priya!, kind: "task.review", title: "Ananya sent a task for your review", body: "Write the refund policy page", url: "/tasks/review", priority: "high" },
+    ]),
+  );
+  console.log(`[seed] demo work: 2 teams, 2 locations, 3 projects, ${fx.notifications.length} task notifications, automations, templates, follow-up tasks`);
+}
+
+/** Delete everything the demo seed made (people @connect.test, seed leads, "(demo)" items, org_demo). */
+export async function removeDemo(db: Db, orgId: string) {
+  const demoUsers = (await db.select({ id: schema.users.id }).from(schema.users).where(like(schema.users.email, "%@connect.test"))).map((u) => u.id);
+  await withOrg(orgId, async (tx) => {
+    const projs = (await tx.select({ id: schema.projects.id }).from(schema.projects).where(and(eq(schema.projects.organizationId, orgId), like(schema.projects.name, `%${DEMO_MARK}`)))).map((p) => p.id);
+    const leads = (await tx.select({ id: schema.leads.id }).from(schema.leads).where(and(eq(schema.leads.organizationId, orgId), like(schema.leads.externalId, "seed-%")))).map((l) => l.id);
+    const taskCond = or(projs.length ? inArray(schema.tasks.projectId, projs) : undefined, leads.length ? inArray(schema.tasks.leadId, leads) : undefined, demoUsers.length ? inArray(schema.tasks.creatorId, demoUsers) : undefined);
+    if (taskCond) await tx.delete(schema.tasks).where(and(eq(schema.tasks.organizationId, orgId), taskCond));
+    if (projs.length) await tx.delete(schema.projects).where(inArray(schema.projects.id, projs));
+    await tx.delete(schema.taskAutomations).where(and(eq(schema.taskAutomations.organizationId, orgId), like(schema.taskAutomations.name, `%${DEMO_MARK}`)));
+    await tx.delete(schema.taskTemplates).where(and(eq(schema.taskTemplates.organizationId, orgId), like(schema.taskTemplates.name, `%${DEMO_MARK}`)));
+    await tx.delete(schema.ipRules).where(and(eq(schema.ipRules.organizationId, orgId), like(schema.ipRules.label, `%${DEMO_MARK}`)));
+    await tx.delete(schema.teams).where(and(eq(schema.teams.organizationId, orgId), like(schema.teams.name, `%${DEMO_MARK}`)));
+    await tx.delete(schema.locations).where(and(eq(schema.locations.organizationId, orgId), like(schema.locations.name, `%${DEMO_MARK}`)));
+    if (leads.length) await tx.delete(schema.leads).where(inArray(schema.leads.id, leads));
+    await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "managers-demo")));
+    if (demoUsers.length) {
+      await tx.delete(schema.messages).where(and(eq(schema.messages.organizationId, orgId), inArray(schema.messages.authorId, demoUsers)));
+      await tx.delete(schema.conversations).where(and(eq(schema.conversations.organizationId, orgId), inArray(schema.conversations.kind, ["dm", "group"]), sql`not exists (select 1 from conversation_members m where m.conversation_id = ${schema.conversations.id} and m.user_id not in (${sql.join(demoUsers.map((u) => sql`${u}`), sql`, `)}))`));
+    }
+  });
+  if (demoUsers.length) await db.delete(schema.users).where(inArray(schema.users.id, demoUsers)); // memberships etc. cascade
+  await db.delete(schema.organizations).where(eq(schema.organizations.id, "org_demo"));
+  console.log(`[seed] removed demo data (${demoUsers.length} test people)`);
+}

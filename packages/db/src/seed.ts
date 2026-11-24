@@ -13,6 +13,7 @@ import { addEvent, handleSiteEvent, newSecret } from "./leads/index";
 import { createChannel, newChatEffects, openDirect, sendMessage, ensureDefaultChannels } from "./chat/index";
 import { withOrg } from "./index";
 import type { Role } from "./roles";
+import { removeDemo, seedDemoWork } from "./seed-demo";
 
 const db = getDb();
 const demo = process.argv.includes("--demo") || process.env.SEED_DEMO === "true";
@@ -150,7 +151,8 @@ async function demoData() {
   }
   // Demo chat (local only)
   const general = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, JD.id), eq(schema.conversations.name, "general")) });
-  if (general && general.lastSeq < 3) {
+  const hasDemoChat = general && (await withOrg(JD.id, (tx) => tx.query.messages.findFirst({ where: and(eq(schema.messages.conversationId, general.id), eq(schema.messages.authorId, ids.priya!)) })));
+  if (general && !hasDemoChat) {
     await withOrg(JD.id, async (tx) => {
       await ensureDefaultChannels(tx, JD.id, ids.priya!);
       await ensureDefaultChannels(tx, JD.id, ids.ravi!);
@@ -163,11 +165,18 @@ async function demoData() {
       await sendMessage(tx, fx, { conversationId: dm.id, authorId: ids.priya!, body: "Can you take the UET follow-ups tonight?" });
     });
   }
+  await seedDemoWork(db, JD.id, ids, ownerEmail ? ((await db.query.users.findFirst({ where: eq(schema.users.email, ownerEmail) }))?.id ?? null) : null);
   // Demo only: no pushes for seeded notifications
   await db.delete(schema.notifications).where(eq(schema.notifications.kind, "lead.new"));
   console.log(`[seed] demo: ${STAFF.length} test staff (@connect.test), org "${DEMO_ORG.name}", ${LEADS.length} sample leads (3 sites)`);
 }
 
+if (process.argv.includes("--remove-demo")) {
+  if (process.env.NODE_ENV === "production" && process.env.CONFIRM_REMOVE_DEMO !== "yes") throw new Error("Set CONFIRM_REMOVE_DEMO=yes to remove demo data in production");
+  await removeDemo(db, JD.id);
+  await closeDb();
+  process.exit(0);
+}
 await base();
 if (demo) await demoData();
 await closeDb();
