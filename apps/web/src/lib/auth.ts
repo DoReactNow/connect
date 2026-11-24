@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { expo } from "@better-auth/expo";
 import { emailOTP, organization } from "better-auth/plugins";
 import { and, asc, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
@@ -57,7 +58,12 @@ export const auth = betterAuth({
   appName: "Connect",
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
-  trustedOrigins: process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : [],
+  // Web origin + the phone app's scheme (Phase 4). Expo's exp:// dev links only in development.
+  trustedOrigins: [
+    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+    "connect://",
+    ...(process.env.NODE_ENV === "development" ? ["exp://", "exp://**"] : []),
+  ],
   telemetry: { enabled: false },
   database: drizzleAdapter(db, {
     provider: "pg",
@@ -81,6 +87,7 @@ export const auth = betterAuth({
     customRules: { "/email-otp/send-verification-otp": { window: 60, max: 3 } },
   },
   plugins: [
+    expo(), // phone app: session cookie kept in the device's secure storage
     emailOTP({
       otpLength: 6,
       expiresIn: 600, // 10 minutes
