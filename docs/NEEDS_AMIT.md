@@ -6,7 +6,12 @@ Details are in `docs/PHASE4.md`, `docs/PHASE5.md` and `docs/PHASE6.md`.
 
 ## 1. ~~Go-ahead to deploy~~ — done 2026-11-24
 
-## 2. Phone push (Phase 4)
+## 2. ~~Phone push (Phase 4)~~ — done 2026-11-25
+Apple push key (EAS, Testorithm) and Firebase project `Connect` (FCM V1 key uploaded to EAS; `apps/mobile/google-services.json`
+in the app; Android rebuilt). Test push received on both phones. Keep the Firebase service-account key in `~/connect-keys`.
+Still open from this section: back up `~/connect-keys`, store records (below).
+
+### (original notes)
 - **iPhone:** in `apps/mobile`, run `npx eas-cli@latest credentials` → iOS → Push Notifications key; sign in to the
   Testorithm Apple account yourself when asked.
 - **Android:** create a free Firebase project (console.firebase.google.com, package `in.jdconnect.app`), download the
