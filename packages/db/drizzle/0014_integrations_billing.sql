@@ -190,3 +190,6 @@ ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON invoices;
 --> statement-breakpoint
 CREATE POLICY tenant_isolation ON invoices USING (organization_id = current_setting('app.org_id', true)) WITH CHECK (organization_id = current_setting('app.org_id', true));
+--> statement-breakpoint
+-- Customer #1 (JD Fusion) is never billed or limited.
+INSERT INTO org_billing (organization_id, exempt, legal_name) SELECT id, true, name FROM organizations WHERE id = 'org_jdfusion' ON CONFLICT (organization_id) DO UPDATE SET exempt = true;

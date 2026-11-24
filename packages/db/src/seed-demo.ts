@@ -2,7 +2,7 @@
  * Extra demo data (local / CI only) so every feature has something to look at and test:
  * teams + locations, time zones, projects of every kind, tasks in every state, review, dependencies, repeats,
  * custom fields, automations, templates, lead follow-up tasks, task cards in chat, a private channel,
- * reactions, pins, notifications and a (switched-off) IP rule.
+ * reactions, pins, notifications, a (switched-off) IP rule, an incoming webhook, an API key and a sample GST invoice.
  *
  * Everything demo is recognisable so `seed --remove-demo` can delete it:
  *   people @connect.test · leads with external id "seed-…" · names ending in "(demo)" · org "org_demo".
@@ -11,6 +11,9 @@ import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { schema, withOrg, type Db } from "./index";
 import { createChannel, ensureDefaultChannels, newChatEffects, postCard, sendMessage, setPinned, toggleReaction } from "./chat/index";
 import { addComment, checklistOp, createTask, newTaskEffects, setBlockedBy, setStatus, syncLeadFollowUpTask, taskKey, taskPrefix } from "./tasks/index";
+import { postBotMessage } from "./chat/index";
+import { createApiKey, newWebhookToken } from "./integrations/index";
+import { billingMonth, issueInvoice, previousMonth } from "./billing/index";
 
 const H = 3600_000;
 const D = 24 * H;
@@ -169,6 +172,32 @@ export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: str
   console.log(`[seed] demo work: 2 teams, 2 locations, 3 projects, ${fx.notifications.length} task notifications, automations, templates, follow-up tasks`);
 }
 
+/**
+ * Phase 6 demo: an incoming webhook + a bot message and an API key in JD Fusion (exempt from billing), and in
+ * "Demo Company" a paid plan with a billing entity in another state and a sample (test) GST invoice for last month.
+ */
+export async function seedDemoIntegrations(db: Db, orgId: string, demoOrgId: string, ids: Ids) {
+  const has = await db.query.incomingWebhooks.findFirst({ where: and(eq(schema.incomingWebhooks.organizationId, orgId), eq(schema.incomingWebhooks.name, `Deploy alerts ${DEMO_MARK}`)) });
+  if (has) return console.log("[seed] demo integrations: already there");
+  const general = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, orgId), eq(schema.conversations.name, "general")) });
+  if (general) {
+    const [hook] = await db.insert(schema.incomingWebhooks).values({ organizationId: orgId, conversationId: general.id, name: `Deploy alerts ${DEMO_MARK}`, token: newWebhookToken(), createdBy: ids.priya! }).returning();
+    await withOrg(orgId, (tx) => postBotMessage(tx, newChatEffects(), { conversationId: general.id, text: "Deploy #482 finished ✅ — junkyardgold.com is on the new checkout.", bot: { name: hook!.name, via: "webhook", id: hook!.id } }));
+  }
+  const { key } = await createApiKey(db, { organizationId: orgId, name: `ci-bot ${DEMO_MARK}`, scopes: ["messages:write", "channels:read", "tasks:write", "tasks:read"], createdBy: ids.priya! });
+  console.log(`[seed] demo API key for JD Fusion (local only, shown once): ${key}`);
+
+  // Demo Company: Business plan, buyer in Maharashtra (→ IGST), Priya active last month, one test invoice
+  const last = previousMonth(billingMonth(new Date()));
+  await db
+    .insert(schema.orgBilling)
+    .values({ organizationId: demoOrgId, plan: "business", legalName: `Demo Company Pvt Ltd ${DEMO_MARK}`, gstin: "27AAPFU0939F1ZV", stateCode: "27", address: "Andheri East, Mumbai 400069", billingEmail: "priya@connect.test" })
+    .onConflictDoNothing();
+  await db.insert(schema.memberActivity).values({ organizationId: demoOrgId, userId: ids.priya!, month: last }).onConflictDoNothing();
+  const inv = await issueInvoice(db, demoOrgId, last, { test: true });
+  console.log(`[seed] demo integrations: webhook → #general, API key, Demo Company on Business${inv ? `, invoice ${inv.number}` : ""}`);
+}
+
 /** Delete everything the demo seed made (people @connect.test, seed leads, "(demo)" items, org_demo). */
 export async function removeDemo(db: Db, orgId: string) {
   const demoUsers = (await db.select({ id: schema.users.id }).from(schema.users).where(like(schema.users.email, "%@connect.test"))).map((u) => u.id);
@@ -181,6 +210,9 @@ export async function removeDemo(db: Db, orgId: string) {
     await tx.delete(schema.taskAutomations).where(and(eq(schema.taskAutomations.organizationId, orgId), like(schema.taskAutomations.name, `%${DEMO_MARK}`)));
     await tx.delete(schema.taskTemplates).where(and(eq(schema.taskTemplates.organizationId, orgId), like(schema.taskTemplates.name, `%${DEMO_MARK}`)));
     await tx.delete(schema.ipRules).where(and(eq(schema.ipRules.organizationId, orgId), like(schema.ipRules.label, `%${DEMO_MARK}`)));
+    await tx.delete(schema.incomingWebhooks).where(and(eq(schema.incomingWebhooks.organizationId, orgId), like(schema.incomingWebhooks.name, `%${DEMO_MARK}`)));
+    await tx.delete(schema.apiKeys).where(and(eq(schema.apiKeys.organizationId, orgId), like(schema.apiKeys.name, `%${DEMO_MARK}`)));
+    await tx.delete(schema.messages).where(and(eq(schema.messages.organizationId, orgId), sql`${schema.messages.data}->'bot'->>'name' like ${`%${DEMO_MARK}`}`));
     await tx.delete(schema.teams).where(and(eq(schema.teams.organizationId, orgId), like(schema.teams.name, `%${DEMO_MARK}`)));
     await tx.delete(schema.locations).where(and(eq(schema.locations.organizationId, orgId), like(schema.locations.name, `%${DEMO_MARK}`)));
     if (leads.length) await tx.delete(schema.leads).where(inArray(schema.leads.id, leads));

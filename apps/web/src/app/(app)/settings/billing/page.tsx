@@ -1,0 +1,159 @@
+import { redirect } from "next/navigation";
+import { count, eq } from "drizzle-orm";
+import { getDb, isAdminRole, schema } from "@connect/db";
+import {
+  billingMonth, billingEnforced, getOrgBilling, sellerDetails, GST_RATE_PERCENT, GST_STATES, listInvoices, PLANS, planByKey, quoteMonth, razorpayConfig, rupees, YEARLY_MONTHS_CHARGED,
+} from "@connect/db/billing";
+import { ActionButton, ActionForm } from "@/components/action-form";
+import { card, field } from "@/components/ui";
+import { requireOrg } from "@/lib/session";
+import { issueLastMonth, saveBillingEntity, setPlan } from "../billing-actions";
+import { PayButton } from "./pay-button";
+
+export const dynamic = "force-dynamic";
+
+const monthName = (ym: string) => new Date(`${ym}-15T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+const rs = (paise: number) => rupees(paise).replace(/\.00$/, "");
+
+export default async function BillingPage() {
+  const { org, role } = await requireOrg();
+  if (!isAdminRole(role)) redirect("/settings/profile");
+  const owner = role === "owner";
+  const db = getDb();
+  const b = await getOrgBilling(db, org.id);
+  const plan = planByKey(b.plan);
+  const month = billingMonth(new Date());
+  const [quote, invoices, [members]] = await Promise.all([
+    quoteMonth(db, org.id, month, b),
+    listInvoices(db, org.id),
+    db.select({ n: count() }).from(schema.members).where(eq(schema.members.organizationId, org.id)),
+  ]);
+  const rzp = razorpayConfig();
+  const memberCount = members?.n ?? 0;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h1 className="mr-auto text-[20px] font-bold">Plan &amp; billing</h1>
+        <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Owner only</span>
+      </div>
+
+      {b.exempt && (
+        <p className="rounded-md bg-success-tint px-4 py-3 text-[14px] text-success">{org.name} is exempt from billing — nothing is charged and nothing is ever limited.</p>
+      )}
+      {!rzp && (
+        <p className="rounded-md bg-info-tint px-4 py-3 text-[14px] text-info">Billing not set up — online payment is off until Razorpay keys are added. Connect keeps working as normal.</p>
+      )}
+      {!b.exempt && !sellerDetails().stateCode && (
+        <p className="rounded-md bg-warn-tint px-4 py-3 text-[13px]">Seller details aren’t set on this server (BILLING_LEGAL_NAME, BILLING_GSTIN, BILLING_STATE, BILLING_ADDRESS) — invoices show placeholders and GST is worked out as same-state.</p>
+      )}
+      {rzp && !rzp.live &&<p className="rounded-md bg-warn-tint px-4 py-3 text-[13px]">Razorpay test mode — use Razorpay’s test cards or UPI id <code className="font-mono">success@razorpay</code>. No real money moves.</p>}
+
+      <section className={`${card} p-5`}>
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="mr-auto">
+            <div className="text-[12px] font-semibold text-muted">Current plan</div>
+            <div className="text-[22px] font-bold">{plan.name}</div>
+            <div className="text-[14px] text-text2">
+              {plan.pricePaise === null ? "Custom pricing" : <><span className="text-[18px] font-bold text-text">{rs(plan.pricePaise)}</span> / active person / month · billed {b.interval === "year" ? "yearly" : "monthly"}</>}
+            </div>
+          </div>
+          {owner && plan.pricePaise !== null && plan.pricePaise > 0 && (
+            <ActionButton action={setPlan.bind(null, plan.key, b.interval === "year" ? "month" : "year")} label={b.interval === "year" ? "Switch to monthly" : `Switch to yearly · pay ${YEARLY_MONTHS_CHARGED} of 12 months`} />
+          )}
+        </div>
+        <div className="mt-4 rounded-md bg-well p-4 text-[14px]">
+          <div className="font-semibold">You pay only for {quote.activeUsers} of {memberCount} members</div>
+          <div className="text-text2">
+            This month so far ({monthName(month)}): <span className="font-bold text-text">{rs(quote.subtotalPaise)}</span> + {GST_RATE_PERCENT}% GST = <span className="font-bold text-text">{rs(quote.totalPaise)}</span>
+          </div>
+          <p className="mt-1 text-[12px] text-muted">Active = signed in to Connect (web, phone or desktop) or posted a message this month. People invited who never came are free. (Rule to be confirmed by Amit.)</p>
+        </div>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Compare plans</h2>
+        <p className="text-[12px] text-muted">Prices exclude {GST_RATE_PERCENT}% GST. Placeholder prices — to be confirmed.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {PLANS.map((p) => {
+            const current = p.key === plan.key;
+            return (
+              <div key={p.key} className={`flex flex-col gap-2 rounded-md border p-4 ${current ? "border-brand" : "border-border"}`}>
+                <div className="text-[15px] font-bold">{p.name}</div>
+                <div className="text-[20px] font-bold">{p.pricePaise === null ? "Custom" : rs(p.pricePaise)}{p.pricePaise ? <span className="text-[13px] font-normal text-text2"> /person/mo</span> : null}</div>
+                <p className="text-[13px] text-text2">{p.blurb}</p>
+                <div className="mt-auto">
+                  {current ? (
+                    <span className="text-[13px] font-semibold text-brand-text">Current</span>
+                  ) : !p.selfServe ? (
+                    <a className="text-[13px] font-semibold text-brand-text" href={`mailto:${process.env.SUPPORT_EMAIL || "support@jdconnect.in"}?subject=Connect%20Enterprise`}>Contact sales</a>
+                  ) : owner ? (
+                    <ActionButton action={setPlan.bind(null, p.key, b.interval)} label={(p.pricePaise ?? 0) < (plan.pricePaise ?? 0) ? "Downgrade" : "Upgrade"} confirm={`Move ${org.name} to ${p.name}?`} />
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto text-[16px] font-bold">Invoices</h2>
+          {owner && <ActionButton action={issueLastMonth} label="Issue last month’s invoice" />}
+        </div>
+        <p className="text-[12px] text-muted">Invoices are issued on the 1st for the month before, for the people active in it.</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[620px] text-left text-[14px]">
+            <thead className="text-[12px] text-muted">
+              <tr><th className="py-2 font-semibold">Invoice</th><th className="font-semibold">Period</th><th className="font-semibold">Active people</th><th className="font-semibold">Amount (incl. GST)</th><th className="font-semibold">Status</th><th /></tr>
+            </thead>
+            <tbody>
+              {invoices.length === 0 && <tr><td colSpan={6} className="py-3 text-muted">No invoices yet.</td></tr>}
+              {invoices.map((i) => (
+                <tr key={i.id} className="border-t border-border">
+                  <td className="py-2 font-mono text-[13px]">{i.number}{i.test ? <span className="ml-1 rounded bg-well px-1 text-[11px] text-muted">test</span> : null}</td>
+                  <td>{monthName(i.periodStart.slice(0, 7))}</td>
+                  <td>{i.activeUsers}</td>
+                  <td>{rs(i.totalPaise)}</td>
+                  <td><span className={`rounded-full px-2 py-0.5 text-[12px] font-semibold ${i.status === "paid" ? "bg-success-tint text-success" : i.status === "void" ? "bg-well text-muted" : "bg-warn-tint text-warning"}`}>{i.status === "paid" ? "Paid" : i.status === "void" ? "Void" : "Due"}</span></td>
+                  <td className="flex flex-wrap items-center justify-end gap-3 py-2">
+                    <a href={`/api/billing/invoices/${i.id}`} target="_blank" rel="noopener" className="text-[13px] font-semibold text-brand-text">GST invoice</a>
+                    {i.status === "issued" && owner && rzp && <PayButton invoiceId={i.id} />}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Payment method</h2>
+        <p className="mt-1 text-[14px] text-text2">{rzp ? "Each invoice is paid through Razorpay — UPI, cards or netbanking. UPI Autopay (automatic monthly payment) comes later." : "Payments are off until Razorpay is set up."}</p>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Billing entity</h2>
+        <p className="text-[13px] text-text2">Printed on your GST invoices. Your state decides CGST + SGST (same state as us) or IGST.</p>
+        {owner ? (
+          <ActionForm action={saveBillingEntity} submitLabel="Save" className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">Legal name<input name="legalName" defaultValue={b.legalName ?? org.name} maxLength={200} className={`${field} h-9 text-[14px] font-normal`} /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">GSTIN (optional)<input name="gstin" defaultValue={b.gstin ?? ""} maxLength={15} placeholder="09AAACJ1234F1Z5" className={`${field} h-9 font-mono text-[14px] font-normal uppercase`} /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">State
+              <select name="stateCode" defaultValue={b.stateCode ?? ""} className={`${field} h-9 text-[14px] font-normal`}>
+                <option value="">—</option>
+                {Object.entries(GST_STATES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">Billing email<input name="billingEmail" type="email" defaultValue={b.billingEmail ?? ""} maxLength={200} className={`${field} h-9 text-[14px] font-normal`} /></label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold sm:col-span-2">Address<textarea name="address" defaultValue={b.address ?? ""} maxLength={500} rows={2} className={`${field} py-2 text-[14px] font-normal`} /></label>
+          </ActionForm>
+        ) : (
+          <p className="mt-2 text-[14px]">{b.legalName ?? org.name}{b.gstin ? ` · GSTIN ${b.gstin}` : ""}</p>
+        )}
+        {billingEnforced() && !b.exempt && <p className="mt-3 text-[12px] text-muted">Plan limits are switched on for this server.</p>}
+      </section>
+    </div>
+  );
+}

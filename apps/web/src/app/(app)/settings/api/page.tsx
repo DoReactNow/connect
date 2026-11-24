@@ -1,0 +1,147 @@
+import { redirect } from "next/navigation";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { isAdminRole, schema, withOrg } from "@connect/db";
+import { API_SCOPES } from "@connect/db/schema";
+import { ActionButton, ActionForm } from "@/components/action-form";
+import { SecretReveal } from "@/components/secret-reveal";
+import { card, field } from "@/components/ui";
+import { requireOrg } from "@/lib/session";
+import { createIncomingWebhook, regenerateWebhook, revealWebhookUrl, revokeKey, revokeWebhook, sendTestWebhookMessage } from "../integration-actions";
+import { CreateKey } from "./create-key";
+
+export const dynamic = "force-dynamic";
+
+function ago(d: Date | null) {
+  if (!d) return "never";
+  const m = Math.round((Date.now() - d.getTime()) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 1440) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} days ago`;
+}
+const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+
+export default async function ApiWebhooksPage() {
+  const { org, role } = await requireOrg();
+  if (!isAdminRole(role)) redirect("/settings/profile");
+  const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
+  const { hooks, channels, keys, people } = await withOrg(org.id, async (tx) => {
+    const hooks = await tx
+      .select({ h: schema.incomingWebhooks, channel: schema.conversations.name })
+      .from(schema.incomingWebhooks)
+      .innerJoin(schema.conversations, eq(schema.conversations.id, schema.incomingWebhooks.conversationId))
+      .where(and(eq(schema.incomingWebhooks.organizationId, org.id), isNull(schema.incomingWebhooks.revokedAt)))
+      .orderBy(desc(schema.incomingWebhooks.createdAt));
+    const channels = await tx
+      .select({ id: schema.conversations.id, name: schema.conversations.name, kind: schema.conversations.kind })
+      .from(schema.conversations)
+      .where(and(eq(schema.conversations.organizationId, org.id), inArray(schema.conversations.kind, ["channel", "private"]), isNull(schema.conversations.archivedAt)))
+      .orderBy(asc(schema.conversations.name));
+    const keys = await tx.select().from(schema.apiKeys).where(and(eq(schema.apiKeys.organizationId, org.id), isNull(schema.apiKeys.revokedAt))).orderBy(desc(schema.apiKeys.createdAt));
+    const ids = [...new Set(keys.map((k) => k.createdBy).filter(Boolean) as string[])];
+    const people = ids.length ? await tx.select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, ids)) : [];
+    return { hooks, channels, keys, people: new Map(people.map((p) => [p.id, p.name])) };
+  });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="text-[20px] font-bold">API &amp; webhooks</h1>
+        <p className="text-[13px] text-text2">Build your own: post into channels from any system, or use Connect’s REST API with an organisation key.</p>
+      </div>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Incoming webhooks</h2>
+        <p className="text-[13px] text-text2">Post messages into a channel from CI, monitoring or any tool. Anyone with the URL can post, so keep it secret. Up to 30 messages a minute per webhook.</p>
+        <div className="mt-4 flex flex-col gap-4">
+          {hooks.length === 0 && <p className="text-[14px] text-muted">No incoming webhooks yet.</p>}
+          {hooks.map(({ h, channel }) => (
+            <div key={h.id} className="rounded-md border border-border p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-well px-1.5 py-0.5 font-mono text-[12px] font-bold">{"{ }"}</span>
+                <span className="mr-auto text-[15px] font-bold">{h.name} → #{channel}</span>
+                <span className="text-[12px] text-muted">{h.useCount} messages · last used {ago(h.lastUsedAt)}</span>
+              </div>
+              <dl className="mt-3 grid gap-2 text-[14px]">
+                <div>
+                  <dt className="text-[12px] font-semibold text-muted">Webhook URL</dt>
+                  <dd><SecretReveal reveal={revealWebhookUrl.bind(null, h.id)} /></dd>
+                </div>
+                <div>
+                  <dt className="text-[12px] font-semibold text-muted">Sample request</dt>
+                  <dd>
+                    <pre className="overflow-x-auto rounded bg-well p-2 font-mono text-[12px]">{`curl -X POST <webhook URL> \\\n  -H "Content-Type: application/json" \\\n  -d '{"text":"Deploy #482 finished ✅"}'`}</pre>
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <ActionButton action={sendTestWebhookMessage.bind(null, h.id)} label="Send test message" />
+                <ActionButton action={regenerateWebhook.bind(null, h.id)} label="Make a new URL" confirm={`Make a new URL for “${h.name}”? Tools using the old URL stop posting until you update them.`} className="text-[13px] font-semibold text-danger" />
+                <ActionButton action={revokeWebhook.bind(null, h.id)} label="Revoke" confirm={`Revoke “${h.name}”? It stops posting into #${channel} straight away.`} className="text-[13px] font-semibold text-danger" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <ActionForm action={createIncomingWebhook} submitLabel="Create webhook" className="mt-5 flex flex-col gap-3 border-t border-border pt-4">
+          <h3 className="text-[14px] font-bold">New incoming webhook</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              Name (shown on each message)
+              <input name="name" required maxLength={60} placeholder="Deploy alerts" className={`${field} h-9 text-[14px] font-normal`} />
+            </label>
+            <label className="flex flex-col gap-1 text-[13px] font-semibold">
+              Post to channel
+              <select name="conversationId" required className={`${field} h-9 text-[14px] font-normal`}>
+                {channels.map((c) => <option key={c.id} value={c.id}>{c.kind === "private" ? "🔒 " : "#"}{c.name}</option>)}
+              </select>
+            </label>
+          </div>
+        </ActionForm>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">API keys</h2>
+        <p className="text-[13px] text-text2">Keys act as a bot for {org.name}. Connect stores only a fingerprint of each key — copy it when you create it. Unused keys are flagged after 90 days. Up to 120 requests a minute per key.</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[560px] text-left text-[14px]">
+            <thead className="text-[12px] text-muted">
+              <tr><th className="py-2 font-semibold">Name</th><th className="font-semibold">Scopes</th><th className="font-semibold">Created</th><th className="font-semibold">Last used</th><th /></tr>
+            </thead>
+            <tbody>
+              {keys.length === 0 && <tr><td colSpan={5} className="py-3 text-muted">No API keys yet.</td></tr>}
+              {keys.map((k) => {
+                const stale = (k.lastUsedAt ?? k.createdAt).getTime() < Date.now() - 90 * 86400_000;
+                return (
+                  <tr key={k.id} className="border-t border-border align-top">
+                    <td className="py-2"><div className="font-semibold">{k.name}</div><code className="font-mono text-[12px] text-muted">{k.prefix}…</code></td>
+                    <td className="py-2"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <code key={s} className="rounded bg-well px-1.5 font-mono text-[12px]">{s}</code>)}</div></td>
+                    <td className="py-2 text-text2">{day(k.createdAt)} · {people.get(k.createdBy ?? "") ?? "—"}</td>
+                    <td className={`py-2 ${stale ? "font-semibold text-warning" : "text-text2"}`}>{ago(k.lastUsedAt)}{stale ? " · unused 90+ days" : ""}</td>
+                    <td className="py-2 text-right"><ActionButton action={revokeKey.bind(null, k.id)} label="Revoke" confirm={`Revoke “${k.name}”? Anything using it stops working straight away.`} className="text-[13px] font-semibold text-danger" /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-5 border-t border-border pt-4">
+          <h3 className="mb-2 text-[14px] font-bold">New API key</h3>
+          <CreateKey scopes={API_SCOPES} />
+        </div>
+      </section>
+
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">REST API v1</h2>
+        <p className="text-[13px] text-text2">Base URL <code className="rounded bg-well px-1.5 font-mono text-[12px]">{appUrl}/api/v1</code> · send <code className="rounded bg-well px-1.5 font-mono text-[12px]">Authorization: Bearer cnk_…</code></p>
+        <ul className="mt-3 grid gap-1 font-mono text-[13px]">
+          <li>GET  /me</li>
+          <li>GET  /channels · channels:read</li>
+          <li>POST /messages {"{ channel, text }"} · messages:write</li>
+          <li>GET  /tasks · tasks:read — POST /tasks {"{ title, assignees, dueAt, priority }"} · tasks:write</li>
+          <li>GET  /leads · leads:read — POST /leads {"{ source, name, phone, email }"} · leads:write</li>
+          <li>GET  /users · users:read</li>
+        </ul>
+      </section>
+    </div>
+  );
+}

@@ -7,6 +7,8 @@ import nodemailer from "nodemailer";
 import { firstUrl, inDnd, toPayloads } from "@connect/db/chat";
 import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
+import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
+import { issueDueInvoices } from "@connect/db/billing";
 import { getDb, schema } from "@connect/db";
 import { buildSyncRequest, processDueLeads, processFollowUps, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
@@ -294,8 +296,30 @@ const chatWorker = new Worker(
 chatWorker.on("failed", (job, err) => logError("worker", "chat job failed", err, { jobId: job?.id, name: job?.name }));
 void chatQueue.upsertJobScheduler("chat-digest", { every: 5 * 60_000 }, { name: "digest", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
+// Phase 6 integrations: outgoing webhooks (outbox) every 15 s; GST invoices for last month, checked daily.
+const integrationsQueue = new Queue(QueueName.Integrations, { connection });
+const integrationsWorker = new Worker(
+  QueueName.Integrations,
+  async (job) => {
+    const db = getDb();
+    if (job.name === "deliver") {
+      while ((await deliverDue(db)) === 25); // keep going while there's a full batch
+      if (new Date().getUTCMinutes() === 0) await pruneDeliveries(db);
+    }
+    if (job.name === "invoices") {
+      const r = await issueDueInvoices(db);
+      if (r.issued.length) console.log(JSON.stringify({ level: "info", service: "worker", message: "invoices issued", month: r.month, count: r.issued.length }));
+    }
+    return null;
+  },
+  { connection, concurrency: 1 },
+);
+integrationsWorker.on("failed", (job, err) => logError("worker", "integrations job failed", err, { jobId: job?.id, name: job?.name }));
+void integrationsQueue.upsertJobScheduler("webhooks-deliver", { every: 15_000 }, { name: "deliver", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+void integrationsQueue.upsertJobScheduler("invoices-daily", { pattern: "30 3 * * *", tz: "Asia/Kolkata" }, { name: "invoices", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 const shutdown = async () => {
+  await integrationsWorker.close();
   await chatWorker.close();
   await leadsWorker.close();
   await worker.close();

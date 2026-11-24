@@ -13,7 +13,7 @@ import { addEvent, handleSiteEvent, newSecret } from "./leads/index";
 import { createChannel, newChatEffects, openDirect, sendMessage, ensureDefaultChannels } from "./chat/index";
 import { withOrg } from "./index";
 import type { Role } from "./roles";
-import { removeDemo, seedDemoWork } from "./seed-demo";
+import { removeDemo, seedDemoIntegrations, seedDemoWork } from "./seed-demo";
 
 const db = getDb();
 const demo = process.argv.includes("--demo") || process.env.SEED_DEMO === "true";
@@ -49,6 +49,8 @@ async function base() {
   await setFeatureIfMissing(JD.id, "leads", true); // Leads: JD Fusion only
   await setFeatureIfMissing(JD.id, "tasks", true);
   await setFeatureIfMissing(JD.id, "calls", false);
+  // Customer #1 is never billed or limited (Phase 6 billing)
+  await db.insert(schema.orgBilling).values({ organizationId: JD.id, exempt: true, legalName: "JD Fusion" }).onConflictDoUpdate({ target: schema.orgBilling.organizationId, set: { exempt: true } });
 
   const ownerEmail = process.env.SEED_OWNER_EMAIL?.trim();
   if (ownerEmail) {
@@ -166,6 +168,7 @@ async function demoData() {
     });
   }
   await seedDemoWork(db, JD.id, ids, ownerEmail ? ((await db.query.users.findFirst({ where: eq(schema.users.email, ownerEmail) }))?.id ?? null) : null);
+  await seedDemoIntegrations(db, JD.id, DEMO_ORG.id, ids);
   // Demo only: no pushes for seeded notifications
   await db.delete(schema.notifications).where(eq(schema.notifications.kind, "lead.new"));
   console.log(`[seed] demo: ${STAFF.length} test staff (@connect.test), org "${DEMO_ORG.name}", ${LEADS.length} sample leads (3 sites)`);

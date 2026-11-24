@@ -1,0 +1,19 @@
+import "server-only";
+import { headers } from "next/headers";
+import { and, eq } from "drizzle-orm";
+import { getDb, schema } from "@connect/db";
+import { auth } from "./auth";
+
+/** Signed-in owner (or admin, for reading) of the invoice's organisation, or null. */
+export async function invoiceForViewer(invoiceId: string, opts: { ownerOnly?: boolean } = {}) {
+  if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return null;
+  const s = await auth.api.getSession({ headers: await headers() });
+  if (!s) return null;
+  const db = getDb();
+  const inv = await db.query.invoices.findFirst({ where: eq(schema.invoices.id, invoiceId) });
+  if (!inv) return null;
+  const m = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, inv.organizationId), eq(schema.members.userId, s.user.id)) });
+  if (!m) return null;
+  if (opts.ownerOnly ? m.role !== "owner" : m.role !== "owner" && m.role !== "admin") return null;
+  return { inv, user: s.user };
+}

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { checkIpAccess, normalizeIp } from "@connect/db/access";
+import { touchActivity } from "@connect/db/billing";
 import { auth } from "./auth";
 
 /** The visitor's IP. Behind Traefik it is X-Real-Ip (Traefik overwrites it; clients can't spoof it). */
@@ -45,5 +46,6 @@ export async function apiAuth() {
     await logBlocked(orgId, s.user.id, ip, d.reason);
     return Response.json({ error: "Connect isn't available on this network" }, { status: 403 });
   }
+  await touchActivity(getDb(), orgId, s.user.id).catch(() => {}); // phone app + API calls count as active (billing)
   return { s, orgId, role: m.role };
 }

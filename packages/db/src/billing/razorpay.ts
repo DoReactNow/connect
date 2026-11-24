@@ -75,7 +75,7 @@ export async function handleRazorpayEvent(db: Db, eventId: string | null, payloa
   if (type !== "payment.captured" && type !== "order.paid") return { status: "ignored" };
   const payment = p.payload?.payment?.entity ?? {};
   const order = p.payload?.order?.entity ?? {};
-  const notes = ((payment.notes ?? order.notes ?? {}) as Record<string, unknown>) ?? {};
+  const notes = (payment.notes ?? order.notes ?? {}) as Record<string, unknown>;
   const orderId = String(payment.order_id ?? order.id ?? "") || null;
   let invoice = typeof notes.invoice_id === "string" && /^[0-9a-f-]{36}$/i.test(notes.invoice_id) ? await db.query.invoices.findFirst({ where: eq(schema.invoices.id, notes.invoice_id) }) : undefined;
   if (!invoice && orderId) invoice = await db.query.invoices.findFirst({ where: eq(schema.invoices.razorpayOrderId, orderId) });
