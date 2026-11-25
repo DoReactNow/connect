@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { createChannel, newChatEffects, openDirect, sendMessage, toggleReaction } from "../src/chat/index";
+import { createChannel, markRead, newChatEffects, openDirect, sendMessage, toggleReaction } from "../src/chat/index";
 import { createTask, getTaskForUpdate, newTaskEffects, setStatus, viewerFor } from "../src/tasks/index";
 import {
   activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, markThreadRead, messagesForSummary, needsYou, peopleStats,
@@ -55,7 +55,7 @@ test("dayBounds: today and Monday in the person's own time zone", () => {
   assert.equal(dayBounds("Asia/Kolkata", new Date("2026-11-22T06:30:00Z"), "sun").weekStart.toISOString(), "2026-11-21T18:30:00.000Z"); // on the Sunday itself
 });
 
-test("Needs you: unanswered mention + waiting DM; replying, reacting and snoozing clear them", async () => {
+test("Needs you: unopened mentions only (no ordinary DMs); opening, replying, reacting and snoozing clear them", async () => {
   const fx = newChatEffects();
   const m1 = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> can we move the GST note above the price?` }));
   const m2 = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> and the logo?` }));
@@ -64,21 +64,26 @@ test("Needs you: unanswered mention + waiting DM; replying, reacting and snoozin
   const bv = await V(boss, "admin");
   let items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
   assert.deepEqual(items.filter((i) => i.kind === "mention").map((i) => i.key).sort(), [`mention:${m1.id}`, `mention:${m2.id}`].sort());
-  const dmItem = items.find((i) => i.kind === "dm");
-  assert.ok(dmItem && dmItem.actorName === "Karan" && dmItem.body?.includes("hiring"));
-  // a reaction acknowledges m2; snooze the DM
+  // an ordinary direct message is not listed: it shows as unread in Chats
+  assert.equal(items.filter((i) => i.kind === "dm").length, 0);
+  // a reaction acknowledges m2; snooze m1
   await withOrg(A, (tx) => toggleReaction(tx, fx, m2.id, boss, "👍"));
-  await withOrg(A, (tx) => snoozeItem(tx, A, boss, dmItem.key, new Date(Date.now() + 3600_000)));
+  await withOrg(A, (tx) => snoozeItem(tx, A, boss, `mention:${m1.id}`, new Date(Date.now() + 3600_000)));
   items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
-  assert.deepEqual(items.map((i) => i.key), [`mention:${m1.id}`]);
-  // replying in the channel answers the mention
+  assert.equal(items.length, 0);
+  // a new mention shows until the chat is opened (read)
+  const m3 = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> one more thing` }));
+  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.deepEqual(items.map((i) => i.key), [`mention:${m3.id}`]);
+  await withOrg(A, (tx) => markRead(tx, fx, pub, boss, m3.seq));
+  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
+  assert.equal(items.length, 0);
+  // replying in the channel answers a mention too
+  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: ana, body: `<@${boss}> and the footer?` }));
+  assert.equal((await withOrg(A, (tx) => needsYou(tx, A, bv, on))).length, 1);
   await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: pub, authorId: boss, body: "Done." }));
   items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
   assert.equal(items.length, 0);
-  // a new DM message comes back even though the old one was snoozed
-  await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: dm.id, authorId: kar, body: "Ping?" }));
-  items = await withOrg(A, (tx) => needsYou(tx, A, bv, on));
-  assert.equal(items.filter((i) => i.kind === "dm").length, 1);
   // other org sees none of it
   const ov = await withOrg(B, (tx) => viewerFor(tx, B, other, "owner"));
   assert.equal((await withOrg(B, (tx) => needsYou(tx, B, ov, on))).length, 0);
