@@ -1,6 +1,6 @@
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, notInArray } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
-import type { NotificationPayload } from "@connect/shared";
+import { MESSAGE_NOTIFICATION_KINDS, type NotificationPayload } from "@connect/shared";
 import { apiAuth } from "@/lib/access";
 import { notificationsRead } from "@/lib/effects";
 
@@ -16,7 +16,8 @@ export async function GET() {
   const c = await current();
   if (!c) return Response.json({ error: "unauthorized" }, { status: 401 });
   const db = getDb();
-  const mine = and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId));
+  // The bell is for everything except messages (those count on the Chats icon)
+  const mine = and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), notInArray(schema.notifications.kind, [...MESSAGE_NOTIFICATION_KINDS]));
   const rows = await db.select().from(schema.notifications).where(mine).orderBy(desc(schema.notifications.createdAt)).limit(20);
   const [unread] = await db.select({ n: count() }).from(schema.notifications).where(and(mine, isNull(schema.notifications.readAt)));
   const items = rows.map((r) => ({
@@ -39,7 +40,7 @@ export async function POST() {
   await getDb()
     .update(schema.notifications)
     .set({ readAt: new Date() })
-    .where(and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), isNull(schema.notifications.readAt)));
+    .where(and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), isNull(schema.notifications.readAt), notInArray(schema.notifications.kind, [...MESSAGE_NOTIFICATION_KINDS])));
   notificationsRead(c.userId);
   return Response.json({ ok: true });
 }

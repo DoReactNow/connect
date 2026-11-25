@@ -658,11 +658,15 @@ export async function listActivity(tx: Tx, organizationId: string, userId: strin
 }
 
 /** Unread count per Activity filter. */
-export async function activityUnread(tx: Tx, organizationId: string, userId: string): Promise<Record<ActivityType, number>> {
+export async function activityUnread(tx: Tx, organizationId: string, userId: string): Promise<Record<ActivityType | "bell", number>> {
   const n = schema.notifications;
   const c = (type: ActivityType) => sql<number>`count(*) filter (where ${activityKindFilter(type) ?? sql`true`})`.mapWith(Number);
   const [r] = await tx
-    .select({ all: c("all"), mentions: c("mentions"), threads: c("threads"), dms: c("dms"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions") })
+    .select({
+      all: c("all"), mentions: c("mentions"), threads: c("threads"), dms: c("dms"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions"),
+      // bell / Activity tab badge: everything except messages (they count on Chats)
+      bell: sql<number>`count(*) filter (where ${n.kind} not in ('chat.dm', 'chat.mention', 'chat.thread', 'chat.message', 'chat.keyword'))`.mapWith(Number),
+    })
     .from(n)
     .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt)));
   return r!;

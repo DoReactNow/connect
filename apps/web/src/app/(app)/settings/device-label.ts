@@ -1,8 +1,9 @@
 /** "Chrome on macOS" from a user agent (good enough for a sessions or devices list). */
 export function deviceLabel(ua: string | null | undefined) {
   if (!ua) return "Unknown device";
+  // Desktop app first: its user agent also contains "Connect/0.3.x" (the app name), which used to read as the phone app
+  if (/Electron\/|ConnectDesktop\//.test(ua)) return /Windows/.test(ua) ? "Desktop app (Windows)" : /Mac OS X/.test(ua) ? "Desktop app (macOS)" : /Linux/.test(ua) ? "Desktop app (Linux)" : "Desktop app";
   if (/expo|okhttp|CFNetwork|Connect\//i.test(ua)) return /android|okhttp/i.test(ua) ? "Phone app (Android)" : "Phone app (iPhone)";
-  if (/Electron\//.test(ua)) return /Windows/.test(ua) ? "Desktop app (Windows)" : /Mac OS X/.test(ua) ? "Desktop app (macOS)" : "Desktop app";
   const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
   const os = /Windows/.test(ua) ? "Windows" : /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
   return os ? `${browser} on ${os}` : browser;

@@ -36,7 +36,7 @@ export default async function AccessSettings() {
   const exPeople = s?.ipExemptUserIds ?? [];
   const box = "h-4 w-4 accent-[var(--c-brand)]";
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <section className={`${card} p-5`}>
         <h1 className="text-[20px] font-bold">Access by network (IP)</h1>
         <p className="mt-1 text-[13px] text-text2">Limit where people can use Connect — for example, only from the office Wi-Fi. Block rules always apply; allow rules only matter when “Only allowed networks” is on.</p>

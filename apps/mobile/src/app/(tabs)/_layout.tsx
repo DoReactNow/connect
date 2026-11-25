@@ -23,7 +23,7 @@ export default function Tabs() {
   const t = useT();
   const leads = Boolean(me?.features.leads);
   const convs = useApi<{ conversations: { unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
-  const activity = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
+  const activity = useApi<{ counts: { all: number; bell?: number } }>("/api/m/activity?type=all");
   // Live events come in bursts (message + read + conversation): each count reloads once, 400 ms after the last event
   const soonConvs = useDebounced(convs.refresh);
   const soonActivity = useDebounced(activity.refresh);
@@ -52,7 +52,8 @@ export default function Tabs() {
     if (iconCount != null) void setAppBadge(iconCount);
   }, [iconCount]);
   const unreadChats = (convs.data?.conversations ?? []).filter((cv) => (cv.unread > 0 && !cv.muted) || (cv.mentions ?? 0) > 0).length;
-  const unreadActivity = activity.data?.counts.all ?? 0;
+  // Activity badge = everything except messages (those count on Chats); older servers send only "all"
+  const unreadActivity = activity.data?.counts.bell ?? activity.data?.counts.all ?? 0;
   // No number at all when it's 0: the tab bar shows any text it's given (even "0"), so pass nothing to hide the badge
   const badge = (n: number) => (n <= 0 ? undefined : n > 99 ? "99+" : String(n));
   return (

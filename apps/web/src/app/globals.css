@@ -21,7 +21,9 @@ body {
 .tnum { font-variant-numeric: tabular-nums; }
 
 /* App rail (design/generator/main.py → rail): 44px icon buttons, 12px radius, tint when active. */
-.rail { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; color: var(--c-text2); transition: background .12s, color .12s; }
+/* Rail item: icon with its name underneath (like Cliq / Teams), 56 x 50. */
+.rail { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 56px; height: 50px; border-radius: 12px; color: var(--c-text2); transition: background .12s, color .12s; }
+.rail-label { max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 12px; font-weight: 600; letter-spacing: .01em; }
 .rail:hover { background: var(--c-hover); color: var(--c-text); }
 .rail-on, .rail-on:hover { background: var(--c-tint); color: var(--c-brand-text); }
 
@@ -36,11 +38,15 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 /* Compact: tighter sidebar rows and messages. Unlayered, so it wins over the Tailwind utilities on those elements. */
 [data-density="compact"] [data-conv-row] { height: 28px; padding-top: 3px; padding-bottom: 3px; }
 [data-density="compact"] [id^="m-"].group { padding-top: 1px; padding-bottom: 0; }
-[data-density="compact"] .rail { width: 40px; height: 40px; }
+[data-density="compact"] .rail { width: 52px; height: 44px; gap: 2px; }
 
 /* Text size: the app uses pixel sizes, so scale the whole page like the browser's zoom (layouts stay in proportion). */
 [data-text-size="small"] body { zoom: 0.92; }
 [data-text-size="large"] body { zoom: 1.12; }
+/* …zoom also shrinks "100% of the window" heights, which left an empty strip under the rail (Mac app, QA 26 Nov):
+   undo it for the full-height app frame. */
+[data-text-size="small"] [data-app-root] { height: calc(100dvh / 0.92); }
+[data-text-size="large"] [data-app-root] { height: calc(100dvh / 1.12); }
 
 /* Accent colour: re-points the brand tokens at another palette colour from tokens.css.
    Buttons keep white text (light-theme hue, darkened a little in dark mode); text and tints use each theme's own value. */

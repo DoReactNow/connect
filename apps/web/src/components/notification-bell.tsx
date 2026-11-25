@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RealtimeEvent, type NotificationPayload } from "@connect/shared";
+import { isMessageNotification, RealtimeEvent, type NotificationPayload } from "@connect/shared";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
 import { useRealtime } from "./realtime-provider";
@@ -11,6 +11,9 @@ import { desktop, NOTIFICATIONS_CHANGED } from "./desktop/bridge";
 import { tNow, useDateLocale, useT } from "@/lib/i18n/client"; // Connect desktop app bridge; undefined in a browser
 
 type Item = NotificationPayload & { read: boolean };
+
+/** window event: the bell's unread count (the rail adds the Chats count for the desktop app's badge). */
+export const BELL_COUNT = "connect:bell-count";
 
 
 function timeAgo(iso: string, locale: string) {
@@ -59,14 +62,18 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
   // notification shows once and the dock / taskbar badge has one owner
   const owner = variant === "rail";
   useEffect(() => {
-    if (owner) desktop()?.setBadge(unread);
-  }, [unread, owner]); // dock / taskbar / menu-bar count in the desktop app
+    // The rail adds the Chats count and sets the dock / taskbar / menu-bar number in the desktop app
+    if (owner) window.dispatchEvent(new CustomEvent(BELL_COUNT, { detail: unread }));
+  }, [unread, owner]);
 
   useEffect(() => {
     if (!socket) return;
     const onNew = (n: NotificationPayload) => {
-      setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
-      setUnread((u) => u + 1);
+      // Messages count on the Chats icon, not the bell (they still pop up below and on the desktop)
+      if (!isMessageNotification(n.kind)) {
+        setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
+        setUnread((u) => u + 1);
+      }
       if (owner) desktop()?.notify({ title: n.title, body: n.body ?? "", url: n.url ?? undefined, id: n.id, kind: n.kind }); // desktop app: native notification (kind picks its buttons)
       if (!(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
     };
@@ -120,7 +127,8 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
     return (
       <>
         <Link href="/activity" title={t("nav.activity")} aria-label={unread ? t("activity.activityUnread", { count: unread }) : t("nav.activity")} aria-current={on ? "page" : undefined} className={`rail ${on ? "rail-on" : ""}`}>
-          <Icon name="bell" size={21} />
+          <Icon name="bell" size={20} />
+          <span className="rail-label">{t("nav.activity")}</span>
           {unread > 0 && !on && <RailBadge n={unread} />}
         </Link>
         {toastEl}
@@ -195,7 +203,7 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
 /** Red count on a rail icon (design: top 3px, right 2px, 18px pill, ring in the rail colour). */
 export function RailBadge({ n }: { n: number }) {
   return (
-    <span className="tnum absolute top-[3px] right-[2px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[10px] font-bold text-white ring-2 ring-surface">
+    <span className="tnum absolute top-[1px] right-[5px] flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[10px] font-bold text-white ring-2 ring-surface">
       {n > 99 ? "99+" : n}
     </span>
   );

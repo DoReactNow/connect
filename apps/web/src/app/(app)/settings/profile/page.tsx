@@ -27,7 +27,7 @@ export default async function ProfilePage() {
   const hasPassword = Boolean(await db.query.accounts.findFirst({ where: and(eq(schema.accounts.userId, user.id), eq(schema.accounts.providerId, "credential")), columns: { id: true } }));
   const { locations, ...fields } = office;
   return (
-    <div className="flex w-full max-w-[720px] flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
       <div>
         <h1 className="text-[22px] leading-[28px] font-bold">{t("settings.profile.title")}</h1>
         <p className="mt-1 text-[13px] text-text2">{t("settings.profile.intro")}</p>

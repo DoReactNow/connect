@@ -22,7 +22,7 @@ export default async function ChatSettings() {
       .orderBy(asc(schema.conversations.name)),
   }));
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <section className={`${card} p-5`}>
         <h1 className="text-[20px] font-bold">Chat · {org.name}</h1>
         <ActionForm action={saveChatSettings} submitLabel="Save" className="mt-4 flex flex-col gap-2">

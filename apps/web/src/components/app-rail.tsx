@@ -3,11 +3,12 @@
 import type { MyStatus } from "./status-menu";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { RealtimeEvent } from "@connect/shared";
 import { useRealtime } from "./realtime-provider";
 import { Icon, type IconName } from "./icons";
-import { NotificationBell, RailBadge } from "./notification-bell";
+import { BELL_COUNT, NotificationBell, RailBadge } from "./notification-bell";
+import { desktop } from "./desktop/bridge";
 import { OrgSwitcher } from "./org-switcher";
 import { UserMenu } from "./user-menu";
 import { useT } from "@/lib/i18n/client";
@@ -50,20 +51,59 @@ export function AppRail(props: {
       socket.off(RealtimeEvent.LeadChanged, soon);
     };
   }, [socket, router]);
+  // Chats badge: unread direct messages + @mentions in this organisation (Amit: messages count here, not on the bell)
+  const [chatUnread, setChatUnread] = useState(0);
+  const loadChat = useCallback(async () => {
+    const r = await fetch("/api/chat/orgs", { cache: "no-store" }).catch(() => null);
+    if (!r?.ok) return;
+    const d = (await r.json()) as { orgs: { current: boolean; unread: number }[] };
+    setChatUnread(d.orgs.find((o) => o.current)?.unread ?? 0);
+  }, []);
+  useEffect(() => void loadChat(), [loadChat, path]);
+  useEffect(() => {
+    if (!socket) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      clearTimeout(t);
+      t = setTimeout(() => void loadChat(), 600);
+    };
+    socket.on(RealtimeEvent.ChatMessage, soon);
+    socket.on(RealtimeEvent.ChatRead, soon);
+    socket.on(RealtimeEvent.NotificationRead, soon);
+    socket.on("connect", soon);
+    return () => {
+      clearTimeout(t);
+      socket.off(RealtimeEvent.ChatMessage, soon);
+      socket.off(RealtimeEvent.ChatRead, soon);
+      socket.off(RealtimeEvent.NotificationRead, soon);
+      socket.off("connect", soon);
+    };
+  }, [socket, loadChat]);
+  // Desktop app dock / taskbar number = Chats + bell
+  const [bell, setBell] = useState(0);
+  useEffect(() => {
+    const on = (e: Event) => setBell(Number((e as CustomEvent<number>).detail) || 0);
+    window.addEventListener(BELL_COUNT, on);
+    return () => window.removeEventListener(BELL_COUNT, on);
+  }, []);
+  useEffect(() => {
+    desktop()?.setBadge(chatUnread + bell);
+  }, [chatUnread, bell]);
   const on = (prefix: string) => (prefix === "/" ? path === "/" : path === prefix || path.startsWith(prefix + "/"));
   const item = (href: string, icon: IconName, label: string, active: boolean, badge = 0) => (
     <Link key={href + label} href={href} title={label} aria-label={badge ? `${label}, ${badge}` : label} aria-current={active ? "page" : undefined} className={`rail ${active ? "rail-on" : ""}`}>
-      <Icon name={icon} size={21} />
+      <Icon name={icon} size={20} />
+      <span className="rail-label">{label}</span>
       {badge > 0 && !active && <RailBadge n={badge} />}
     </Link>
   );
   const guest = props.role === "guest";
   return (
-    <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1.5 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
+    <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface pt-3.5 pb-4 md:flex">
       <OrgSwitcher current={props.org} variant="rail" />
       <span aria-hidden className="my-2 h-px w-7 bg-border" />
       {item("/", "home", t("nav.home"), on("/"))}
-      {item("/chat", "chat", t("nav.chats"), on("/chat"))}
+      {item("/chat", "chat", t("nav.chats"), on("/chat"), chatUnread)}
       {!guest && item("/tasks", "tasks", t("nav.tasks"), on("/tasks"), props.badges.tasks)}
       {props.leadsOn && item("/leads", "target", t("nav.leads"), on("/leads"), props.badges.leads)}
       <NotificationBell variant="rail" />

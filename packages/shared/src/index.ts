@@ -6,6 +6,14 @@
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * Notifications that are really messages (Amit 2026-11-26): they count on the Chats icon (unread DMs + mentions),
+ * not on the bell. The bell / Activity count is everything else (tasks, leads, reactions, reminders…). They still
+ * pop up as desktop / phone notifications.
+ */
+export const MESSAGE_NOTIFICATION_KINDS = ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"] as const;
+export const isMessageNotification = (kind: string) => (MESSAGE_NOTIFICATION_KINDS as readonly string[]).includes(kind);
+
 export const RealtimeEvent = {
   Hello: "system.hello",
   Ping: "system.ping",

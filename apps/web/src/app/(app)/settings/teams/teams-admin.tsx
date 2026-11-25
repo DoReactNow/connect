@@ -26,7 +26,7 @@ export function TeamsAdmin({ people, locations, teams, profiles }: { people: Per
   const locName = (id: string | null) => locations.find((l) => l.id === id)?.name;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       {msg && <p role="status" className={`text-[13px] ${msg.ok ? "text-success" : "text-danger"}`}>{msg.text}</p>}
 
       <section className={`${card} p-5`}>
