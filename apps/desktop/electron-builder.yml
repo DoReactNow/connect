@@ -1,6 +1,9 @@
 # Connect desktop packaging (docs/PHASE6.md → Part B → Desktop app).
 # Unsigned builds work for testing. Signing needs Amit: Apple Developer ID (Testorithm team) + a Windows certificate.
-appId: in.jdconnect.desktop
+# Own app ID (2026-11-26): the old "in.jdconnect.desktop" is also the Zulip "JD Connect" app's ID, so macOS treated them as
+# one app and Connect's notifications showed the JD icon. Windows keeps its old install ID (nsis.guid) so installed
+# copies still update in place.
+appId: in.jdconnect.app.desktop
 productName: Connect
 copyright: Copyright © 2026 JD Fusion
 directories:
@@ -57,6 +60,7 @@ linux:
 deb:
   packageName: connect-desktop
 nsis:
+  guid: d055344f-2719-515c-b01b-fad5c5078c43 # = the install ID derived from the old appId; keep, or Windows installs a second copy
   oneClick: true
   perMachine: false
   artifactName: Connect-Setup-${version}.${ext}

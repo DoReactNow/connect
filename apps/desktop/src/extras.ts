@@ -144,6 +144,7 @@ export const onIdleChange = (l: (v: boolean) => void) => idleListeners.add(l);
 
 // ---------- open at login ----------
 
+// File name kept from the old app ID so existing "open at login" settings keep working
 const linuxAutostart = () => path.join(os.homedir(), ".config", "autostart", "in.jdconnect.desktop.desktop");
 
 export function openAtLogin(): boolean {

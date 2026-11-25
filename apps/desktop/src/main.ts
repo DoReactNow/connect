@@ -111,7 +111,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
 else app.setAsDefaultProtocolClient(PROTOCOL);
-if (isWin) app.setAppUserModelId("in.jdconnect.desktop"); // = appId in electron-builder.yml; needed for notification buttons
+if (isWin) app.setAppUserModelId("in.jdconnect.app.desktop"); // = appId in electron-builder.yml (not Zulip's "in.jdconnect.desktop"); needed for notification buttons
 
 /** Open a Connect path in an account (default: the one on screen), switching to it first. */
 function openPath(p: string, accountId?: string) {

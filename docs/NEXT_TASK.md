@@ -18,7 +18,7 @@ WhatsApp etc.
 - Mac: the unsigned build may need notification permission in System Settings → Notifications → Connect (check that
   the app appears there; unsigned/ad-hoc apps sometimes don't get banners). A signed build (Apple Developer ID) is
   the long-term fix.
-- Windows: native toasts need the app's AppUserModelID set (`app.setAppUserModelId("in.jdconnect.desktop")`) — check
+- Windows: native toasts need the app's AppUserModelID set (`app.setAppUserModelId("in.jdconnect.app.desktop")`, Connect's own ID since 0.3.3 — "in.jdconnect.desktop" belongs to the Zulip app) — check
   it's set in main.ts, otherwise toasts don't show from the installed app.
 
 **Done when:** on the Mac app and the Windows app, a test notification and a new DM / @mention appear as a system
