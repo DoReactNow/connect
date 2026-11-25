@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { and, eq, sql } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { requirePlatformAdmin } from "@/lib/platform";
 
@@ -37,4 +38,30 @@ export async function removeOrgDomainAction(orgId: string, domain: string): Prom
   await audit(db, { organizationId: orgId, actorUserId: s.user.id, action: "org.domain_removed", data: { domain, by: "platform" } });
   revalidatePath(`/platform/${orgId}`);
   return { ok: true, message: `${domain} removed — people already in stay; new ones need an invite` };
+}
+
+/**
+ * Delete an organisation for good (platform owner only) — e.g. test organisations. Everything inside it goes:
+ * channels, messages, tasks, leads, files' records. People's accounts stay (they can still use their other
+ * organisations). Refused for any organisation the platform owner is in (so JD Fusion can never go by mistake).
+ * Asks for the organisation's short name typed exactly.
+ */
+export async function deleteOrgAction(orgId: string, typedSlug: string): Promise<R> {
+  const s = await requirePlatformAdmin();
+  const db = getDb();
+  const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, String(orgId)) });
+  if (!org) return { ok: false, error: "Organisation not found" };
+  if (String(typedSlug ?? "").trim() !== org.slug) return { ok: false, error: `Type ${org.slug} exactly to confirm` };
+  const mine = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, org.id), eq(schema.members.userId, s.user.id)) });
+  if (mine || org.id === "org_jdfusion") return { ok: false, error: "You're in this organisation — it can't be deleted from here" };
+  const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.members).where(eq(schema.members.organizationId, org.id));
+  // Kept outside the organisation (its own audit log goes with it)
+  await audit(db, { organizationId: null, actorUserId: s.user.id, action: "org.deleted", targetType: "organization", targetId: org.id, data: { name: org.name, slug: org.slug, members: n, by: "platform" } });
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.leads).where(eq(schema.leads.organizationId, org.id)); // leads → lead sources is "restrict"
+    await tx.update(schema.sessions).set({ activeOrganizationId: null }).where(eq(schema.sessions.activeOrganizationId, org.id));
+    await tx.delete(schema.organizations).where(eq(schema.organizations.id, org.id));
+  });
+  revalidatePath("/platform");
+  redirect("/platform");
 }

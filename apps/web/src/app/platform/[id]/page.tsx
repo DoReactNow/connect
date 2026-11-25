@@ -8,6 +8,7 @@ import { requirePlatformAdmin } from "@/lib/platform";
 import { eq } from "drizzle-orm";
 import { schema } from "@connect/db";
 import { OrgDomains } from "./domains";
+import { DeleteOrg } from "./delete-org";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +83,11 @@ export default async function PlatformOrgPage({ params }: { params: Promise<{ id
         <ul className="flex flex-col gap-1 text-[13px]">
           {d.events.map((e, i) => <li key={i} className="flex justify-between gap-3"><span className="font-mono text-[12px]">{e.action}</span><span className="text-text2">{e.at.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} IST</span></li>)}
         </ul>
+      </section>
+      <section className={card}>
+        <h2 className="mb-1 text-[14px] font-bold text-danger">Delete organisation</h2>
+        <p className="mb-3 text-[12px] text-text2">For test or abandoned organisations. Not possible for organisations you're in.</p>
+        <DeleteOrg orgId={org.id} slug={org.slug} name={org.name} members={org.members} />
       </section>
     </div>
   );
