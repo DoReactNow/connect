@@ -1,5 +1,5 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { FlatList, Platform, Pressable, View } from "react-native";
 import { Composer } from "@/components/chat/composer";
@@ -65,7 +65,7 @@ export default function Thread() {
   });
   const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
   const isChannel = (where ?? "").startsWith("#");
-  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting });
+  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() });
   const react = (m: ChatMessagePayload, e: string) => void rpc("chat.react", m.id, e).catch(() => {});
   const toggleFollow = () => {
     if (following === null) return;

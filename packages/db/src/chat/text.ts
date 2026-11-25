@@ -1,6 +1,9 @@
 /** Message text helpers. Mentions are stored as <@userId>; @channel and @here notify everyone. */
 
 export const MENTION_RE = /<@([A-Za-z0-9_-]{1,64})>/g;
+/** @group mention of a team: <!team:uuid|Team name> (name kept so every app can show it without a lookup). */
+export const TEAM_MENTION_RE = /<!team:([0-9a-f-]{36})\|([^>\n]{1,80})>/gi;
+export const teamIdsIn = (body: string) => [...new Set([...body.matchAll(TEAM_MENTION_RE)].map((m) => m[1]!.toLowerCase()))];
 
 export function parseMentions(body: string, memberIds: Set<string>) {
   const mentions = new Set<string>();
@@ -11,7 +14,7 @@ export function parseMentions(body: string, memberIds: Set<string>) {
 
 /** Replace <@id> with @Name for notifications and email. */
 export function plainText(body: string, names: Map<string, string>): string {
-  return body.replace(MENTION_RE, (_, id: string) => `@${names.get(id) ?? "someone"}`).replace(/```[\s\S]*?```/g, "[code]").trim();
+  return body.replace(TEAM_MENTION_RE, (_, _id: string, name: string) => `@${name}`).replace(MENTION_RE, (_, id: string) => `@${names.get(id) ?? "someone"}`).replace(/```[\s\S]*?```/g, "[code]").trim();
 }
 
 export function firstUrl(body: string): string | null {

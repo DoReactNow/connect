@@ -10,7 +10,7 @@ import { MessageText, openLink, plainLine } from "./message-text";
 import { TaskCard } from "./task-card";
 import { fmtTime } from "@/lib/dates";
 
-export const plainBody = (body: string, name: (id: string) => string) => body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+export const plainBody = (body: string, name: (id: string) => string) => body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/(^|\s)_([^_\n]+)_(?=\s|$|[.,!?])/g, "$1$2").replace(/~([^~\n]+)~/g, "$1");
 /** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
 export const timeOf = (iso: string) => fmtTime(iso);
 
@@ -35,6 +35,25 @@ function QuoteBlock({ q, name, own }: { q: Quote; name: (id: string) => string; 
         <Text style={{ fontSize: 12, fontWeight: "700", color: own ? c.onBrand : c.text }}>{q.authorId ? name(q.authorId) : "Someone"}</Text>
         <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 16, color: own ? c.onBrand : c.text2, opacity: own ? 0.85 : 1 }}>{plainLine(q.text, name)}</Text>
       </View>
+    </View>
+  );
+}
+
+type Forwarded = { id: string; conversationId: string; from: string; authorId: string | null; text: string; createdAt: string; files?: { name: string }[] };
+
+/** "↪ Forwarded from #sales" block inside the bubble: who wrote the original, when, its text and file names. */
+function ForwardBlock({ f, name, me, own }: { f: Forwarded; name: (id: string) => string; me?: string; own: boolean }) {
+  const c = useTheme();
+  const sub = own ? c.onBrand : c.text2;
+  return (
+    <View style={{ marginBottom: 6, borderLeftWidth: 3, borderLeftColor: own ? "rgba(255,255,255,0.7)" : c.border2, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, backgroundColor: own ? "rgba(255,255,255,0.15)" : c.hover, gap: 2 }}>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: sub, opacity: own ? 0.85 : 1 }}>↪ Forwarded from {f.from}</Text>
+      <Text style={{ fontSize: 12, fontWeight: "700", color: own ? c.onBrand : c.text }}>
+        {f.authorId ? name(f.authorId) : "Someone"}
+        <Text style={{ fontWeight: "400", color: own ? c.onBrand : c.muted }}> · {new Date(f.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</Text>
+      </Text>
+      {f.text ? <MessageText body={f.text} name={name} me={me} own={own} /> : null}
+      {f.files?.length ? <Text style={{ fontSize: 12, color: sub }}>📎 {f.files.map((x) => x.name).join(", ")}</Text> : null}
     </View>
   );
 }
@@ -82,6 +101,7 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : null;
   const quote = !m.deletedAt ? ((m.data as { quote?: Quote } | null)?.quote ?? null) : null;
   const preview = !m.deletedAt ? ((m.data as { preview?: Preview } | null)?.preview ?? null) : null;
+  const fwd = !m.deletedAt ? ((m.data as { forwarded?: Forwarded } | null)?.forwarded ?? null) : null;
   const author = own ? "You" : bot ? `${bot} · BOT` : name(m.authorId ?? "");
   const bubbleIn = { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: c.raised, borderWidth: 1, borderColor: c.border, borderRadius: 14, borderTopLeftRadius: compact ? 14 : 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
   const bubbleOut = { alignSelf: "flex-end", maxWidth: "100%", backgroundColor: c.brand, borderRadius: 14, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
@@ -94,9 +114,10 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
           {!!m.body && <Text style={{ color: c.text2, fontSize: 13, marginBottom: 2 }}>created a task</Text>}
           <TaskCard taskId={card.taskId} taskKey={card.key} fallbackTitle={card.title} />
         </View>
-      ) : m.body || quote ? (
+      ) : m.body || quote || fwd ? (
         <View style={own ? bubbleOut : bubbleIn}>
           {quote ? <QuoteBlock q={quote} name={name} own={own} /> : null}
+          {fwd ? <ForwardBlock f={fwd} name={name} me={me} own={own} /> : null}
           {m.body ? <MessageText body={m.body} name={name} me={me} own={own} /> : null}
         </View>
       ) : null}

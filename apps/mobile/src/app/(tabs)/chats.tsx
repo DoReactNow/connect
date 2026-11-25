@@ -88,6 +88,7 @@ export default function Chats() {
       { label: "Direct messages", icon: "users", checked: kind === "dms", onPress: () => setKind("dms") },
       { label: "New message", icon: "compose", onPress: newDm },
       { label: "Search messages", icon: "search", onPress: () => router.push("/search") },
+      { label: "Saved messages", icon: "star", onPress: () => router.push("/saved") },
       ...(me?.role === "guest" ? [] : [
         { label: "Browse channels", icon: "hash" as const, onPress: () => router.push("/browse-channels") },
         { label: "New channel", icon: "plus" as const, onPress: () => router.push("/new-channel") },

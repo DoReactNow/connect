@@ -37,6 +37,11 @@ export async function pinConversationAction(conversationId: string, on: boolean)
   return setPinAction("conversation", conversationId, on);
 }
 
+/** Save for later / remove from saved (a message; saved to the account, same list on web and phone). */
+export async function saveMessageAction(messageId: string, on: boolean): Promise<R> {
+  return setPinAction("message", messageId, on);
+}
+
 /** One-time: move pins this browser kept in localStorage to the account (ignored once the account has pins). */
 export async function importLocalPinsAction(kind: PinKind, ids: string[]): Promise<R> {
   return run(kind, (orgId, userId) => withOrg(orgId, (tx) => importPins(tx, orgId, userId, kind, ids)));

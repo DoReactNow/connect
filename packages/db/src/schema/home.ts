@@ -35,8 +35,8 @@ export const userPins = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"conversation" | "project">().notNull(),
-    targetId: text("target_id").notNull(), // conversations.id / projects.id
+    kind: text("kind").$type<"conversation" | "project" | "message">().notNull(), // message = Save for later
+    targetId: text("target_id").notNull(), // conversations.id / projects.id / messages.id
     position: integer("position").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

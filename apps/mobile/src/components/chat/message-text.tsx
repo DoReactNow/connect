@@ -7,7 +7,7 @@ import { useTheme } from "@/hooks/use-theme";
  * ```code blocks```, `code`, **bold**, _italic_, ~strike~, tappable links, <@userId> mentions (mine highlighted),
  * @channel / @here, line breaks. Plain Text only — nothing in a message can run as code.
  */
-const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
+const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
 export const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
 
 export function openLink(url: string) {
@@ -52,7 +52,10 @@ function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean;
     const t = m[0];
     // Non-breaking padding: a plain space let iOS wrap it and paint the code background on the line above
     if (m[1]) out.push(<Text key={k++} style={{ fontFamily: MONO, fontSize: 13, backgroundColor: own ? "rgba(255,255,255,0.16)" : c.code }}>{`\u00A0${t.slice(1, -1)}\u00A0`}</Text>);
-    else if (m[2]) {
+    else if (m[2] && t.startsWith("<!team:")) {
+      // @group (a Team)
+      out.push(<Text key={k++} style={{ fontWeight: "700", color: own ? c.onBrand : c.brandText, backgroundColor: own ? undefined : c.tint }}>@{t.slice(t.indexOf("|") + 1, -1)}</Text>);
+    } else if (m[2]) {
       const id = t.slice(2, -1);
       const mine = id === o.me;
       out.push(
@@ -82,6 +85,7 @@ function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean;
 export function plainLine(body: string, name: (id: string) => string) {
   return body
     .replace(/```[\s\S]*?```/g, "[code]")
+    .replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1")
     .replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`)
     .replace(/[*_~`]/g, "")
     .replace(/\s+/g, " ")

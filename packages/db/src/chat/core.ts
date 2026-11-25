@@ -9,7 +9,7 @@ import type { ConversationKind } from "../schema/chat";
 import type { Tx } from "../leads/core";
 import { createNotification } from "../leads/core";
 import { isOnShift } from "../leads/shift";
-import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText } from "./text";
+import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText, teamIdsIn } from "./text";
 import { queueOutgoing } from "../integrations/outbox";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
@@ -311,12 +311,14 @@ export async function sendMessage(
     alsoToChannel?: boolean;
     /** Internal: the channel copy of a thread reply. */
     alsoFrom?: { rootId: string; replyId: string } | null;
+    /** Internal: forwardMessage — the original shown inside the new message. */
+    forward?: Forwarded | null;
   },
 ): Promise<ChatMessagePayload> {
   const { conv } = await requireMember(tx, input.conversationId, input.authorId);
   const body = input.body.replace(/\r\n/g, "\n").replace(/\s+$/g, "").replace(/^\n+/, "");
   const attachmentIds = [...new Set(input.attachmentIds ?? [])].slice(0, 10);
-  if (!body && !attachmentIds.length) throw new ChatError("Write a message or attach a file");
+  if (!body && !attachmentIds.length && !input.forward) throw new ChatError("Write a message or attach a file");
   if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
 
   if (input.clientId) {
@@ -339,6 +341,9 @@ export async function sendMessage(
 
   const memberIds = await memberIdsOf(tx, conv.id);
   const { mentions, mentionAll } = parseMentions(body, new Set(memberIds));
+  // @group (a Team): everyone in that team who is in this conversation counts as mentioned
+  for (const id of await teamMentionUserIds(tx, conv.organizationId, body, memberIds)) if (id !== input.authorId && !mentions.includes(id)) mentions.push(id);
+  if (input.forward) data = { ...(data ?? {}), forwarded: input.forward };
   const seq = await nextSeq(tx, conv.id);
   const [msg] = await tx
     .insert(schema.messages)
@@ -724,4 +729,97 @@ export async function listPublicChannels(tx: Tx, organizationId: string, userId:
     .orderBy(asc(schema.conversations.name));
   const mine = new Set((await tx.select({ c: schema.conversationMembers.conversationId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.userId, userId))).map((r) => r.c));
   return chans.map((c) => ({ ...c, joined: mine.has(c.id) }));
+}
+
+
+// ───────────── Forward, Mark unread, Save for later, @groups (Slack/Cliq gap list, step 5) ─────────────
+
+/** What a forwarded message shows of the original (a copy, so it stays readable for everyone in the new chat). */
+export type Forwarded = { id: string; conversationId: string; from: string; authorId: string | null; text: string; createdAt: string; files: { name: string; mime: string }[] };
+
+/** Members of the @mentioned teams who are in this conversation. */
+async function teamMentionUserIds(tx: Tx, organizationId: string, body: string, memberIds: string[]) {
+  const teamIds = teamIdsIn(body);
+  if (!teamIds.length || !memberIds.length) return [];
+  const rows = await tx
+    .select({ userId: schema.teamMembers.userId })
+    .from(schema.teamMembers)
+    .innerJoin(schema.teams, eq(schema.teams.id, schema.teamMembers.teamId))
+    .where(and(eq(schema.teams.organizationId, organizationId), inArray(schema.teams.id, teamIds), inArray(schema.teamMembers.userId, memberIds)));
+  return [...new Set(rows.map((r) => r.userId))];
+}
+
+/** Teams people can @mention (composer pickers on web and phone). */
+export async function mentionableTeams(tx: Tx, organizationId: string) {
+  const rows = await tx
+    .select({ id: schema.teams.id, name: schema.teams.name, members: sql<number>`count(${schema.teamMembers.userId})::int` })
+    .from(schema.teams)
+    .leftJoin(schema.teamMembers, eq(schema.teamMembers.teamId, schema.teams.id))
+    .where(eq(schema.teams.organizationId, organizationId))
+    .groupBy(schema.teams.id)
+    .orderBy(asc(schema.teams.name));
+  return rows.filter((t) => t.members > 0);
+}
+
+/**
+ * Forward a message to other conversations I'm in (up to 10), with an optional note. Each copy shows who wrote the
+ * original, where and when; files are listed by name (open them from the original).
+ */
+export async function forwardMessage(tx: Tx, fx: ChatEffects, input: { messageId: string; userId: string; conversationIds: string[]; note?: string }) {
+  if (!/^[0-9a-f-]{36}$/i.test(input.messageId)) throw new ChatError("Message not found", 404);
+  const orig = await tx.query.messages.findFirst({ where: eq(schema.messages.id, input.messageId) });
+  if (!orig || orig.deletedAt || orig.kind === "system") throw new ChatError("Message not found", 404);
+  const src = await readableConversation(tx, orig.conversationId, input.userId);
+  if (!src?.member) throw new ChatError("Message not found", 404);
+  const targets = [...new Set(input.conversationIds)].slice(0, 10);
+  if (!targets.length) throw new ChatError("Pick where to forward it");
+  const files = await tx.select({ name: schema.attachments.name, mime: schema.attachments.mime }).from(schema.attachments).where(eq(schema.attachments.messageId, orig.id));
+  const fromName = src.conv.kind === "channel" || src.conv.kind === "private" ? `#${src.conv.name}` : "a direct message";
+  const forward: Forwarded = {
+    id: orig.id,
+    conversationId: orig.conversationId,
+    from: fromName,
+    authorId: orig.authorId,
+    text: clipText(orig.body, 2000),
+    createdAt: orig.createdAt.toISOString(),
+    files: files.slice(0, 10),
+  };
+  const out: ChatMessagePayload[] = [];
+  for (const conversationId of targets) out.push(await sendMessage(tx, fx, { conversationId, authorId: input.userId, body: (input.note ?? "").slice(0, MAX_MESSAGE_LENGTH), forward }));
+  return out;
+}
+
+/** "Mark as unread": my read position goes back to just before this message, so it and everything after are new again. */
+export async function markUnread(tx: Tx, fx: ChatEffects, messageId: string, userId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(messageId)) throw new ChatError("Message not found", 404);
+  const m = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!m || m.deletedAt) throw new ChatError("Message not found", 404);
+  const member = await getMembership(tx, m.conversationId, userId);
+  if (!member) throw new ChatError("Join the channel first", 403);
+  // A thread reply marks the thread's root (the conversation list counts top-level messages)
+  const at = m.threadRootId ? ((await tx.query.messages.findFirst({ where: eq(schema.messages.id, m.threadRootId) }))?.seq ?? m.seq) : m.seq;
+  const seq = Math.max(0, at - 1);
+  await tx.update(schema.conversationMembers).set({ lastReadSeq: seq }).where(and(eq(schema.conversationMembers.conversationId, m.conversationId), eq(schema.conversationMembers.userId, userId)));
+  fx.emits.push({ rooms: [rooms.user(userId)], event: RealtimeEvent.ChatRead, payload: { conversationId: m.conversationId, userId, seq, unread: true } });
+  fx.emits.push({ rooms: [rooms.user(userId)], event: RealtimeEvent.ChatConversation, payload: { conversationId: m.conversationId } });
+  return { conversationId: m.conversationId, seq };
+}
+
+/** Saved for later: newest first, with the conversation each one is in (deleted or no-longer-readable ones dropped). */
+export async function listSaved(tx: Tx, organizationId: string, userId: string, savedIds: string[]) {
+  if (!savedIds.length) return [];
+  const rows = await tx
+    .select({ m: schema.messages, convName: schema.conversations.name, convKind: schema.conversations.kind })
+    .from(schema.messages)
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.messages.conversationId))
+    .innerJoin(schema.conversationMembers, and(eq(schema.conversationMembers.conversationId, schema.messages.conversationId), eq(schema.conversationMembers.userId, userId)))
+    .where(and(eq(schema.messages.organizationId, organizationId), inArray(schema.messages.id, savedIds), isNull(schema.messages.deletedAt)));
+  const payloads = await toPayloads(tx, rows.map((r) => r.m));
+  const order = new Map(savedIds.map((id, i) => [id, i]));
+  return payloads
+    .map((p) => {
+      const r = rows.find((x) => x.m.id === p.id)!;
+      return { message: p, conversation: { id: p.conversationId, name: r.convName, kind: r.convKind } };
+    })
+    .sort((a, b) => order.get(b.message.id)! - order.get(a.message.id)!);
 }

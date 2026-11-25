@@ -3,6 +3,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { setAppBadge } from "@/lib/push";
+import { loadChatExtras } from "@/lib/chat-extras";
 import { onBadgesChanged } from "@/lib/badges";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
@@ -33,6 +34,9 @@ export default function Tabs() {
     const sub = AppState.addEventListener("change", (st) => st === "active" && void orgs.refresh());
     return () => sub.remove();
   }, [orgs.refresh]);
+  useEffect(() => {
+    void loadChatExtras(); // @group teams + saved messages
+  }, []);
   const iconCount = orgs.data ? orgs.data.orgs.reduce((n, o) => n + (o.unread ?? 0), 0) : null;
   useEffect(() => {
     if (iconCount != null) void setAppBadge(iconCount);

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChatMessagePayload } from "@connect/shared";
-import { cancelReminderAction, deleteMessageAction, editMessageAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
+import { cancelReminderAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
+import { ForwardModal } from "./forward-modal";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { EMOJI } from "./composer";
 import { MessageText, toComposer, toStorage } from "./message-text";
@@ -92,7 +93,8 @@ export function MessageItem({
   highlight?: boolean;
   readLabel?: string | null;
 }) {
-  const { me, people, names, isOrgAdmin } = useChat();
+  const { me, people, names, isOrgAdmin, savedIds, toggleSaved } = useChat();
+  const [forwarding, setForwarding] = useState(false);
   const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const [editing, setEditing] = useState(false);
@@ -170,6 +172,19 @@ export function MessageItem({
     </button>
   );
 
+  // Forwarded copy: "Forwarded from #sales" + who wrote it and when, then the original text and file names
+  const fwd = !m.deletedAt ? ((m.data as { forwarded?: { conversationId: string; id: string; from: string; authorId: string | null; text: string; createdAt: string; files?: { name: string }[] } } | null)?.forwarded ?? null) : null;
+  const forwarded = fwd && (
+    // Not an <a>: my own bubbles underline every link inside them, and the forwarded text can contain links
+    <div role="link" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }}
+      onKeyDown={(e) => { if (e.key === "Enter") location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }} title="Open the original" className={`mb-1.5 cursor-pointer flex max-w-[480px] flex-col items-start gap-1 rounded-lg border-l-[3px] py-1.5 pr-2.5 pl-2.5 text-left ${mine ? "border-on-brand/70 bg-on-brand/15 text-on-brand" : "border-border2 bg-hover text-text"}`}>
+      <span className={`text-[11px] font-semibold ${mine ? "text-on-brand/85" : "text-text2"}`}>↪ Forwarded from {fwd.from}</span>
+      <span className="text-[12px] font-bold">{names.get(fwd.authorId ?? "") ?? "Someone"} <span className={`font-normal ${mine ? "text-on-brand/80" : "text-muted"}`}>· {new Date(fwd.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></span>
+      {fwd.text && <span className="text-[13px] leading-5"><MessageText body={fwd.text} names={names} me={me.id} /></span>}
+      {fwd.files?.length ? <span className={`text-[12px] ${mine ? "text-on-brand/85" : "text-text2"}`}>📎 {fwd.files.map((f) => f.name).join(", ")}</span> : null}
+    </div>
+  );
+
   // Body: bubble (design: incoming = surface + border, 4/14/14/14 radius; mine = brand, 14/14/4/14)
   const body = isCard ? (
     <>
@@ -202,14 +217,15 @@ export function MessageItem({
       />
       <p className="text-[12px] text-muted">Enter to save · Esc to cancel</p>
     </div>
-  ) : m.body ? (
+  ) : m.body || forwarded ? (
     <div
       className={`inline-block max-w-[560px] px-3.5 py-2.5 text-[14px] leading-5 break-words ${
         mine ? "rounded-[14px_14px_4px_14px] bg-brand text-on-brand [&_a]:text-on-brand [&_a]:underline" : "rounded-[4px_14px_14px_14px] border border-border bg-surface text-text dark:bg-raised"
       }`}
     >
       {quote}
-      <MessageText body={m.body} names={names} me={me.id} />
+      {forwarded}
+      {m.body && <MessageText body={m.body} names={names} me={me.id} />}
       {m.editedAt && <span className={`ml-1 text-[11px] ${mine ? "opacity-80" : "text-muted"}`}>(edited)</span>}
     </div>
   ) : null;
@@ -413,6 +429,14 @@ export function MessageItem({
               ) : (
               <>
               {m.kind === "text" && menuItem("Quote reply", quoteIt)}
+              {menuItem(savedIds.has(m.id) ? "Remove from saved" : "Save for later", () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? "Removed from saved" : "Saved — find it under Saved in the chat list"); })}
+              {menuItem("Forward…", () => setForwarding(true))}
+              {!mine && menuItem("Mark as unread", () => start(async () => {
+                const r = await markUnreadAction(m.id);
+                if (!r.ok) setError(r.error);
+                // tell the open conversation to stop marking it read until I come back to it
+                else window.dispatchEvent(new CustomEvent("connect:mark-unread", { detail: r.data }));
+              }))}
               <button type="button" role="menuitem" onClick={() => setRemindView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
                 <span className="flex-1">Remind me</span>
                 {myReminder && <span className="truncate text-[11px] font-medium text-text2">set for {myReminder.label}</span>}
@@ -429,6 +453,7 @@ export function MessageItem({
           )}
         </div>
       )}
+      {forwarding && <ForwardModal m={m} onClose={() => setForwarding(false)} onDone={(n) => { setForwarding(false); setNotice(n === 1 ? "Forwarded" : `Forwarded to ${n} conversations`); }} />}
       {taskModal && (
         <CreateTaskModal
           onClose={() => setTaskModal(false)}

@@ -8,6 +8,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { useMe, usePeople } from "@/lib/me";
 import { EMOJI, showSheet } from "@/lib/sheet";
 import { pickAndUpload, type Uploaded } from "@/lib/upload";
+import { getTeams } from "@/lib/chat-extras";
 
 /** "@Ravi Kumar" typed or picked → the <@id> token the server reads as a mention (longest names first). */
 export function toMentions(text: string, people: { id: string; name: string }[]) {
@@ -19,8 +20,18 @@ export function toMentions(text: string, people: { id: string; name: string }[])
   }
   return out;
 }
-/** The reverse, for editing a message: <@id> → "@Name". */
-export const fromMentions = (text: string, name: (id: string) => string) => text.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`);
+/** "@Night sales" picked from the Mention sheet → <!team:id|Night sales> (an @group: the team's members get notified). */
+export function toTeamMentions(text: string, teams: { id: string; name: string }[]) {
+  let out = text;
+  for (const t of [...teams].sort((a, b) => b.name.length - a.name.length)) {
+    const esc = t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(^|\\s)@${esc}(?=$|[\\s.,!?:;])`, "g"), `$1<!team:${t.id}|${t.name}>`);
+  }
+  return out;
+}
+/** The reverse, for editing a message: <@id> → "@Name", <!team:id|Name> → "@Name". */
+export const fromMentions = (text: string, name: (id: string) => string) =>
+  text.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`);
 
 /**
  * Message box (design p6.py → mcomposer): round attach button, rounded field with an Emoji button, round Send button.
@@ -57,7 +68,11 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
     setTimeout(() => input.current?.focus(), 80);
   };
   const mention = () =>
-    showSheet("Mention someone", people.list.map((p) => ({ label: p.name, icon: "at" as const, onPress: () => insert(`@${p.name} `) })));
+    showSheet("Mention someone", [
+      // @groups first (Teams): everyone in the team who's in this chat gets notified
+      ...getTeams().map((t) => ({ label: t.name, icon: "users" as const, hint: `Team · ${t.members} ${t.members === 1 ? "person" : "people"}`, onPress: () => insert(`@${t.name} `) })),
+      ...people.list.map((p) => ({ label: p.name, icon: "at" as const, onPress: () => insert(`@${p.name} `) })),
+    ]);
   const openAttach = () =>
     showSheet(undefined, [], {
       tiles: [
@@ -69,7 +84,7 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
       ],
     });
   const send = async () => {
-    const body = toMentions(text.trim(), people.list);
+    const body = toTeamMentions(toMentions(text.trim(), people.list), getTeams());
     if (!body && !files.length) return;
     setBusy(true);
     try {

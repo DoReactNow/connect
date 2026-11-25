@@ -9,7 +9,7 @@ import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
-import { importLocalPinsAction, setPinAction } from "@/app/(app)/pin-actions";
+import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
 
 export interface Person {
   id: string;
@@ -57,7 +57,13 @@ interface ChatCtx {
   /** Conversations pinned to the top of the chat list (saved to the account). */
   pinnedConvs: string[];
   togglePinConv: (id: string) => void;
+  /** Messages saved for later (account-wide, same list on the phone). */
+  savedIds: Set<string>;
+  toggleSaved: (messageId: string) => void;
+  /** Teams people can @mention as a group. */
+  teams: MentionTeam[];
 }
+export type MentionTeam = { id: string; name: string; members: number };
 
 /** Conversation rooms the chat list keeps open for "typing…" (the conversation view must not leave them). */
 export const sidebarRooms = new Set<string>();
@@ -156,6 +162,29 @@ export function ChatShell(props: {
   }, []);
   const pinsRef = useRef(pinnedConvs);
   pinsRef.current = pinnedConvs;
+  // Saved for later + @group teams (loaded after first paint; refreshed with the directory)
+  const [saved, setSaved] = useState<string[]>([]);
+  const [teams, setTeams] = useState<MentionTeam[]>([]);
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/chat/saved", { cache: "no-store" }).then(async (r) => r.ok && live && setSaved(((await r.json()) as { ids: string[] }).ids));
+    void fetch("/api/chat/directory", { cache: "no-store" }).then(async (r) => r.ok && live && setTeams(((await r.json()) as { teams?: MentionTeam[] }).teams ?? []));
+    return () => { live = false; };
+  }, []);
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const toggleSaved = useCallback((id: string) => {
+    const on = !savedRef.current.includes(id);
+    setSaved((list) => (on ? [...list, id] : list.filter((x) => x !== id)));
+    void saveMessageAction(id, on).then((r) => {
+      if (r.ok) setSaved(r.data);
+      else {
+        setSaved((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+        alert(r.error);
+      }
+    });
+  }, []);
+  const savedIds = useMemo(() => new Set(saved), [saved]);
   const togglePinConv = useCallback((id: string) => {
     const on = !pinsRef.current.includes(id);
     setPinnedConvs((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
@@ -174,8 +203,9 @@ export function ChatShell(props: {
       if (j.pinned) setPinnedConvs(j.pinned);
     }
     if (d.ok) {
-      const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus> };
+      const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus>; teams?: MentionTeam[] };
       setPeople(j.people);
+      if (j.teams) setTeams(j.teams);
       setStatuses(j.statuses);
     }
   }, []);
@@ -257,6 +287,9 @@ export function ChatShell(props: {
     markLocallyRead: (id, seq) => setConversations((list) => list.map((c) => (c.id === id ? { ...c, last_read_seq: Math.max(seq, c.last_read_seq), unread: 0, mentions: 0 } : c))),
     pinnedConvs,
     togglePinConv,
+    savedIds,
+    toggleSaved,
+    teams,
   };
 
   return (
@@ -273,7 +306,7 @@ export function ChatShell(props: {
   );
 }
 
-type Filter = "all" | "unread" | "mentions" | "threads";
+type Filter = "all" | "unread" | "mentions" | "threads" | "saved";
 type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
 type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
 
@@ -384,6 +417,41 @@ function SetupCard({ onNewChannel, version }: { onNewChannel: () => void; versio
   );
 }
 
+type SavedItem = { message: ChatMessagePayload; conversation: { id: string; name: string | null; kind: string } };
+/** Sidebar "Saved" filter: messages saved for later, newest first. Open one or remove it. */
+function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
+  const { names, me, savedIds, toggleSaved } = useChat();
+  const { clock } = useTimePrefs();
+  const [items, setItems] = useState<SavedItem[] | null>(null);
+  const key = [...savedIds].join(",");
+  useEffect(() => {
+    let live = true;
+    void fetch("/api/chat/saved", { cache: "no-store" }).then(async (r) => r.ok && live && setItems(((await r.json()) as { items: SavedItem[] }).items));
+    return () => { live = false; };
+  }, [key]);
+  if (!items) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Loading…</p>;
+  if (!items.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Nothing saved yet. Use a message’s ⋯ menu → Save for later.</p>;
+  const where = (c: SavedItem["conversation"]) => (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : "Direct message");
+  return (
+    <ul className="flex flex-col gap-0.5 pt-2">
+      {items.map(({ message: m, conversation }) => (
+        <li key={m.id} className="group relative">
+          <button type="button" onClick={() => onOpen(`/chat/${conversation.id}?m=${m.threadRootId ?? m.id}`)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 pr-8 text-left hover:bg-hover">
+            <span className="flex items-center gap-1.5 text-[12px] text-text2">
+              <Icon name="star" size={13} className="text-warning" />
+              <span className="flex-1 truncate font-semibold">{where(conversation)} · {m.authorId === me.id ? "You" : (names.get(m.authorId ?? "") ?? "Someone")}</span>
+              <span className="tnum text-[11px] text-muted">{when(m.createdAt, clock)}</span>
+            </span>
+            <span className="line-clamp-2 text-[13px] text-text">{m.body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`).replace(/[*_~`]/g, "") || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "Message")}</span>
+          </button>
+          <button type="button" onClick={() => { toggleSaved(m.id); setItems((l) => l?.filter((x) => x.message.id !== m.id) ?? l); }} aria-label="Remove from saved" title="Remove from saved"
+            className="absolute top-2 right-1.5 hidden h-6 w-6 items-center justify-center rounded-md text-text2 group-hover:inline-flex hover:bg-surface hover:text-text focus:inline-flex"><Icon name="x" size={14} /></button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   const { people } = useChat();
   const { clock } = useTimePrefs();
@@ -427,7 +495,7 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
 
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
   const router = useRouter();
-  const { conversations, me, names, people, canCreateChannels, pinnedConvs } = useChat();
+  const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds } = useChat();
   const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
@@ -455,7 +523,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   );
   const preview = (c: ConvRow) => {
     if (!c.last_body) return c.last_kind === "card" ? "Task card" : "";
-    const txt = c.last_body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? "someone"}`).replace(/[*_~`]/g, "");
+    const txt = c.last_body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? "someone"}`).replace(/[*_~`]/g, "");
     return c.last_author === me.id ? <><span className="text-muted">You: </span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? "Someone"}: ${txt}` : txt;
   };
   const badge = (c: ConvRow) =>
@@ -526,11 +594,13 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
           Search or jump to…
           <kbd className="absolute right-2 rounded-md border border-border2 bg-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-text2">⌘K</kbd>
         </button>
-        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}{chip("threads", "Threads")}</div>
+        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}{chip("threads", "Threads")}{chip("saved", "Saved", savedIds.size)}</div>
       </div>
       <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label="Conversations">
         {filter === "threads" ? (
           <ThreadList onOpen={(url) => router.push(url)} />
+        ) : filter === "saved" ? (
+          <SavedList onOpen={(url) => router.push(url)} />
         ) : (
           <>
             {groups.map(([label, list]) =>

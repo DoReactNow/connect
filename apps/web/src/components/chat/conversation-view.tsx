@@ -185,8 +185,27 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   // ----- read state: mark read when the newest message is on screen and the tab is visible
   const latestSeq = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // "Mark as unread": don't mark it read again while I'm still looking at it (until a new message arrives or I leave)
+  const holdRead = useRef<number | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ conversationId: string; seq: number }>).detail;
+      if (d?.conversationId !== info.id) return;
+      if (readTimer.current) clearTimeout(readTimer.current);
+      holdRead.current = latestSeqRef.current;
+      setReadSeqs((s) => ({ ...s, [me.id]: d.seq }));
+    };
+    window.addEventListener("connect:mark-unread", on);
+    return () => window.removeEventListener("connect:mark-unread", on);
+  }, [info.id, me.id]);
+  useEffect(() => {
+    holdRead.current = null;
+  }, [info.id]);
+  const latestSeqRef = useRef(latestSeq);
+  latestSeqRef.current = latestSeq;
   const maybeMarkRead = useCallback(() => {
     if (!info.isMember || document.visibilityState !== "visible" || !atBottom.current) return;
+    if (holdRead.current != null && latestSeq <= holdRead.current) return;
     if (latestSeq <= (readSeqs[me.id] ?? 0)) return;
     if (readTimer.current) clearTimeout(readTimer.current);
     readTimer.current = setTimeout(() => {

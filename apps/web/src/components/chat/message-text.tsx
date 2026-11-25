@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * Safe renderer for message text (no HTML): ```code blocks```, `code`, **bold**, _italic_, ~strike~,
- * links, <@userId> mentions, @channel/@here, line breaks.
+ * links, <@userId> mentions, <!team:id|Name> @group mentions, @channel/@here, line breaks.
  */
 export function MessageText({ body, names, me }: { body: string; names: Map<string, string>; me: string }) {
   const parts = body.split(/```/);
@@ -21,7 +21,7 @@ export function MessageText({ body, names, me }: { body: string; names: Map<stri
   );
 }
 
-const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
+const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
 
 function inline(text: string, names: Map<string, string>, me: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -32,7 +32,10 @@ function inline(text: string, names: Map<string, string>, me: string): ReactNode
     if (idx > last) out.push(...lines(text.slice(last, idx), k++));
     const t = m[0];
     if (m[1]) out.push(<code key={k++} className="rounded bg-code px-1 py-0.5 font-mono text-[13px]">{t.slice(1, -1)}</code>);
-    else if (m[2]) {
+    else if (m[2] && t.startsWith("<!team:")) {
+      // @group (a Team): everyone in it who's in this conversation was notified
+      out.push(<span key={k++} className="rounded bg-tint px-0.5 font-semibold text-brand-text">@{t.slice(t.indexOf("|") + 1, -1)}</span>);
+    } else if (m[2]) {
       const id = t.slice(2, -1);
       out.push(
         <span key={k++} className={`rounded px-0.5 font-semibold ${id === me ? "bg-warn-tint text-warning" : "bg-tint text-brand-text"}`}>@{names.get(id) ?? "someone"}</span>,
@@ -59,12 +62,16 @@ function lines(s: string, key: number): ReactNode[] {
 /** "@Name" in the composer ⇄ <@id> in storage. */
 export function toStorage(text: string, picked: { id: string; name: string }[]) {
   let out = text;
-  for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) out = out.split(`@${p.name}`).join(`<@${p.id}>`);
+  // Picked teams have ids "team:<uuid>" → <!team:uuid|Name>
+  for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) out = out.split(`@${p.name}`).join(p.id.startsWith("team:") ? `<!team:${p.id.slice(5)}|${p.name}>` : `<@${p.id}>`);
   return out;
 }
 export function toComposer(body: string, names: Map<string, string>) {
   const picked: { id: string; name: string }[] = [];
-  const text = body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => {
+  const text = body.replace(/<!team:([0-9a-f-]{36})\|([^>\n]{1,80})>/g, (_, id: string, name: string) => {
+    if (!picked.some((p) => p.id === `team:${id}`)) picked.push({ id: `team:${id}`, name });
+    return `@${name}`;
+  }).replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => {
     const name = names.get(id) ?? "someone";
     if (!picked.some((p) => p.id === id)) picked.push({ id, name });
     return `@${name}`;

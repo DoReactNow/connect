@@ -1,16 +1,19 @@
 /**
- * Personal pins (migration 0021): conversations pinned to the top of the chat list and ★ favourite projects.
+ * Personal pins (migration 0021): conversations pinned to the top of the chat list, ★ favourite projects, and
+ * messages saved for later (kind "message", no migration needed: kind is plain text).
  * Saved to the person's account (per organisation), so they show on every browser and on the phone.
  * Call inside withOrg(orgId, …).
  */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import * as schema from "./schema/index";
 import type { Tx } from "./index";
 
-export type PinKind = "conversation" | "project";
-export const PIN_KINDS: readonly PinKind[] = ["conversation", "project"];
+/** conversation = pinned chat · project = ★ favourite · message = Save for later (Slack "Later", Cliq ★) */
+export type PinKind = "conversation" | "project" | "message";
+export const PIN_KINDS: readonly PinKind[] = ["conversation", "project", "message"];
 export const MAX_PINS = 50;
-export const isPinKind = (k: unknown): k is PinKind => k === "conversation" || k === "project";
+const maxOf = (kind: PinKind) => (kind === "message" ? 500 : MAX_PINS);
+export const isPinKind = (k: unknown): k is PinKind => k === "conversation" || k === "project" || k === "message";
 
 /** Pinned ids of one kind, in the order they were pinned. */
 export async function listPins(tx: Tx, orgId: string, userId: string, kind: PinKind): Promise<string[]> {
@@ -26,6 +29,15 @@ export async function listPins(tx: Tx, orgId: string, userId: string, kind: PinK
 async function allowedTargets(tx: Tx, orgId: string, userId: string, kind: PinKind, ids: string[]) {
   const uuids = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
   if (!uuids.length) return new Set<string>();
+  if (kind === "message") {
+    // Messages in conversations I'm in (not deleted)
+    const rows = await tx
+      .select({ id: schema.messages.id })
+      .from(schema.messages)
+      .innerJoin(schema.conversationMembers, and(eq(schema.conversationMembers.conversationId, schema.messages.conversationId), eq(schema.conversationMembers.userId, userId)))
+      .where(and(eq(schema.messages.organizationId, orgId), inArray(schema.messages.id, uuids), isNull(schema.messages.deletedAt)));
+    return new Set(rows.map((r) => r.id as string));
+  }
   const rows =
     kind === "conversation"
       ? await tx
@@ -51,10 +63,10 @@ export async function setPin(tx: Tx, orgId: string, userId: string, kind: PinKin
       .where(and(eq(schema.userPins.organizationId, orgId), eq(schema.userPins.userId, userId), eq(schema.userPins.kind, kind), eq(schema.userPins.targetId, targetId)));
     return listPins(tx, orgId, userId, kind);
   }
-  if (!(await allowedTargets(tx, orgId, userId, kind, [targetId])).has(targetId)) throw new PinError(kind === "conversation" ? "You aren’t in that conversation" : "Project not found", 404);
+  if (!(await allowedTargets(tx, orgId, userId, kind, [targetId])).has(targetId)) throw new PinError(kind === "conversation" ? "You aren’t in that conversation" : kind === "message" ? "Message not found" : "Project not found", 404);
   const current = await listPins(tx, orgId, userId, kind);
   if (current.includes(targetId)) return current;
-  if (current.length >= MAX_PINS) throw new PinError(`You can pin up to ${MAX_PINS} — unpin one first`, 409);
+  if (current.length >= maxOf(kind)) throw new PinError(kind === "message" ? `You can save up to ${maxOf(kind)} messages — remove some first` : `You can pin up to ${MAX_PINS} — unpin one first`, 409);
   const [{ next } = { next: 0 }] = await tx
     .select({ next: sql<number>`coalesce(max(${schema.userPins.position}) + 1, 0)::int` })
     .from(schema.userPins)

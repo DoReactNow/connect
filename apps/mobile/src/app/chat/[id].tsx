@@ -231,7 +231,7 @@ export default function Conversation() {
                 receipt={myLast && m.id === myLast.id ? (readByOthers ? "read" : "sent") : null}
                 onReact={(x, e) => void rpc("chat.react", x.id, e).catch(() => {})}
                 onOpenThread={(x) => router.push({ pathname: "/thread/[id]", params: { id: x.id, ...(threadChannel ? { channel: threadChannel } : {}) } })}
-                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting })}
+                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() })}
               />
             );
           }}

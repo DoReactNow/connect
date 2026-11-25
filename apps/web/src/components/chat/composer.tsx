@@ -39,7 +39,7 @@ export function Composer({
   /** Thread replies: show "Also send to #channel" under the box. */
   alsoSendLabel?: string;
 }) {
-  const { me, people, names } = useChat();
+  const { me, people, names, teams } = useChat();
   const [quote, setQuote] = useState<QuoteDetail | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
   const compact = variant === "compact";
@@ -99,6 +99,8 @@ export function Composer({
           .sort((a, b) => Number(memberIds.includes(b.id)) - Number(memberIds.includes(a.id)))
           .slice(0, 6)
           .map((p) => ({ id: p.id, label: p.name, person: p })),
+        // @groups: Teams (Settings → Teams); notifies the team's members who are in this conversation
+        ...(teams.filter((t) => t.name.toLowerCase().includes(mention.q.toLowerCase())).slice(0, 4).map((t) => ({ id: `team:${t.id}`, label: t.name, person: null, team: t.members })) as { id: string; label: string; person: null; team?: number }[]),
         ...(["channel", "here"].filter((k) => k.startsWith(mention.q.toLowerCase())).map((k) => ({ id: `@${k}`, label: k, person: null })) as { id: string; label: string; person: null }[]),
       ]
     : [];
@@ -124,7 +126,7 @@ export function Composer({
     const insert = c.person ? `@${c.label} ` : `@${c.label} `;
     const next = text.slice(0, mention.start) + insert + text.slice(caret);
     setText(next);
-    if (c.person && !picked.some((p) => p.id === c.id)) setPicked([...picked, { id: c.id, name: c.label }]);
+    if ((c.person || c.id.startsWith("team:")) && !picked.some((p) => p.id === c.id)) setPicked([...picked, { id: c.id, name: c.label }]);
     setMention(null);
     requestAnimationFrame(() => {
       const pos = mention.start + insert.length;
@@ -276,9 +278,9 @@ export function Composer({
           {candidates.map((c, i) => (
             <li key={c.id}>
               <button type="button" role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(c); }} className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] ${i === sel ? "bg-tint" : "hover:bg-hover"}`}>
-                {c.person ? <Avatar person={c.person} size={22} /> : <span className="w-[22px] text-center">📣</span>}
+                {c.person ? <Avatar person={c.person} size={22} /> : <span className="w-[22px] text-center">{c.id.startsWith("team:") ? "👥" : "📣"}</span>}
                 <span className="truncate">{c.person ? c.label : `@${c.label}`}</span>
-                {!c.person && <span className="ml-auto text-[12px] text-muted">notify everyone</span>}
+                {!c.person && <span className="ml-auto shrink-0 text-[12px] text-muted">{c.id.startsWith("team:") ? "team" : "notify everyone"}</span>}
               </button>
             </li>
           ))}

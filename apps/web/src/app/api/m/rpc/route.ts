@@ -45,6 +45,9 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.cancelReminder": chat.cancelReminderAction,
   "chat.reminders": chat.myRemindersAction,
   "chat.pinConversation": pins.pinConversationAction,
+  "chat.save": pins.saveMessageAction, // (messageId, on) Save for later
+  "chat.markUnread": chat.markUnreadAction, // (messageId)
+  "chat.forward": chat.forwardMessageAction, // ({ messageId, conversationIds, note? })
   // leads
   "lead.update": leads.updateLeadAction,
   "lead.logReply": leads.logReplyAction,

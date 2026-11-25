@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { Alert } from "react-native";
+import { isSaved, toggleSaved } from "@/lib/chat-extras";
 import { rpc } from "@/lib/rpc";
 import { EMOJI, showSheet, type SheetItem } from "@/lib/sheet";
 import { plainBody, timeOf } from "./message";
@@ -32,10 +33,11 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
 }
 
 /**
- * Long-press menu (design MLongPress): emoji row, message preview, then Reply in thread, Quote reply, Create task, Copy text,
+ * Long-press menu (design MLongPress): emoji row, message preview, then Reply in thread, Quote reply, Create task, Forward,
+ * Save for later, Mark as unread, Copy text,
  * Pin to channel, Remind me, Edit, Delete.
  */
-export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void }) {
+export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void; onMarkedUnread?: () => void }) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   const fail = (e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
   const mine = m.authorId === o.me;
@@ -52,6 +54,13 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
           .then((t) => t?.key && router.push(`/task/${t.key}`))
           .catch(fail),
     },
+    { label: "Forward…", icon: "send", onPress: () => router.push({ pathname: "/forward", params: { id: m.id } }) },
+    {
+      label: isSaved(m.id) ? "Remove from saved" : "Save for later",
+      icon: "star",
+      onPress: () => void toggleSaved(m.id).then((on) => on && Alert.alert("Saved for later", "Find it in Chats → ⋯ → Saved messages.")).catch(fail),
+    },
+    ...(!mine ? [{ label: "Mark as unread", icon: "circle" as const, onPress: () => void rpc("chat.markUnread", m.id).then(() => o.onMarkedUnread?.()).catch(fail) }] : []),
     ...(text ? [{ label: "Copy text", icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
     { label: m.pinned ? "Unpin" : o.channel === false ? "Pin to conversation" : "Pin to channel", icon: "pin", onPress: () => void rpc("chat.pin", m.id, !m.pinned).catch(fail) },
     ...(m.kind !== "system" ? [{ label: "Remind me", icon: "bell" as const, onPress: () => void remindMenu(m.id, fail) }] : []),

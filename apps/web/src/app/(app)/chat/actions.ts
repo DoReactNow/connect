@@ -11,9 +11,11 @@ import {
   deleteMessage,
   editMessage,
   emitConversation,
+  forwardMessage,
   joinChannel,
   leaveConversation,
   markRead,
+  markUnread,
   normalizeChannelName,
   openDirect,
   sendMessage,
@@ -59,6 +61,15 @@ export async function markReadAction(conversationId: string, seq: number) {
   return chatAction(({ tx, fx, ctx }) => markRead(tx, fx, conversationId, ctx.user.id, Math.floor(seq)));
 }
 
+/** Mark as unread (from this message on). Web + phone. */
+export async function markUnreadAction(messageId: string) {
+  return chatAction(({ tx, fx, ctx }) => markUnread(tx, fx, String(messageId), ctx.user.id));
+}
+/** Forward a message to up to 10 of my conversations, with an optional note. */
+export async function forwardMessageAction(input: { messageId: string; conversationIds: string[]; note?: string }) {
+  const r = await chatAction(({ tx, fx, ctx }) => forwardMessage(tx, fx, { messageId: String(input.messageId), userId: ctx.user.id, conversationIds: (input.conversationIds ?? []).map(String), note: input.note ? String(input.note) : undefined }));
+  return r.ok ? { ok: true as const, data: { count: r.data.length } } : r;
+}
 export async function createChannelAction(input: { name: string; kind: "channel" | "private"; topic?: string; memberIds?: string[] }) {
   const r = await chatAction(({ tx, fx, ctx }) => createChannel(tx, fx, { ...input, organizationId: ctx.org.id, createdBy: ctx.user.id, creatorRole: ctx.role }));
   if (r.ok) {
