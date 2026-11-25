@@ -4,8 +4,9 @@
  * Reads counts and names only — never message text, lead details or files. Uses the owner connection (no tenant
  * guard), so it must never be reachable by ordinary users.
  */
-import { sql } from "drizzle-orm";
-import type { Db } from "./index";
+import { eq, sql } from "drizzle-orm";
+import type { Db, Tx } from "./index";
+import * as schema from "./schema/index";
 
 /** Emails allowed into /platform (comma-separated env), lower-case. */
 export function platformAdminEmails(env: Record<string, string | undefined> = process.env): string[] {
@@ -13,6 +14,16 @@ export function platformAdminEmails(env: Record<string, string | undefined> = pr
   return raw.split(",").map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@"));
 }
 export const isPlatformAdmin = (email: string | null | undefined, env?: Record<string, string | undefined>) => Boolean(email) && platformAdminEmails(env).includes(email!.toLowerCase());
+
+/**
+ * The platform owner (Amit, 2026-11-26) is protected in every organisation they belong to: automatically in every
+ * channel (public and private — not other people's DMs or groups) and nobody can remove, deactivate or change them.
+ */
+export async function isPlatformOwnerUser(db: Db | Tx, userId: string): Promise<boolean> {
+  if (!userId || !platformAdminEmails().length) return false;
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, userId), columns: { email: true } });
+  return isPlatformAdmin(u?.email);
+}
 
 type Row = Record<string, unknown>;
 const rows = async <T extends Row>(db: Db, q: ReturnType<typeof sql>) => (await db.execute(q)) as unknown as T[];

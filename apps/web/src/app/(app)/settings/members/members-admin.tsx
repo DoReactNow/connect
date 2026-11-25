@@ -20,7 +20,7 @@ import { fmtDateTime, type Clock } from "@/lib/time-format";
 import { confirmDialog } from "@/components/dialog";
 
 type Member = {
-  userId: string; name: string; image: string | null; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
+  userId: string; name: string; image: string | null; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; platformOwner?: boolean; twoFactor: boolean; teams: string[];
   title: string | null; billed: boolean; channels: number; openTasks: number; devices: string[];
   customRoleId: string | null; external: boolean; // R2-5 custom role, R2-6 client
   /** "Delete my account": requested by them, or already done */
@@ -131,7 +131,8 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
     );
   }, [members, q, roleF, statusF, teamF]);
 
-  const canTouch = (m: Member) => m.userId !== meId && (m.role !== "owner" || myRole === "owner");
+  // Connect's platform owner can't be changed or removed by anyone (R3-6)
+  const canTouch = (m: Member) => m.userId !== meId && !m.platformOwner && (m.role !== "owner" || myRole === "owner");
   const assignable = ROLES.filter((r) => r !== "owner" || myRole === "owner");
   const pickable = list.filter((m) => canTouch(m));
   const chosen = members.filter((m) => picked.has(m.userId));
@@ -212,7 +213,7 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
                       <button type="button" onClick={() => setOpenId(m.userId)} className="flex items-center gap-2.5 text-left">
                         <Avatar name={m.name} image={m.image} size={28} />
                         <span className="min-w-0">
-                          <span className="block font-semibold hover:underline">{m.name}{m.userId === meId ? " (you)" : ""}</span>
+                          <span className="block font-semibold hover:underline">{m.name}{m.userId === meId ? " (you)" : ""}{m.platformOwner ? <span className="ml-1.5 rounded-full bg-tint px-1.5 py-0.5 text-[11px] font-bold text-brand-text">Platform owner</span> : null}</span>
                           <span className="block truncate text-[12px] text-text2 lg:hidden">{m.email}</span>
                         </span>
                       </button>
@@ -370,7 +371,7 @@ function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, customRoles,
               <button type="button" disabled={pending} className="mt-4 text-[13px] font-semibold text-danger hover:underline" onClick={() => run(() => removeMemberAction(m.userId), `Remove ${m.name} from ${orgName}? They leave every channel and team. Their past messages and tasks stay. To come back they need a new invite.`, onClose)}>Remove from organisation</button>
             </>
           ) : (
-            <p className="mt-4 text-[13px] text-text2">{m.userId === meId ? "This is you — another admin can change your role or access." : "Only an owner can change another owner."}</p>
+            <p className="mt-4 text-[13px] text-text2">{m.platformOwner ? (m.userId === meId ? "You’re Connect’s platform owner: nobody can remove you, change your role or sign you out, and you’re in every channel." : "Connect’s platform owner — can’t be removed or changed, and is in every channel.") : m.userId === meId ? "This is you — another admin can change your role or access." : "Only an owner can change another owner."}</p>
           )}
         </div>
         <div className="flex items-center gap-2 border-t border-border px-6 py-3.5">

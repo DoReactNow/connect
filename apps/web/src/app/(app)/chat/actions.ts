@@ -34,6 +34,7 @@ import {
 import { RealtimeEvent, rooms } from "@connect/shared";
 import { chatAction } from "@/lib/chat";
 import { setStatusAction, type StatusInput } from "../status-actions";
+import { isPlatformOwnerUser } from "@connect/db/platform";
 
 export async function sendMessageAction(input: { conversationId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string; quoteId?: string | null; alsoToChannel?: boolean }) {
   const { conversationId, body, threadRootId, attachmentIds, clientId, quoteId, alsoToChannel } = input; // never pass internal fields through
@@ -191,6 +192,7 @@ export async function removeMemberAction(conversationId: string, userId: string)
   return chatAction(async ({ tx, fx, ctx }) => {
     const conv = await requireChannelAdmin(tx, conversationId, ctx.user.id, ctx.role);
     if (conv.isDefault) throw new ChatError("Everyone stays in default channels");
+    if (userId !== ctx.user.id && (await isPlatformOwnerUser(tx, userId))) throw new ChatError("Connect’s platform owner stays in every channel", 403);
     const before = (await tx.select({ u: schema.conversationMembers.userId }).from(schema.conversationMembers).where(eq(schema.conversationMembers.conversationId, conv.id))).map((r) => r.u);
     await tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)));
     await systemMessage(tx, fx, conv, ctx.user.id, { event: "removed", userIds: [userId] }, before);

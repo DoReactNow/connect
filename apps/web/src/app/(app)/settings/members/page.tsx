@@ -5,6 +5,9 @@ import { activeUserIds, billingMonth } from "@connect/db/billing";
 import { customRoleAssignments, getInviteLink, inviteStatus, isErasedEmail, listCustomRoles, listInvites, listMembers, memberActivity } from "@connect/db/people";
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
+import Link from "next/link";
+import { isPlatformAdmin, isPlatformOwnerUser } from "@connect/db/platform";
+import { Section } from "@/components/settings-ui";
 import { MembersAdmin } from "./members-admin";
 import { getUserTz } from "../user-tz";
 
@@ -37,7 +40,12 @@ export default async function MembersPage() {
   );
   const billed = new Set(billable);
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
+  // Company email domains (R3-4): shown to admins; only the platform owner adds more (in /platform)
+  const domains = (await db.select({ d: schema.organizationDomains.domain }).from(schema.organizationDomains).where(eq(schema.organizationDomains.organizationId, org.id))).map((r) => r.d).sort();
+  const platformOwner = isPlatformAdmin(user.email) && user.emailVerified;
+  const ownerIds = new Set((await Promise.all(members.map(async (m) => ((await isPlatformOwnerUser(db, m.userId)) ? m.userId : null)))).filter(Boolean));
   return (
+    <div className="flex flex-col gap-4">
     <MembersAdmin
       orgName={org.name}
       tz={tz}
@@ -58,6 +66,7 @@ export default async function MembersPage() {
         joinedAt: m.joinedAt.toISOString(),
         lastActiveAt: (m.lastActiveAt ?? m.lastSession)?.toISOString() ?? null,
         deactivated: Boolean(m.deactivatedAt),
+        platformOwner: ownerIds.has(m.userId),
         deletion: isErasedEmail(m.email) ? "erased" : asked.has(m.userId) ? "requested" : null,
         twoFactor: Boolean(m.twoFactor),
         teams: teamRows.filter((t) => t.userId === m.userId).map((t) => teamName.get(t.teamId) ?? "").filter(Boolean),
@@ -79,5 +88,17 @@ export default async function MembersPage() {
         url: appUrl(`/invite/${inv.id}`),
       }))}
     />
+    <Section
+      title="Company email domains"
+      desc={<>Anyone who signs in with an email at these domains joins {org.name} as a Member — no invite needed. Change their role here afterwards.</>}
+      right={platformOwner ? <Link href={`/platform/${encodeURIComponent(org.id)}`} className="text-[13px] font-semibold text-brand-text hover:underline">Add or remove domains</Link> : undefined}
+    >
+      <ul className="flex flex-wrap gap-1.5">
+        {domains.map((d) => <li key={d} className="inline-flex h-8 items-center rounded-full bg-tint px-3 text-[13px] font-semibold text-brand-text">@{d}</li>)}
+        {!domains.length && <li className="text-[13px] text-text2">None — people join only by invite or invite link.</li>}
+      </ul>
+      {!platformOwner && <p className="mt-2 text-[12px] text-text2">To add a domain, ask Connect support — domains are checked because single sign-on trusts them too.</p>}
+    </Section>
+    </div>
   );
 }

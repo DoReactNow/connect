@@ -11,6 +11,7 @@ import { createNotification } from "../leads/core";
 import { isOnShift } from "../leads/shift";
 import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText, teamIdsIn } from "./text";
 import { queueOutgoing } from "../integrations/outbox";
+import { isPlatformOwnerUser } from "../platform";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
@@ -278,6 +279,7 @@ export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId:
   const { conv } = await requireMember(tx, conversationId, userId);
   if (conv.kind === "dm") throw new ChatError("You can't leave a direct message");
   if (conv.isDefault) throw new ChatError("Everyone stays in default channels");
+  if ((conv.kind === "channel" || conv.kind === "private") && (await isPlatformOwnerUser(tx, userId))) throw new ChatError("As Connect’s platform owner you stay in every channel");
   const before = await memberIdsOf(tx, conv.id);
   await tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)));
   await systemMessage(tx, fx, conv, userId, { event: "left" }, before);
@@ -292,7 +294,14 @@ export async function ensureDefaultChannels(tx: Tx, organizationId: string, user
     .select()
     .from(schema.conversations)
     .where(and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.isDefault, true), isNull(schema.conversations.archivedAt)));
-  for (const c of defaults) {
+  // Connect's platform owner is in every channel, public and private (R3-6) — never other people's DMs or groups
+  const everyChannel = (await isPlatformOwnerUser(tx, userId))
+    ? await tx
+        .select()
+        .from(schema.conversations)
+        .where(and(eq(schema.conversations.organizationId, organizationId), inArray(schema.conversations.kind, ["channel", "private"]), isNull(schema.conversations.archivedAt)))
+    : [];
+  for (const c of [...defaults, ...everyChannel.filter((x) => !defaults.some((d) => d.id === x.id))]) {
     await tx
       .insert(schema.conversationMembers)
       .values({ organizationId, conversationId: c.id, userId, lastReadSeq: Math.max(0, c.lastSeq - 20) })

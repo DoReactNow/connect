@@ -32,7 +32,7 @@
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/shift.test.ts test/ip.test.ts test/quickadd.test.ts test/csv.test.ts test/billing.test.ts test/integrations.test.ts test/digest.test.ts test/platform.test.ts",
-    "test:db": "node --import tsx --test --test-concurrency=1 test/leads.test.ts test/chat.test.ts test/tasks.test.ts test/home.test.ts test/people.test.ts test/integrations-db.test.ts test/tasks-ui.test.ts test/pins-invite-link.test.ts test/round2.test.ts test/round2-admin.test.ts test/lead-access.test.ts"
+    "test:db": "node --import tsx --test --test-concurrency=1 test/leads.test.ts test/chat.test.ts test/tasks.test.ts test/home.test.ts test/people.test.ts test/integrations-db.test.ts test/tasks-ui.test.ts test/pins-invite-link.test.ts test/round2.test.ts test/round2-admin.test.ts test/lead-access.test.ts test/platform-owner.test.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

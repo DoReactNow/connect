@@ -10,6 +10,7 @@ import { can, isRole, type Role } from "../roles";
 import { createChannel, ensureDefaultChannels, newChatEffects } from "../chat/index";
 import { EMAIL_RE } from "./csv";
 import { ORG_TEMPLATES, slugProblem, type OrgTemplate } from "./templates";
+import { isPlatformOwnerUser } from "../platform";
 
 export class PeopleError extends Error {
   constructor(message: string, public status = 400) {
@@ -189,6 +190,11 @@ async function activeOwnerCount(db: Db, orgId: string) {
   return r?.n ?? 0;
 }
 
+/** Connect's platform owner can't be changed, deactivated or removed by anyone (R3-6). */
+async function assertNotPlatformOwner(db: Db, userId: string) {
+  if (await isPlatformOwnerUser(db, userId)) throw new PeopleError("This is Connect’s platform owner — they can’t be removed, deactivated or changed", 403);
+}
+
 /** Owners can manage anyone; admins can manage everyone except owners. Nobody manages themselves here. */
 function assertCanManage(actor: Actor, target: { userId: string; role: string }) {
   if (!can(actor.role, "members.manage")) throw new PeopleError("Only owners and admins can manage people", 403);
@@ -200,6 +206,7 @@ export async function changeRole(db: Db, orgId: string, actor: Actor, userId: st
   if (!isRole(newRole)) throw new PeopleError("Unknown role");
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
+  await assertNotPlatformOwner(db, userId);
   if (newRole === "owner" && actor.role !== "owner") throw new PeopleError("Only an owner can make someone an owner", 403);
   if (m.external && newRole !== "guest") throw new PeopleError("Clients stay guests — invite them again as a member if they join the company", 409);
   // Picking a built-in role in Members drops their custom role (R2-5); assignCustomRole keeps it.
@@ -216,6 +223,7 @@ export async function changeRole(db: Db, orgId: string, actor: Actor, userId: st
 export async function deactivateMember(db: Db, orgId: string, actor: Actor, userId: string) {
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
+  await assertNotPlatformOwner(db, userId);
   if (m.deactivatedAt) return m;
   if (m.role === "owner" && (await activeOwnerCount(db, orgId)) <= 1) throw new PeopleError("An organisation needs at least one active owner", 409);
   const [row] = await db.update(schema.members).set({ deactivatedAt: new Date(), deactivatedBy: actor.userId }).where(eq(schema.members.id, m.id)).returning();
@@ -236,6 +244,7 @@ export async function reactivateMember(db: Db, orgId: string, actor: Actor, user
 export async function removeMember(db: Db, orgId: string, actor: Actor, userId: string) {
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
+  await assertNotPlatformOwner(db, userId);
   if (m.role === "owner" && (await activeOwnerCount(db, orgId)) <= 1) throw new PeopleError("An organisation needs at least one owner", 409);
   const u = await db.query.users.findFirst({ where: eq(schema.users.id, userId), columns: { email: true } });
   await withOrg(orgId, async (tx) => {
@@ -250,6 +259,7 @@ export async function removeMember(db: Db, orgId: string, actor: Actor, userId: 
 
 /** Admin: sign this person out everywhere (all devices, all orgs). */
 export async function signOutEverywhere(db: Db, orgId: string, actor: Actor, userId: string) {
+  await assertNotPlatformOwner(db, userId);
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
   const gone = await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId)).returning({ id: schema.sessions.id });
@@ -259,6 +269,7 @@ export async function signOutEverywhere(db: Db, orgId: string, actor: Actor, use
 
 /** Admin: remove someone's two-step sign-in (lost phone). They can set it up again. */
 export async function resetTwoFactor(db: Db, orgId: string, actor: Actor, userId: string) {
+  await assertNotPlatformOwner(db, userId);
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
   await db.delete(schema.twoFactors).where(eq(schema.twoFactors.userId, userId));
