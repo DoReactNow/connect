@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { getDb, isAdminRole, ROLE_LABELS, schema, withOrg } from "@connect/db";
-import { checkIpAccess } from "@connect/db/access";
+import { checkIpAccess, locksAt } from "@connect/db/access";
 import { ActionForm } from "@/components/action-form";
 import { card, fieldBase } from "@/components/ui";
 import { clientIp } from "@/lib/access";
@@ -41,6 +41,7 @@ export default async function AccessSettings() {
     .orderBy(desc(schema.auditLog.createdAt))
     .limit(10);
   const WHAT: Record<string, string> = { sign_in: "tried to sign in with an outside account", open_other_org: "tried to open another organisation", no_org: "signed in without a company account", create_org: "tried to create an organisation", join_other_org: "tried to join another organisation" };
+  const lockedHere = (await locksAt(getDb(), ip)).includes(org.id);
   const allowRules = rules.filter((r) => r.kind === "allow" && r.enabled).length;
   const mode = s?.ipMode ?? "off";
   const exRoles = s?.ipExemptRoles ?? ["owner"];
@@ -53,6 +54,9 @@ export default async function AccessSettings() {
         <p className="mt-1 text-[13px] text-text2">Limit where people can use Connect — for example, only from the office Wi-Fi. Block rules always apply; allow rules only matter when “Only allowed networks” is on.</p>
         <div className={`mt-4 rounded-lg border p-3 text-[14px] ${me.allowed ? "border-border2" : "border-danger text-danger"}`}>
           Your address right now: <strong className="font-mono">{ip ?? "unknown"}</strong> — {REASONS[me.reason] ?? me.reason}
+          <br />
+          Office network lock: <strong className={s?.officeLock ? "text-success" : "text-text2"}>{s?.officeLock ? "On" : "Off"}</strong>
+          {s?.officeLock ? (lockedHere ? " — this address is one of your office networks, so only " + org.name + " can be used from it." : " — but this address isn’t one of your Allow networks, so the lock doesn’t apply here.") : " — people at the office can still create or use other organisations."}
         </div>
         <ActionForm action={saveIpPolicy} submitLabel="Save access settings" className="mt-5 flex flex-col gap-5">
           <fieldset className="flex flex-col gap-2 text-[14px]">
@@ -98,7 +102,7 @@ export default async function AccessSettings() {
         <p className="mt-3 text-[12px] text-muted">Tip: open this page from the office and add the address shown above — that’s the office’s internet address. Changes apply within 30 seconds.</p>
       </section>
       <section className={`${card} p-5`}>
-        <h2 className="text-[16px] font-bold">Only {org.name} on our office network</h2>
+        <h2 className="flex items-center gap-2 text-[16px] font-bold">Only {org.name} on our office network <span className={`rounded-full px-2 py-0.5 text-[12px] font-bold ${s?.officeLock ? "bg-success-tint text-success" : "bg-hover text-text2"}`}>{s?.officeLock ? "On" : "Off"}</span></h2>
         <p className="mt-1 text-[13px] text-text2">
           Stops people at the office from using Connect with a personal account or another company’s organisation. From your <strong>Allow</strong> networks
           ({allowRules ? `${allowRules} added` : "none added yet"}): only {org.name}’s people can sign in, they can only open {org.name}, and nobody can create or join another organisation.
