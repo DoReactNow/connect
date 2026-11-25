@@ -32,10 +32,10 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
 }
 
 /**
- * Long-press menu (design MLongPress): emoji row, message preview, then Reply in thread, Create task, Copy text,
+ * Long-press menu (design MLongPress): emoji row, message preview, then Reply in thread, Quote reply, Create task, Copy text,
  * Pin to channel, Remind me, Edit, Delete.
  */
-export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string }) {
+export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void }) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   const fail = (e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
   const mine = m.authorId === o.me;
@@ -43,6 +43,7 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
   const text = plainBody(m.body, o.name);
   const items: SheetItem[] = [
     ...(!o.inThread && !m.threadRootId ? [{ label: "Reply in thread", icon: "reply" as const, onPress: () => router.push({ pathname: "/thread/[id]", params: { id: m.id, ...(o.threadChannel ? { channel: o.threadChannel } : {}) } }) }] : []),
+    ...(o.onQuote && m.kind === "text" && m.body ? [{ label: "Quote reply", icon: "chat" as const, onPress: () => o.onQuote!(m) }] : []),
     {
       label: "Create task",
       icon: "newtask",

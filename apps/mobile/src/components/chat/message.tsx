@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { authedSource } from "@/lib/upload";
+import { MessageText, openLink, plainLine } from "./message-text";
 import { TaskCard } from "./task-card";
 import { fmtTime } from "@/lib/dates";
 
@@ -21,20 +22,37 @@ function Thumb({ id }: { id: string }) {
   return src ? <Image source={src} style={{ width: 220, height: 150, borderRadius: 12 }} contentFit="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: 220, height: 150, borderRadius: 12 }} />;
 }
 
-/** Message text with @mentions and **bold** picked out (white text inside own bubbles). */
-function Body({ body, name, own }: { body: string; name: (id: string) => string; own: boolean }) {
+type Quote = { id: string; authorId: string | null; text: string };
+type Preview = { url?: string; site?: string; title?: string; description?: string; image?: string };
+
+/** "Replying to" block inside the bubble (design parts.py → quote: bar + author + one line). */
+function QuoteBlock({ q, name, own }: { q: Quote; name: (id: string) => string; own: boolean }) {
   const c = useTheme();
-  const parts = body.split(/(<@[A-Za-z0-9_-]+>|\*\*[^*]+\*\*)/g).filter(Boolean);
   return (
-    <Text style={{ color: own ? c.onBrand : c.text, fontSize: 15, lineHeight: 21 }}>
-      {parts.map((p, i) => {
-        const m = p.match(/^<@([A-Za-z0-9_-]+)>$/);
-        if (m) return <Text key={i} style={{ fontWeight: "700", color: own ? c.onBrand : c.brandText }}>@{name(m[1]!)}</Text>;
-        const b = p.match(/^\*\*([^*]+)\*\*$/);
-        if (b) return <Text key={i} style={{ fontWeight: "700" }}>{b[1]}</Text>;
-        return <Text key={i}>{p.replace(/`([^`]+)`/g, "$1")}</Text>;
-      })}
-    </Text>
+    <View accessibilityLabel={`Quoting ${q.authorId ? name(q.authorId) : "someone"}: ${plainLine(q.text, name)}`} style={{ flexDirection: "row", gap: 8, marginBottom: 6, borderRadius: 8, paddingVertical: 6, paddingRight: 10, paddingLeft: 8, backgroundColor: own ? "rgba(255,255,255,0.15)" : c.hover }}>
+      <View style={{ width: 3, borderRadius: 2, backgroundColor: own ? "rgba(255,255,255,0.7)" : c.brand }} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 12, fontWeight: "700", color: own ? c.onBrand : c.text }}>{q.authorId ? name(q.authorId) : "Someone"}</Text>
+        <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 16, color: own ? c.onBrand : c.text2, opacity: own ? 0.85 : 1 }}>{plainLine(q.text, name)}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** Link preview card under the bubble (same as the website's LinkPreview): site, title, description, picture. */
+function LinkPreview({ p, own }: { p: Preview; own: boolean }) {
+  const c = useTheme();
+  if (!p.url || (!p.title && !p.description)) return null;
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel={`${p.title ?? p.url}, opens in browser`} onPress={() => openLink(p.url!)}
+      style={({ pressed }) => ({ marginTop: 6, alignSelf: own ? "flex-end" : "flex-start", width: 280, maxWidth: "100%", flexDirection: "row", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.hover : c.surface })}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        {p.site ? <Text style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>{p.site}</Text> : null}
+        {p.title ? <Text style={{ fontSize: 14, fontWeight: "600", color: c.brandText }} numberOfLines={2}>{p.title}</Text> : null}
+        {p.description ? <Text style={{ fontSize: 13, color: c.text2 }} numberOfLines={2}>{p.description}</Text> : null}
+      </View>
+      {p.image && /^https:\/\//.test(p.image) ? <Image source={{ uri: p.image }} style={{ width: 64, height: 64, borderRadius: 10 }} contentFit="cover" accessibilityIgnoresInvertColors /> : null}
+    </Pressable>
   );
 }
 
@@ -62,6 +80,8 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const own = !!me && m.authorId === me;
   const card = m.kind === "card" && m.data?.type === "task" ? (m.data as { key?: string; taskId?: string; title?: string }) : null;
   const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : null;
+  const quote = !m.deletedAt ? ((m.data as { quote?: Quote } | null)?.quote ?? null) : null;
+  const preview = !m.deletedAt ? ((m.data as { preview?: Preview } | null)?.preview ?? null) : null;
   const author = own ? "You" : bot ? `${bot} · BOT` : name(m.authorId ?? "");
   const bubbleIn = { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: c.raised, borderWidth: 1, borderColor: c.border, borderRadius: 14, borderTopLeftRadius: compact ? 14 : 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
   const bubbleOut = { alignSelf: "flex-end", maxWidth: "100%", backgroundColor: c.brand, borderRadius: 14, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
@@ -74,9 +94,13 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
           {!!m.body && <Text style={{ color: c.text2, fontSize: 13, marginBottom: 2 }}>created a task</Text>}
           <TaskCard taskId={card.taskId} taskKey={card.key} fallbackTitle={card.title} />
         </View>
-      ) : m.body ? (
-        <View style={own ? bubbleOut : bubbleIn}><Body body={m.body} name={name} own={own} /></View>
+      ) : m.body || quote ? (
+        <View style={own ? bubbleOut : bubbleIn}>
+          {quote ? <QuoteBlock q={quote} name={name} own={own} /> : null}
+          {m.body ? <MessageText body={m.body} name={name} me={me} own={own} /> : null}
+        </View>
       ) : null}
+      {preview ? <LinkPreview p={preview} own={own} /> : null}
       {m.attachments.map((a) => (
         <View key={a.id} style={{ marginTop: 4, alignSelf: own ? "flex-end" : "flex-start" }}>
           {a.mime.startsWith("image/") ? <Thumb id={a.id} /> : (

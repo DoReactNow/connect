@@ -7,6 +7,7 @@ import { MessageRow, TypingLine } from "@/components/chat/message";
 import { Icon } from "@/components/icon";
 import { Chip } from "@/components/kit";
 import { messageMenu } from "@/components/chat/message-actions";
+import { plainLine } from "@/components/chat/message-text";
 import { Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
@@ -30,6 +31,7 @@ export default function Thread() {
   const [root, setRoot] = useState<ChatMessagePayload | null>(null);
   const [replies, setReplies] = useState<ChatMessagePayload[]>([]);
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
+  const [quoting, setQuoting] = useState<ChatMessagePayload | null>(null);
   const [where, setWhere] = useState<string | null>(channel ?? null);
   const [following, setFollowing] = useState<boolean | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
@@ -63,7 +65,7 @@ export default function Thread() {
   });
   const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
   const isChannel = (where ?? "").startsWith("#");
-  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing });
+  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting });
   const react = (m: ChatMessagePayload, e: string) => void rpc("chat.react", m.id, e).catch(() => {});
   const toggleFollow = () => {
     if (following === null) return;
@@ -126,13 +128,16 @@ export default function Thread() {
             allowTask={false}
             onTyping={ping}
             onCancelEdit={() => setEditing(null)}
+            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : "Bot", text: plainLine(quoting.body, people.name) } : null}
+            onCancelQuote={() => setQuoting(null)}
             onSend={async (body, attachmentIds) => {
               if (editing) {
                 await rpc("chat.edit", editing.id, body);
                 setEditing(null);
               } else {
                 const also = alsoSend && !!alsoLabel;
-                await rpc("chat.send", { conversationId: root.conversationId, body, attachmentIds, threadRootId: root.id, clientId: `t${Date.now()}`, alsoToChannel: also });
+                await rpc("chat.send", { conversationId: root.conversationId, body, attachmentIds, threadRootId: root.id, clientId: `t${Date.now()}`, alsoToChannel: also, quoteId: quoting?.id ?? null });
+                setQuoting(null);
                 setAlsoSend(false);
                 if (following === false) setFollowing(true); // replying follows the thread (as on the web)
               }

@@ -305,7 +305,7 @@ export async function seedDemoChatExtras(db: Db, orgId: string, ids: Ids) {
     // Public channel Priya and Rohan are NOT in: shows up under Browse channels
     const parts = await createChannel(tx, fx, { organizationId: orgId, createdBy: ids.ravi!, creatorRole: "manager", name: "parts-sourcing-demo", kind: "channel", topic: `Finding engines and transmissions from yards ${DEMO_MARK}`, memberIds: [ids.fatima!, ids.arjun!, ids.karan!] });
     await sendMessage(tx, fx, { conversationId: parts.id, authorId: ids.fatima!, body: "Yard in Houston has two 6L80 transmissions — **$650 each**, 90-day warranty." });
-    await sendMessage(tx, fx, { conversationId: parts.id, authorId: ids.arjun!, body: "Price list is here: https://junkyardgold.com/pricing — check the *core charge* column." });
+    await sendMessage(tx, fx, { conversationId: parts.id, authorId: ids.arjun!, body: "Price list is here: https://junkyardgold.com/pricing — check the _core charge_ column." });
     // Public channel Priya is in but has muted
     const random = await createChannel(tx, fx, { organizationId: orgId, createdBy: ids.rohan!, creatorRole: "member", name: "random-demo", kind: "channel", topic: `Anything not about work ${DEMO_MARK}`, memberIds: [ids.priya!, ids.ananya!, ids.arjun!] });
     await sendMessage(tx, fx, { conversationId: random.id, authorId: ids.rohan!, body: "Chai break at 2 AM? ☕" });
@@ -320,7 +320,7 @@ export async function seedDemoChatExtras(db: Db, orgId: string, ids: Ids) {
     if (general) {
       await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ravi!, body: "New quote template is live: https://tagorefusion.com/quote — use it from tonight." });
       await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.arjun!, body: "Tracking format for UPS is `1Z999AA10123456784`. Example reply:\n```\nHi Linda, your transmission shipped.\nTracking: 1Z999AA10123456784\n```" });
-      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.fatima!, body: "> Reply to every timed lead within 15 minutes\nThis still applies on weekends ~~except Sundays~~ including Sundays." });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.fatima!, body: "Reminder: reply to every timed lead within **15 minutes**. This still applies on weekends ~except Sundays~ including Sundays. @here" });
       const root = await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.karan!, body: "Who has the login for the Houston yard's parts portal?" });
       const replies: [string, string][] = [["fatima", "I do — sending it to you in a DM."], ["ravi", "Please put it in the password manager after."], ["karan", "Got it, thanks!"], ["rohan", "Can I get access too? I'm doing the stock check tomorrow."], ["fatima", "Yes, added you."]];
       for (const [k, body] of replies) await sendMessage(tx, fx, { conversationId: general.id, authorId: ids[k]!, body, threadRootId: root.id });

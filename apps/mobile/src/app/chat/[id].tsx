@@ -6,6 +6,7 @@ import { Alert, FlatList, Platform, View, type NativeScrollEvent, type NativeSyn
 import { Composer } from "@/components/chat/composer";
 import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
+import { plainLine } from "@/components/chat/message-text";
 import { Btn, IconButton } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
 import { showSheet } from "@/lib/sheet";
@@ -37,6 +38,7 @@ export default function Conversation() {
   const [memberCount, setMemberCount] = useState<number | null>(members ? Number(members) : null);
   const [firstUnread, setFirstUnread] = useState<number | null>(null); // my read position when the chat opened
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
+  const [quoting, setQuoting] = useState<ChatMessagePayload | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   // From the first page: am I in it (public channels can be read before joining), have I muted it, what kind is it
   const [joined, setJoined] = useState(true);
@@ -137,7 +139,8 @@ export default function Conversation() {
       return;
     }
     nearBottom.current = true;
-    const r = await rpc<ChatMessagePayload>("chat.send", { conversationId: id, body, attachmentIds, clientId: `m${Date.now()}` });
+    const r = await rpc<ChatMessagePayload>("chat.send", { conversationId: id, body, attachmentIds, clientId: `m${Date.now()}`, quoteId: quoting?.id ?? null });
+    setQuoting(null);
     if (r && (r as ChatMessagePayload).id) upsert(r as ChatMessagePayload);
   };
   const subtitle = [dotLabel ?? (memberCount ? `${memberCount} ${memberCount === 1 ? "member" : "members"}` : null), muted ? "Muted" : null].filter(Boolean).join(" · ") || null;
@@ -228,13 +231,14 @@ export default function Conversation() {
                 receipt={myLast && m.id === myLast.id ? (readByOthers ? "read" : "sent") : null}
                 onReact={(x, e) => void rpc("chat.react", x.id, e).catch(() => {})}
                 onOpenThread={(x) => router.push({ pathname: "/thread/[id]", params: { id: x.id, ...(threadChannel ? { channel: threadChannel } : {}) } })}
-                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing })}
+                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting })}
               />
             );
           }}
         />
         {joined ? (
-          <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping} />
+          <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping}
+            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : "Bot", text: plainLine(quoting.body, people.name) } : null} onCancelQuote={() => setQuoting(null)} />
         ) : (
           <JoinBar name={title ?? "this channel"} busy={joining} onJoin={() => void join()} />
         )}

@@ -26,8 +26,10 @@ export const fromMentions = (text: string, name: (id: string) => string) => text
  * Message box (design p6.py → mcomposer): round attach button, rounded field with an Emoji button, round Send button.
  * Attach opens the 5-tile sheet (design MAttach): Camera, Photos, File, Task, Mention. Files ≤ 2 MB.
  */
-export function Composer({ conversationId, placeholder, onSend, editing, onCancelEdit, onTyping, allowTask = true, top }: {
+export function Composer({ conversationId, placeholder, onSend, editing, onCancelEdit, onTyping, allowTask = true, top, quote, onCancelQuote }: {
   conversationId: string; placeholder: string; onSend: (body: string, attachmentIds: string[]) => Promise<void>; editing?: { body: string } | null; onCancelEdit?: () => void; onTyping?: () => void; allowTask?: boolean; top?: React.ReactNode;
+  /** Quote reply: "Replying to Ravi" bar with the quoted line; the screen sends its id with the message */
+  quote?: { author: string; text: string } | null; onCancelQuote?: () => void;
 }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
@@ -84,6 +86,18 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
   return (
     <View style={{ borderTopWidth: top ? 0 : 1, borderColor: c.border, backgroundColor: c.surface, paddingBottom: Math.max(insets.bottom, 8) }}>
       {top}
+      {quote && !editing && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12, marginTop: 8, paddingVertical: 6, paddingLeft: 8, paddingRight: 6, borderRadius: 8, backgroundColor: c.well }}>
+          <View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: c.brand }} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: c.text, fontSize: 12, fontWeight: "700" }}>Replying to {quote.author}</Text>
+            <Text style={{ color: c.text2, fontSize: 12 }} numberOfLines={1}>{quote.text}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Remove quote" onPress={onCancelQuote} hitSlop={8} style={{ padding: 4 }}>
+            <Icon name="x" size={16} color={c.text2} />
+          </Pressable>
+        </View>
+      )}
       {editing && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
           <Icon name="edit" size={14} color={c.brandText} />
