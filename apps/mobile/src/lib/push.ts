@@ -63,6 +63,12 @@ export async function registerForPush(): Promise<PushHealth> {
 export async function unregisterPush() {
   if (lastToken) await api("/api/m/devices", { method: "DELETE", body: JSON.stringify({ token: lastToken }) }).catch(() => {});
   lastToken = null;
+  await Notifications.setBadgeCountAsync(0).catch(() => {}); // no number on the icon after signing out
+}
+
+/** The number on the app icon: unread direct messages + @mentions in all my organisations (same as the desktop dock). */
+export async function setAppBadge(n: number) {
+  await Notifications.setBadgeCountAsync(Math.max(0, n)).catch(() => {});
 }
 
 /** Open the right screen for a notification URL from the server (same links as the website). */

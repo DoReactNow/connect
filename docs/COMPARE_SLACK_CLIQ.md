@@ -76,7 +76,7 @@ This is the bug in your screenshot. It is confirmed in the code:
 | Custom roles | ✅ | ✅ | ❌ fixed 5 roles |
 | Message retention rules | ✅ | ✅ | ⛔ keep forever (D07) |
 | Full workspace export | ✅ | ✅ | ❌ (leads/audit CSV only) |
-| File limits | 1 GB | ~1 GB | ❌ **2 MB** (too small for photos and PDFs) |
+| File limits | 1 GB | ~1 GB | 🟡 2 MB by choice (D07); photos are shrunk automatically on phone and web |
 
 ### Platform-specific
 
@@ -124,7 +124,7 @@ This is the bug in your screenshot. It is confirmed in the code:
 1. Android keyboard fix on every screen (section 0).
 2. Phone: create/browse/join channels, start group DMs, mute button, message search.
 3. Phone: tappable links, code blocks, link previews, quote reply.
-4. Raise the 2 MB file limit (at least 25 MB).
+4. ~~Raise the 2 MB file limit~~ — Amit kept 2 MB (2026-11-25); the website now shrinks big photos before upload, like the phone.
 5. Phone app-icon unread number.
 
 **Next: everyday features people expect from Slack/Cliq**

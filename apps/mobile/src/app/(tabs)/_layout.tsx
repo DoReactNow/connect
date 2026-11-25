@@ -1,6 +1,8 @@
 import { RealtimeEvent } from "@connect/shared";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect } from "react";
+import { AppState } from "react-native";
+import { setAppBadge } from "@/lib/push";
 import { onBadgesChanged } from "@/lib/badges";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
@@ -23,6 +25,18 @@ export default function Tabs() {
   useRealtime(RealtimeEvent.ChatConversation, () => void convs.refresh());
   useRealtime(RealtimeEvent.NotificationNew, () => void activity.refresh());
   useEffect(() => onBadgesChanged(() => void activity.refresh()), [activity.refresh]);
+  // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app
+  const orgs = useApi<{ orgs: { unread: number }[] }>("/api/chat/orgs");
+  useRealtime(RealtimeEvent.ChatMessage, () => void orgs.refresh());
+  useRealtime(RealtimeEvent.ChatRead, () => void orgs.refresh());
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (st) => st === "active" && void orgs.refresh());
+    return () => sub.remove();
+  }, [orgs.refresh]);
+  const iconCount = orgs.data ? orgs.data.orgs.reduce((n, o) => n + (o.unread ?? 0), 0) : null;
+  useEffect(() => {
+    if (iconCount != null) void setAppBadge(iconCount);
+  }, [iconCount]);
   const unreadChats = (convs.data?.conversations ?? []).filter((cv) => (cv.unread > 0 && !cv.muted) || (cv.mentions ?? 0) > 0).length;
   const unreadActivity = activity.data?.counts.all ?? 0;
   const badge = (n: number) => (n > 99 ? "99+" : String(n));

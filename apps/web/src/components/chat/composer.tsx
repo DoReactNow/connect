@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../icons";
 import { Avatar, useChat } from "./chat-shell";
 import { toStorage } from "./message-text";
 import { plainLine, QUOTE_EVENT, type QuoteDetail } from "./message-item";
+import { shrinkImage } from "@/lib/shrink-image";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 export const EMOJI = ["👍", "🙏", "😊", "😂", "🎉", "❤️", "✅", "👀", "🔥", "💯", "🤝", "👏", "😅", "🤔", "😮", "😢", "🚀", "⭐", "📞", "📦", "🚚", "💰", "📝", "⏰", "☕", "🙌", "👌", "❗", "❓", "➕"];
@@ -133,8 +134,9 @@ export function Composer({
   }
 
   async function upload(files: FileList | File[]) {
-    for (const f of Array.from(files)) {
+    for (const original of Array.from(files)) {
       const tempId = crypto.randomUUID();
+      const f = await shrinkImage(original, MAX_BYTES); // big photos are made smaller first (like the phone app)
       if (f.size > MAX_BYTES) {
         setUploads((u) => [...u, { tempId, name: f.name, size: f.size, state: "error", error: `${(f.size / 1048576).toFixed(1)} MB — the limit is 2 MB` }]);
         continue;

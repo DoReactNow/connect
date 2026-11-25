@@ -24,6 +24,7 @@ import { TaskRowView } from "./task-list";
 import { REQUEST_TYPES, SendBackDialog } from "./send-back-dialog";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtDateTime } from "@/lib/time-format";
+import { shrinkImage } from "@/lib/shrink-image";
 
 const ACTIVITY: Record<string, (d: Record<string, unknown>, n: (id: string) => string) => string> = {
   created: () => "created the task",
@@ -161,7 +162,8 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
   };
 
   async function upload(files: FileList) {
-    for (const f of Array.from(files)) {
+    for (const original of Array.from(files)) {
+      const f = await shrinkImage(original, 2 * 1024 * 1024); // big photos are made smaller first (like the phone app)
       if (f.size > 2 * 1024 * 1024) {
         setError(`${f.name} is over 2 MB`);
         continue;

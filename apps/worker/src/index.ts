@@ -4,13 +4,13 @@ import webpush from "web-push";
 import { Emitter } from "@socket.io/redis-emitter";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { firstUrl, inDnd, processMessageReminders, toPayloads } from "@connect/db/chat";
+import { firstUrl, inDnd, processMessageReminders, toPayloads, unreadBadge } from "@connect/db/chat";
 import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
 import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
-import { getDb, schema } from "@connect/db";
+import { getDb, schema, withOrg } from "@connect/db";
 import { pushAllowed } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
@@ -97,11 +97,25 @@ async function deliver(notificationId: string) {
   return { pushed, phones, quiet };
 }
 
+/** App-icon number: unread direct messages + @mentions across all the person's organisations (null if it can't be counted). */
+async function iconBadge(userId: string): Promise<number | null> {
+  try {
+    const orgs = await db.select({ id: schema.members.organizationId }).from(schema.members).where(and(eq(schema.members.userId, userId), isNull(schema.members.deactivatedAt)));
+    let n = 0;
+    for (const o of orgs.slice(0, 20)) n += await withOrg(o.id, (tx) => unreadBadge(tx, o.id, userId));
+    return n;
+  } catch (err) {
+    logError("worker", "icon badge count failed", err, { userId });
+    return null;
+  }
+}
+
 /** Send to every phone the person is signed in on. Lead alerts get Open / Call buttons (category "lead"). */
 async function pushToPhones(userId: string, p: NotificationPayload) {
   const devices = await db.query.mobileDevices.findMany({ where: eq(schema.mobileDevices.userId, userId) });
   if (!devices.length) return 0;
   const lead = p.kind.startsWith("lead.");
+  const badge = await iconBadge(userId);
   const messages = devices.map((d) => ({
     to: d.token,
     title: p.title,
@@ -115,6 +129,7 @@ async function pushToPhones(userId: string, p: NotificationPayload) {
     categoryId: lead && /^\/leads\?id=/.test(p.url ?? "") ? "lead" : p.kind.startsWith("chat.") && /^\/chat\//.test(p.url ?? "") ? "chat" : p.kind === "task.assigned" && /[?&]t=/.test(p.url ?? "") ? "task" : undefined,
     interruptionLevel: lead ? "time-sensitive" : "active",
     ttl: 60 * 60,
+    ...(badge != null ? { badge } : {}), // number on the app icon (iPhone; most Android launchers show it too)
   }));
   try {
     const res = await fetch("https://exp.host/--/api/v2/push/send", {
