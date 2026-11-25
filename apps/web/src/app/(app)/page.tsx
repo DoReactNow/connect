@@ -217,7 +217,8 @@ export default async function Home() {
         </div>
       </div>
 
-      <details className={`${cardCls} mt-5 p-4`}>
+      {/* Browser notifications — hidden inside the desktop app, which shows system banners itself (globals.css) */}
+      <details data-browser-push className={`${cardCls} mt-5 p-4`}>
         <summary className="cursor-pointer text-[14px] font-semibold">{t("home.desktopNotifs")}</summary>
         <p className="mt-2 mb-3 text-[13px] text-text2">{t("home.desktopNotifsBody")} <Link href="/settings/notifications" className="font-semibold text-brand-text">{t("home.settingsNotifications")}</Link>.</p>
         <PushControls vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""} sendTest={sendTestNotification} />

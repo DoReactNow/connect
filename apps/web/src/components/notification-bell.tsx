@@ -75,7 +75,8 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
         setUnread((u) => u + 1);
       }
       if (owner) desktop()?.notify({ title: n.title, body: n.body ?? "", url: n.url ?? undefined, id: n.id, kind: n.kind }); // desktop app: native notification (kind picks its buttons)
-      if (!(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
+      // Desktop 0.3.5+: the system banner shows it — no second box inside the window (older apps keep the box)
+      if (!desktop()?.alwaysNativeNotify && !(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
     };
     socket.on(RealtimeEvent.NotificationNew, onNew);
     socket.on(RealtimeEvent.NotificationRead, load); // read here, in another tab, or on the phone

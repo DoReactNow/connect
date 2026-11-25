@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, count, eq, isNull, lte, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
 import { myStatus } from "@connect/db/people";
 import { AppRail } from "@/components/app-rail";
@@ -20,13 +20,16 @@ import { getTimePrefs } from "@/lib/time-prefs";
 import { I18nProvider } from "@/lib/i18n/client";
 import { getLang, getT } from "@/lib/i18n/server";
 
-import { leadScopeOf } from "@connect/db/leads";
+import { leadScopeOf, leadScopeWhere, type LeadScope } from "@connect/db/leads";
 import { DocTitle } from "@/components/doc-title";
 
 export const dynamic = "force-dynamic";
 
-/** Rail badges: your open tasks due by the end of today (or overdue), and your leads still waiting for a first reply. */
-async function railBadges(orgId: string, userId: string, leadsOn: boolean) {
+/**
+ * Rail badges: your open tasks due by the end of today (or overdue), and open leads still waiting for a first reply —
+ * yours, plus unassigned ones if Lead access lets you see unassigned leads (so a new lead shows up straight away).
+ */
+async function railBadges(orgId: string, userId: string, leadsOn: boolean, scope: LeadScope | null) {
   return withOrg(orgId, async (tx) => {
     const tz = (await tx.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, userId), columns: { timezone: true } }))?.timezone ?? "Asia/Kolkata";
     const endOfToday = sql`((date_trunc('day', now() at time zone ${tz}) + interval '1 day') at time zone ${tz})`;
@@ -40,7 +43,17 @@ async function railBadges(orgId: string, userId: string, leadsOn: boolean) {
       const [l] = await tx
         .select({ n: count() })
         .from(schema.leads)
-        .where(and(eq(schema.leads.organizationId, orgId), eq(schema.leads.assignedTo, userId), isNull(schema.leads.firstReplyAt), isNull(schema.leads.deletedAt), eq(schema.leads.test, false), notInArray(schema.leads.status, ["won", "lost"])));
+        .where(
+          and(
+            eq(schema.leads.organizationId, orgId),
+            scope?.unassigned ? or(eq(schema.leads.assignedTo, userId), isNull(schema.leads.assignedTo)) : eq(schema.leads.assignedTo, userId),
+            scope ? leadScopeWhere(scope) : undefined,
+            isNull(schema.leads.firstReplyAt),
+            isNull(schema.leads.deletedAt),
+            eq(schema.leads.test, false),
+            notInArray(schema.leads.status, ["won", "lost"]),
+          ),
+        );
       leads = l?.n ?? 0;
     }
     return { tasks: t?.n ?? 0, leads };
@@ -50,12 +63,13 @@ async function railBadges(orgId: string, userId: string, leadsOn: boolean) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, role } = await requireOrg();
   // Lead access "No access" hides the Leads tab
-  const leadsOn = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads")) && (await leadScopeOf(getDb(), org.id, user.id)).level !== "none";
+  const leadScope = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads")) ? await leadScopeOf(getDb(), org.id, user.id) : null;
+  const leadsOn = Boolean(leadScope && leadScope.level !== "none");
   // My own status as I see it (expired → Available; Invisible stays Invisible; out of office while it runs)
   const status = await withOrg(org.id, (tx) => myStatus(tx, org.id, user.id));
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
   const timePrefs = await getTimePrefs(user.id);
-  const badges = await railBadges(org.id, user.id, leadsOn).catch(() => ({ tasks: 0, leads: 0 }));
+  const badges = await railBadges(org.id, user.id, leadsOn, leadScope).catch(() => ({ tasks: 0, leads: 0 }));
   const isManager = ["owner", "admin", "manager"].includes(role);
   const name = user.name || user.email;
   const lang = await getLang();

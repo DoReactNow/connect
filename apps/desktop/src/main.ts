@@ -868,11 +868,17 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
   const acc = accountOf(e.sender)!;
   const n = (raw ?? {}) as { title?: unknown; body?: unknown; url?: unknown; id?: unknown; kind?: unknown };
   if (paused() || !Notification.isSupported()) return;
-  if (acc === activeId && win.isFocused() && win.isVisible()) return; // the in-app toast already shows it
   const url = safePath(n.url);
   const kind = typeof n.kind === "string" ? n.kind : "";
   const notificationId = typeof n.id === "string" && /^[0-9a-f-]{36}$/i.test(n.id) ? n.id : null;
   const chat = chatTarget(url);
+  // Like Slack: always a system banner (Mac Notification Centre / Windows Action Center), even with Connect in
+  // front — except a message in the very chat you're looking at right now.
+  if (chat && acc === activeId && win.isFocused() && win.isVisible()) {
+    let open = "";
+    try { open = new URL(e.sender.getURL()).pathname; } catch { /* no page */ }
+    if (open === `/chat/${chat.conversationId}`) return;
+  }
   const key = taskKey(url);
   // Board DToasts: chat → reply + Open / Mark read; new task → Accept / Open. Only buttons we can actually carry out.
   const b = notificationButtons(kind, process.platform);

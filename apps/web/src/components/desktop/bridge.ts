@@ -26,6 +26,8 @@ export type DesktopBridge = {
   returnToMain?: (path: string) => void;
   onUpdateReady?: (cb: (info: { version: string }) => void) => (() => void) | void;
   restartToUpdate?: () => void;
+  /** Desktop 0.3.5+: shows a system banner for every notification, even with the window in front. */
+  alwaysNativeNotify?: boolean;
   onIdle?: (cb: (idle: boolean) => void) => () => void;
   idleState?: () => Promise<boolean>;
   onDownloadDone?: (cb: (d: { id: string; name: string }) => void) => () => void;

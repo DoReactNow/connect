@@ -769,7 +769,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
             <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
             <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? t("chat.sidebar.now") : when(c.last_message_at, clock, locale)}</span>
           </span>
-          <span className="flex items-center gap-1.5">
+          <span data-conv-preview className="flex items-center gap-1.5">
             <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>
               {typing ? <span className="font-semibold text-brand-text">{c.kind === "group" ? t("chat.sidebar.isTyping", { name: names.get(typing.userId)?.split(" ")[0] ?? t("chat.someone") }) : t("chat.sidebar.typing")}</span> : preview(c)}
             </span>

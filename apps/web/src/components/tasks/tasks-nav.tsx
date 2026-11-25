@@ -61,7 +61,7 @@ export function TasksShell({ canManage, favourites = [], children }: { canManage
   const path = usePathname();
   const wide = path.startsWith("/tasks/dashboard");
   return (
-    <div className={`fixed inset-x-0 top-14 bottom-0 z-0 grid grid-cols-1 bg-bg md:top-0 md:left-16 md:gap-3 md:p-3 ${wide ? "" : "md:grid-cols-[240px_1fr]"}`}>
+    <div className={`fixed inset-x-0 top-14 bottom-0 z-0 grid grid-cols-1 bg-bg md:top-0 md:left-16 md:gap-3 md:p-3 ${wide ? "" : "md:grid-cols-[220px_1fr] lg:grid-cols-[248px_1fr] xl:grid-cols-[280px_1fr]"}`}>
       <FavouritesProvider initial={favourites}>
         {!wide && <TasksNav canManage={canManage} />}
         <div className="min-h-0 overflow-y-auto bg-surface p-4 sm:p-6 md:rounded-2xl md:border md:border-border">{children}</div>

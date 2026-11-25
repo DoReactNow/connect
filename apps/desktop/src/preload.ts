@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld("connectDesktop", {
   returnToMain: (path: string) => ipcRenderer.send("connect:return-main", String(path ?? "/")),
   onUpdateReady: (cb: (info: { version: string }) => void) => listen("connect:update-ready", cb),
   restartToUpdate: () => ipcRenderer.send("connect:restart-to-update"),
+  /** 0.3.5+: every notification becomes a system banner (even with Connect in front), so the page skips its own box. */
+  alwaysNativeNotify: true,
   retry: (url?: string) => ipcRenderer.send("connect:retry", url ?? null),
   /** Offline screen: open the server status page in the normal browser. */
   openStatus: () => ipcRenderer.send("connect:open-status"),

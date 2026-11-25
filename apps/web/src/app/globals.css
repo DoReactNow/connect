@@ -36,7 +36,10 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 
 /* ───── Appearance (R2-10: Settings → Appearance; <html data-density data-text-size data-accent>) ───── */
 /* Compact: tighter sidebar rows and messages. Unlayered, so it wins over the Tailwind utilities on those elements. */
-[data-density="compact"] [data-conv-row] { height: 28px; padding-top: 3px; padding-bottom: 3px; }
+/* Compact chat list: rows grow with their content (two-line DM rows overlapped at a fixed 28px — Linux, QA 26 Nov);
+   DMs drop the message preview so every row stays one line, like Slack's compact list. */
+[data-density="compact"] [data-conv-row] { min-height: 28px; height: auto; padding-top: 3px; padding-bottom: 3px; }
+[data-density="compact"] [data-conv-preview] { display: none; }
 [data-density="compact"] [id^="m-"].group { padding-top: 1px; padding-bottom: 0; }
 [data-density="compact"] .rail { width: 52px; height: 44px; gap: 2px; }
 
@@ -59,3 +62,6 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 [data-theme="dark"][data-accent="green"] { --c-brand: color-mix(in srgb, var(--c-success) 50%, black); --c-brand-hover: color-mix(in srgb, var(--c-success) 60%, black); }
 [data-theme="dark"][data-accent="amber"] { --c-brand: color-mix(in srgb, var(--c-warning) 55%, black); --c-brand-hover: color-mix(in srgb, var(--c-warning) 65%, black); }
 [data-theme="dark"][data-accent="rose"] { --c-brand: color-mix(in srgb, var(--c-danger) 62%, black); --c-brand-hover: color-mix(in srgb, var(--c-danger) 72%, black); }
+
+/* Inside the desktop app: the browser-notification card on Home doesn't apply (the app shows system banners). */
+html[data-desktop] [data-browser-push] { display: none; }
