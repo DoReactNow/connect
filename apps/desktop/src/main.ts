@@ -19,6 +19,7 @@ import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
 import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
@@ -30,6 +31,14 @@ const ORIGIN = APP_URL.origin;
 // Sign-in pages that must open inside the window (they redirect back to Connect)
 const AUTH_HOSTS = ["accounts.google.com", "login.microsoftonline.com", "login.live.com"];
 const STATIC = path.join(__dirname, "..", "static");
+/** Only the app's own screens (static/*.html) may load from file:// — never any other file on the computer. */
+function isOwnStatic(u: string) {
+  try {
+    return u.startsWith("file:") && fileURLToPath(new URL(u)).startsWith(STATIC + path.sep);
+  } catch {
+    return false;
+  }
+}
 const isMac = process.platform === "darwin";
 const isWin = process.platform === "win32";
 // Board DWindows: Connect draws its own 36px title bar (search in the middle); Windows keeps its real buttons on the right.
@@ -183,7 +192,7 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
     return { action: "deny" };
   });
   wc.on("will-navigate", (e, url) => {
-    if (sameOrigin(url) || isAuthHost(url) || url.startsWith("file:")) return;
+    if (sameOrigin(url) || isAuthHost(url) || isOwnStatic(url)) return;
     e.preventDefault();
     openExternal(url);
   });

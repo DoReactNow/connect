@@ -18,10 +18,13 @@ electronFuses:
   enableCookieEncryption: true
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
-  enableEmbeddedAsarIntegrityValidation: true
+  enableEmbeddedAsarIntegrityValidation: true # enforced on Mac + Windows (Electron doesn't check it on Linux)
   onlyLoadAppFromAsar: true
   loadBrowserProcessSpecificV8Snapshot: false
-  grantFileProtocolExtraPrivileges: false
+  # Must stay on: the app's own screens (static/accounts.html, find, downloads, offline) load from file:// inside
+  # app.asar, and with this off Electron can't read them (ERR_FILE_NOT_FOUND, blank accounts bar — QA 26 Nov).
+  # Safe here: the website can never open file:// pages (main.ts only allows app.jdconnect.in in the window).
+  grantFileProtocolExtraPrivileges: true
   resetAdHocDarwinSignature: true # unsigned Mac test builds: re-sign ad hoc after flipping fuses so macOS still opens it
 protocols:
   - name: Connect
