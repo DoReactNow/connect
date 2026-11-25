@@ -1,3 +1,6 @@
+import { officeAllowsNewOrg } from "@connect/db/access";
+import { officeLockNow } from "@/lib/access";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { getDb, ROLE_LABELS, schema, type Role } from "@connect/db";
@@ -11,6 +14,9 @@ export const dynamic = "force-dynamic";
 
 export default async function NoOrg() {
   const { user } = await requireSession();
+  // Office network lock: no new organisations from a locked office network
+  const office = await officeLockNow({ userId: user.id, email: user.email });
+  if (!officeAllowsNewOrg(office.lock)) redirect(office.lock.locked && office.lock.allowedOrgIds.length ? "/" : "/blocked?r=office");
   const invites = await pendingInvitesFor(getDb(), user.email);
   // Deactivated in Settings → Members: say so instead of "not in an organisation"
   const off = await getDb()

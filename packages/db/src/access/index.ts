@@ -4,6 +4,8 @@ import type { Db } from "../index";
 import { decideIp, type IpDecision, type IpPolicy, type IpRuleLike } from "./ip";
 
 export * from "./ip";
+export * from "./office-lock";
+import { invalidateOfficeLocks } from "./office-lock";
 
 interface Cached {
   at: number;
@@ -16,6 +18,7 @@ const TTL_MS = 30_000;
 
 export function invalidateIpCache(orgId: string) {
   cache.delete(orgId);
+  invalidateOfficeLocks(); // allow rules feed the office lock too
 }
 
 async function load(db: Db, orgId: string): Promise<Cached> {

@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { getDb, schema, type Role } from "@connect/db";
-import { enforceIp, touchLastActive } from "./access";
+import { enforceIp, enforceOfficeLock, touchLastActive } from "./access";
 import { auth } from "./auth";
 import { expireIfIdle } from "./session-timeout";
 
@@ -38,13 +38,17 @@ export async function requireOrg(opts: { allowMissing2fa?: boolean } = {}) {
   if (!member) {
     // No (valid) active org on this session: fall back to the first active membership.
     member = await db.query.members.findFirst({ where: and(eq(schema.members.userId, s.user.id), isNull(schema.members.deactivatedAt)), orderBy: asc(schema.members.createdAt) });
-    if (!member) redirect("/no-organisation");
+    if (!member) {
+      await enforceOfficeLock(s.user, null, s.session.id); // office network: no "create your own organisation" page
+      redirect("/no-organisation");
+    }
     orgId = member.organizationId;
     await db.update(schema.sessions).set({ activeOrganizationId: orgId }).where(eq(schema.sessions.id, s.session.id));
   }
 
   const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, member.organizationId) });
   if (!org) redirect("/no-organisation");
+  await enforceOfficeLock(s.user, org.id, s.session.id); // office network lock (Settings → Access)
   await enforceIp(org.id, s.user.id, member.role); // IP access rules (Settings → Access)
   if (!opts.allowMissing2fa && (await twoFactorMissing(org.id, s.user))) redirect("/setup-2fa");
   void touchLastActive(org.id, s.user.id);

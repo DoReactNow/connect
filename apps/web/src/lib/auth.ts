@@ -7,6 +7,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { sso } from "@better-auth/sso";
 import { and, asc, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
+import { normalizeIp, officeAllowsSignIn, officeLockFor } from "@connect/db/access";
 import { logError } from "@connect/shared";
 import { passwordResetCodeEmail, sendMail, signInCodeEmail } from "./mail";
 import { ac, roles } from "./permissions";
@@ -193,6 +194,19 @@ export const auth = betterAuth({
       if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in Connect → Settings → Single sign-on" });
       if (CODE_OR_PASSWORD.has(path) && (await ssoRequiredFor((ctx.body as { email?: unknown } | undefined)?.email)))
         throw new APIError("FORBIDDEN", { message: "Your company signs in with single sign-on. Use “Continue with SSO”." });
+      // Office network lock: on a company's office network only that company's people can sign in (Settings → Access)
+      if (CODE_OR_PASSWORD.has(path)) {
+        const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").trim().toLowerCase();
+        const h = ctx.headers ?? ctx.request?.headers;
+        const ip = normalizeIp(h?.get("x-real-ip") ?? h?.get("x-forwarded-for")?.split(",")[0]) ?? (process.env.NODE_ENV === "production" ? null : "127.0.0.1");
+        const lock = email ? await officeLockFor(db, ip, { email }) : ({ locked: false } as const);
+        if (!officeAllowsSignIn(lock)) {
+          if (lock.locked)
+            for (const orgId of lock.lockOrgIds)
+              await audit(db, { organizationId: orgId, action: "access.office_lock_blocked", ipAddress: ip, data: { what: "sign_in", email } }).catch(() => {});
+          throw new APIError("FORBIDDEN", { message: "On this office network only your company’s Connect accounts can sign in. Use your work email." });
+        }
+      }
     }),
   },
   databaseHooks: {

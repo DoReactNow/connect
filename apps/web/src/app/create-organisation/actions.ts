@@ -3,7 +3,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { createOrganization, PeopleError, slugAvailable, slugify, slugProblem } from "@connect/db/people";
-import { clientIp } from "@/lib/access";
+import { clientIp, logOfficeBlock, officeLockNow } from "@/lib/access";
+import { officeAllowsNewOrg } from "@connect/db/access";
 import { requireSession } from "@/lib/session";
 
 export async function checkSlug(raw: string): Promise<{ slug: string; ok: boolean; problem: string | null }> {
@@ -20,6 +21,12 @@ const MAX_OWNED = 5; // stop runaway sign-ups; raise for real customers on reque
 export async function createOrgAction(input: { name: string; slug: string; logo: string | null; template: string; teamSize: string | null; industry: string | null; myName?: string }) {
   const s = await requireSession();
   const db = getDb();
+  // Office network lock: no new organisations from a locked office network
+  const office = await officeLockNow({ userId: s.user.id, email: s.user.email });
+  if (!officeAllowsNewOrg(office.lock)) {
+    await logOfficeBlock(office.lock, office.ip, { userId: s.user.id, email: s.user.email }, "create_org", { name: String(input.name ?? "").slice(0, 80) });
+    return { ok: false as const, error: "On this office network you can only use your company’s Connect — creating or joining another organisation is switched off." };
+  }
   const myName = input.myName?.trim().slice(0, 80);
   if (!s.user.name?.trim() && !myName) return { ok: false as const, error: "Tell us your name" };
   const [owned] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.members).where(and(eq(schema.members.userId, s.user.id), eq(schema.members.role, "owner")));

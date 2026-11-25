@@ -107,6 +107,8 @@ export const orgSettings = pgTable("org_settings", {
   ipMode: text("ip_mode").notNull().default("off"), // "off" | "allowlist" (block rules always apply)
   ipExemptRoles: text("ip_exempt_roles").array().notNull().default(sql`'{owner}'::text[]`),
   ipExemptUserIds: text("ip_exempt_user_ids").array().notNull().default(sql`'{}'::text[]`),
+  // Office network lock (2026-11-26): from our allow-listed office addresses only this organisation can be used
+  officeLock: boolean("office_lock").notNull().default(false),
   appLock: text("app_lock").$type<"allowed" | "off">().notNull().default("allowed"), // phone app fingerprint/face/PIN lock
   require2fa: boolean("require_2fa").notNull().default(false), // Phase 6: everyone must set up two-step sign-in
   sessionTimeoutDays: integer("session_timeout_days"), // sign out after this many days unused (null = 30, Better Auth's limit)

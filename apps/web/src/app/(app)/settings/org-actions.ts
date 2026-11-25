@@ -142,6 +142,22 @@ export async function saveIpPolicy(form: FormData): Promise<R> {
   return { ok: true, message: me.allowed ? "Saved." : "Saved. Your current network isn't on the list, so you were added to the exemptions to keep you from being locked out." };
 }
 
+/** Office network lock (docs/OFFICE_NETWORK_LOCK.md): only this organisation on its own office networks. */
+export async function saveOfficeLock(form: FormData): Promise<R> {
+  const { org, user } = await requireAdmin();
+  const on = form.get("officeLock") === "on";
+  if (on) {
+    const allow = await withOrg(org.id, (tx) => tx.select({ id: schema.ipRules.id }).from(schema.ipRules).where(and(eq(schema.ipRules.organizationId, org.id), eq(schema.ipRules.kind, "allow"), eq(schema.ipRules.enabled, true))));
+    if (!allow.length) return { ok: false, error: "Add your office network as an Allow rule below first — the lock only works on those addresses." };
+  }
+  const values = { officeLock: on, updatedAt: new Date(), updatedBy: user.id };
+  await withOrg(org.id, (tx) => tx.insert(schema.orgSettings).values({ organizationId: org.id, ...values }).onConflictDoUpdate({ target: schema.orgSettings.organizationId, set: values }));
+  invalidateIpCache(org.id);
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "access.office_lock_saved", ipAddress: await clientIp(), data: { on } });
+  revalidatePath("/settings/access");
+  return { ok: true, message: on ? `On — from your office networks only ${org.name} can be used. Applies within 30 seconds.` : "Off." };
+}
+
 export async function addIpRule(form: FormData): Promise<R> {
   const { org, user } = await requireAdmin();
   const kind = form.get("kind") === "block" ? "block" : "allow";

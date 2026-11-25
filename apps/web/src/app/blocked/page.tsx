@@ -9,6 +9,7 @@ const WHY: Record<string, string> = {
   "not-allowed": "Your organisation only allows Connect from approved networks (for example the office Wi-Fi).",
   blocked: "This network has been blocked by your organisation's admin.",
   "unknown-ip": "Connect couldn't confirm which network you're on.",
+  office: "This is a company office network: only that company's Connect can be used here, with your work account. Personal accounts and other organisations work outside the office.",
 };
 
 export default async function Blocked({ searchParams }: { searchParams: Promise<{ r?: string }> }) {
@@ -27,7 +28,7 @@ export default async function Blocked({ searchParams }: { searchParams: Promise<
           <dt className="mt-2 font-semibold text-muted">Signed in as</dt>
           <dd>{user.email}</dd>
         </dl>
-        <p className="mt-4 text-[13px] text-text2">Connect from the office network, or ask your admin to add this address in Settings → Access.</p>
+        <p className="mt-4 text-[13px] text-text2">{r === "office" ? "Sign out and sign in with your work email, or use this account away from the office." : "Connect from the office network, or ask your admin to add this address in Settings → Access."}</p>
         <SignOutButton />
       </div>
     </div>

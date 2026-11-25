@@ -7,7 +7,8 @@ import { card, fieldBase } from "@/components/ui";
 import { clientIp } from "@/lib/access";
 import { requireOrg } from "@/lib/session";
 import { teamsAndPeople } from "@/lib/tasks";
-import { addIpRule, saveAppLockPolicy, saveIpPolicy } from "../org-actions";
+import { addIpRule, saveAppLockPolicy, saveIpPolicy, saveOfficeLock } from "../org-actions";
+import { and, desc } from "drizzle-orm";
 import { IpRuleRow } from "./rule-row";
 
 const REASONS: Record<string, string> = {
@@ -31,6 +32,16 @@ export default async function AccessSettings() {
     people: (await teamsAndPeople(tx, org.id)).people,
     locations: await tx.select().from(schema.locations).where(eq(schema.locations.organizationId, org.id)).orderBy(asc(schema.locations.name)),
   }));
+  // Office network lock: the latest refused attempts (sign-ins with other accounts, other organisations, new ones)
+  const refused = await getDb()
+    .select({ at: schema.auditLog.createdAt, ip: schema.auditLog.ipAddress, data: schema.auditLog.data, name: schema.users.name, email: schema.users.email })
+    .from(schema.auditLog)
+    .leftJoin(schema.users, eq(schema.users.id, schema.auditLog.actorUserId))
+    .where(and(eq(schema.auditLog.organizationId, org.id), eq(schema.auditLog.action, "access.office_lock_blocked")))
+    .orderBy(desc(schema.auditLog.createdAt))
+    .limit(10);
+  const WHAT: Record<string, string> = { sign_in: "tried to sign in with an outside account", open_other_org: "tried to open another organisation", no_org: "signed in without a company account", create_org: "tried to create an organisation", join_other_org: "tried to join another organisation" };
+  const allowRules = rules.filter((r) => r.kind === "allow" && r.enabled).length;
   const mode = s?.ipMode ?? "off";
   const exRoles = s?.ipExemptRoles ?? ["owner"];
   const exPeople = s?.ipExemptUserIds ?? [];
@@ -85,6 +96,29 @@ export default async function AccessSettings() {
           </label>
         </ActionForm>
         <p className="mt-3 text-[12px] text-muted">Tip: open this page from the office and add the address shown above — that’s the office’s internet address. Changes apply within 30 seconds.</p>
+      </section>
+      <section className={`${card} p-5`}>
+        <h2 className="text-[16px] font-bold">Only {org.name} on our office network</h2>
+        <p className="mt-1 text-[13px] text-text2">
+          Stops people at the office from using Connect with a personal account or another company’s organisation. From your <strong>Allow</strong> networks
+          ({allowRules ? `${allowRules} added` : "none added yet"}): only {org.name}’s people can sign in, they can only open {org.name}, and nobody can create or join another organisation.
+          Everywhere else nothing changes. Owners are never blocked. It can’t stop phones on mobile data or other apps like WhatsApp.
+        </p>
+        <ActionForm action={saveOfficeLock} submitLabel="Save" className="mt-4 flex flex-col gap-2 text-[14px]">
+          <label className="flex items-center gap-3"><input type="radio" name="officeLock" value="off" defaultChecked={!s?.officeLock} className={box} />Off</label>
+          <label className="flex items-center gap-3"><input type="radio" name="officeLock" value="on" defaultChecked={Boolean(s?.officeLock)} className={box} />On — only {org.name} from our office networks</label>
+        </ActionForm>
+        {refused.length > 0 && (
+          <div className="mt-4">
+            <h3 className="text-[13px] font-bold">Refused lately</h3>
+            <ul className="mt-1 flex flex-col gap-1 text-[13px] text-text2">
+              {refused.map((x, i) => {
+                const d = (x.data ?? {}) as { what?: string; email?: string };
+                return <li key={i}><strong className="text-text">{x.name || x.email || d.email || "Someone"}</strong>{d.email && d.email !== x.email ? ` (${d.email})` : ""} {WHAT[d.what ?? ""] ?? d.what} · <span className="font-mono">{x.ip}</span> · {x.at.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} IST</li>;
+              })}
+            </ul>
+          </div>
+        )}
       </section>
       <section className={`${card} p-5`}>
         <h2 className="text-[16px] font-bold">Phone app lock</h2>

@@ -14,6 +14,8 @@ export const AUDIT_LABELS: Record<string, string> = {
   "member.reactivated": "Reactivated member",
   "member.removed": "Removed member",
   "org.domain_added": "Added a company email domain",
+  "access.office_lock_saved": "Changed the office network lock",
+  "access.office_lock_blocked": "Refused on the office network",
   "org.domain_removed": "Removed a company email domain",
   "leads.access_changed": "Changed lead access",
   "leads.access_reset": "Reset lead access",

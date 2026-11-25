@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { joinViaInviteLink, PeopleError } from "@connect/db/people";
-import { clientIp } from "@/lib/access";
+import { clientIp, logOfficeBlock, officeLockNow } from "@/lib/access";
+import { officeAllowsNewOrg } from "@connect/db/access";
 import { rateLimit } from "@/lib/rate-limit";
 import { requireSession } from "@/lib/session";
 
@@ -15,6 +16,12 @@ export async function joinWithLinkAction(token: string): Promise<{ ok: false; er
   // Joins are rare: a person a few times an hour, one network a few dozen (a whole office joining on the same Wi-Fi).
   const [byUser, byIp] = await Promise.all([rateLimit(`join:user:${s.user.id}`, 10, 3600), rateLimit(`join:ip:${ip ?? "unknown"}`, 60, 3600)]);
   if (!byUser.ok || !byIp.ok) return { ok: false, error: "Too many tries — wait a few minutes and try again." };
+  const target = await getDb().query.orgSettings.findFirst({ where: eq(schema.orgSettings.inviteLinkToken, String(token)), columns: { organizationId: true } });
+  const office = await officeLockNow({ userId: s.user.id, email: s.user.email });
+  if (!officeAllowsNewOrg(office.lock, target?.organizationId)) {
+    await logOfficeBlock(office.lock, office.ip, { userId: s.user.id, email: s.user.email }, "join_other_org", { via: "link", orgId: target?.organizationId });
+    return { ok: false, error: "On this office network you can only use your company’s Connect — creating or joining another organisation is switched off." };
+  }
   let orgId: string;
   try {
     orgId = await joinViaInviteLink(getDb(), String(token), { id: s.user.id, email: s.user.email }, ip);
