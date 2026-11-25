@@ -108,6 +108,8 @@ export async function erasePersonalData(db: Db, userId: string, by: { orgId: str
       await tx.delete(schema.notificationPrefs).where(and(eq(schema.notificationPrefs.organizationId, orgId), eq(schema.notificationPrefs.userId, userId)));
       await tx.delete(schema.userPins).where(and(eq(schema.userPins.organizationId, orgId), eq(schema.userPins.userId, userId)));
       await tx.delete(schema.inboxSnoozes).where(and(eq(schema.inboxSnoozes.organizationId, orgId), eq(schema.inboxSnoozes.userId, userId)));
+      await tx.delete(schema.messageDrafts).where(and(eq(schema.messageDrafts.organizationId, orgId), eq(schema.messageDrafts.userId, userId)));
+      await tx.delete(schema.chatSections).where(and(eq(schema.chatSections.organizationId, orgId), eq(schema.chatSections.userId, userId)));
       await tx.delete(schema.teamMembers).where(and(eq(schema.teamMembers.organizationId, orgId), eq(schema.teamMembers.userId, userId)));
       await tx.delete(schema.leadSourceMembers).where(and(eq(schema.leadSourceMembers.organizationId, orgId), eq(schema.leadSourceMembers.userId, userId)));
     });

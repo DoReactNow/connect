@@ -53,6 +53,8 @@ export const conversationMembers = pgTable(
     role: text("role").notNull().default("member"), // "admin" (can rename, add/remove) | "member"
     lastReadSeq: bigint("last_read_seq", { mode: "number" }).notNull().default(0),
     muted: boolean("muted").notNull().default(false),
+    /** My own sidebar section for this conversation (chat_sections), or null = the usual Channels / DMs groups. */
+    sectionId: uuid("section_id"),
     joinedAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index("conversation_members_user_idx").on(t.organizationId, t.userId)],
@@ -238,3 +240,43 @@ export const chatSettings = pgTable("chat_settings", {
   whoCanCreateChannels: text("who_can_create_channels").notNull().default("everyone"), // "everyone" | "admins"
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
+
+/**
+ * Custom sidebar sections (migration 0022), e.g. "Night shift" or "Clients": each person names and orders their
+ * own; conversation_members.section_id says which section a conversation sits in. Same on web and phone.
+ */
+export const chatSections = pgTable(
+  "chat_sections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("chat_sections_user_idx").on(t.organizationId, t.userId, t.position)],
+);
+
+/**
+ * Unsent message drafts (migration 0022), saved to the account so they follow the person between the website, the
+ * desktop app and the phone. target = conversation id, or "<conversation id>:<thread root id>" for a thread reply.
+ */
+export const messageDrafts = pgTable(
+  "message_drafts",
+  {
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    target: text("target").notNull(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId, t.target] })],
+);

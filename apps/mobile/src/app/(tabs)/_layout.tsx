@@ -3,7 +3,7 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { setAppBadge } from "@/lib/push";
-import { loadChatExtras } from "@/lib/chat-extras";
+import { loadChatExtras, loadDrafts } from "@/lib/chat-extras";
 import { onBadgesChanged } from "@/lib/badges";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
@@ -23,7 +23,7 @@ export default function Tabs() {
   const activity = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
   useRealtime(RealtimeEvent.ChatMessage, () => void convs.refresh());
   useRealtime(RealtimeEvent.ChatRead, () => void convs.refresh());
-  useRealtime(RealtimeEvent.ChatConversation, () => void convs.refresh());
+  useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : convs.refresh()));
   useRealtime(RealtimeEvent.NotificationNew, () => void activity.refresh());
   useEffect(() => onBadgesChanged(() => void activity.refresh()), [activity.refresh]);
   // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app

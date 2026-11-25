@@ -120,9 +120,11 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="search" />
         <Stack.Screen name="forward" />
         <Stack.Screen name="saved" />
+        <Stack.Screen name="sections" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="new-task" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="status" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="emoji" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>
   );

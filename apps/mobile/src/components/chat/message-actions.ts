@@ -5,7 +5,8 @@ import { router } from "expo-router";
 import { Alert } from "react-native";
 import { isSaved, toggleSaved } from "@/lib/chat-extras";
 import { rpc } from "@/lib/rpc";
-import { EMOJI, showSheet, type SheetItem } from "@/lib/sheet";
+import { showSheet, type SheetItem } from "@/lib/sheet";
+import { pickEmoji } from "@/lib/emoji-pick";
 import { plainBody, timeOf } from "./message";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
@@ -68,7 +69,7 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
     ...(mine || o.isAdmin ? [{ label: "Delete", icon: "x" as const, destructive: true, onPress: () => Alert.alert("Delete this message for everyone?", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
   ];
   showSheet(undefined, items, {
-    reactions: { emojis: QUICK, onPick: react, onMore: () => showSheet("React", [], { emojiGrid: { emojis: EMOJI, onPick: react } }) },
+    reactions: { emojis: QUICK, onPick: react, onMore: () => pickEmoji("React", react) },
     preview: { author: mine ? "You" : m.authorId ? o.name(m.authorId) : "Bot", time: timeOf(m.createdAt), text: text || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "") },
   });
 }

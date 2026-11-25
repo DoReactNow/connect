@@ -10,6 +10,7 @@ import { NewConversationDialog } from "./new-conversation";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
 import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
+import { createSectionAction, deleteSectionAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
 
 export interface Person {
   id: string;
@@ -26,6 +27,8 @@ export interface CustomStatus {
 }
 export interface ConvRow {
   id: string;
+  /** My own sidebar section (null = Channels / Direct messages / Groups) */
+  section_id?: string | null;
   kind: "channel" | "private" | "dm" | "group";
   name: string | null;
   topic: string | null;
@@ -62,7 +65,14 @@ interface ChatCtx {
   toggleSaved: (messageId: string) => void;
   /** Teams people can @mention as a group. */
   teams: MentionTeam[];
+  /** My custom sidebar sections, in order. */
+  sections: ChatSection[];
+  /** Unsent drafts saved to the account (target = conversation id or "conversation:thread root"), body in storage form. */
+  drafts: Map<string, string>;
+  /** Save a draft to the account (debounced by the caller); empty clears it. */
+  saveDraft: (conversationId: string, threadRootId: string | null, body: string) => void;
 }
+export type ChatSection = { id: string; name: string; position: number };
 export type MentionTeam = { id: string; name: string; members: number };
 
 /** Conversation rooms the chat list keeps open for "typing…" (the conversation view must not leave them). */
@@ -124,6 +134,8 @@ export function ChatShell(props: {
   statuses: Record<string, CustomStatus>;
   conversations: ConvRow[];
   pinned: string[];
+  sections: ChatSection[];
+  drafts: { target: string; body: string }[];
   canCreateChannels: boolean;
   isOrgAdmin: boolean;
   children: React.ReactNode;
@@ -162,6 +174,22 @@ export function ChatShell(props: {
   }, []);
   const pinsRef = useRef(pinnedConvs);
   pinsRef.current = pinnedConvs;
+  const [sections, setSections] = useState<ChatSection[]>(props.sections);
+  const [drafts, setDrafts] = useState(() => new Map(props.drafts.map((d) => [d.target, d.body])));
+  const loadDrafts = useCallback(async () => {
+    const r = await fetch("/api/chat/drafts", { cache: "no-store" }).catch(() => null);
+    if (r?.ok) setDrafts(new Map(((await r.json()) as { drafts: { target: string; body: string }[] }).drafts.map((d) => [d.target, d.body])));
+  }, []);
+  const saveDraft = useCallback((conversationId: string, threadRootId: string | null, body: string) => {
+    const target = threadRootId ? `${conversationId}:${threadRootId}` : conversationId;
+    setDrafts((m) => {
+      const n = new Map(m);
+      if (body.trim()) n.set(target, body);
+      else n.delete(target);
+      return n;
+    });
+    void saveDraftAction({ conversationId, threadRootId, body });
+  }, []);
   // Saved for later + @group teams (loaded after first paint; refreshed with the directory)
   const [saved, setSaved] = useState<string[]>([]);
   const [teams, setTeams] = useState<MentionTeam[]>([]);
@@ -198,9 +226,10 @@ export function ChatShell(props: {
   const refresh = useCallback(async () => {
     const [c, d] = await Promise.all([fetch("/api/chat/conversations", { cache: "no-store" }), fetch("/api/chat/directory", { cache: "no-store" })]);
     if (c.ok) {
-      const j = (await c.json()) as { conversations: ConvRow[]; pinned?: string[] };
+      const j = (await c.json()) as { conversations: ConvRow[]; pinned?: string[]; sections?: ChatSection[] };
       setConversations(j.conversations);
       if (j.pinned) setPinnedConvs(j.pinned);
+      if (j.sections) setSections(j.sections);
     }
     if (d.ok) {
       const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus>; teams?: MentionTeam[] };
@@ -246,7 +275,7 @@ export function ChatShell(props: {
       if (r.userId !== props.me.id) return;
       setConversations((list) => list.map((c) => (c.id === r.conversationId && r.seq >= c.last_read_seq ? { ...c, last_read_seq: r.seq, unread: 0, mentions: 0 } : c)));
     };
-    const onConv = () => void refresh();
+    const onConv = (p?: { draft?: boolean }) => (p?.draft ? void loadDrafts() : void refresh()); // a draft saved on another device
     const onPresence = (p: { userId: string; custom?: CustomStatus }) => {
       if (p.custom) setStatuses((s) => ({ ...s, [p.userId]: p.custom! }));
     };
@@ -262,7 +291,7 @@ export function ChatShell(props: {
       socket.off(RealtimeEvent.PresenceUpdate, onPresence);
       socket.off("connect", onConv);
     };
-  }, [socket, props.me.id, refresh]);
+  }, [socket, props.me.id, refresh, loadDrafts]);
 
   // App badge (installed app) = unread direct messages + mentions
   const badge = conversations.reduce((n, c) => n + (c.kind === "dm" || c.kind === "group" ? c.unread : c.mentions), 0);
@@ -290,6 +319,9 @@ export function ChatShell(props: {
     savedIds,
     toggleSaved,
     teams,
+    sections,
+    drafts,
+    saveDraft,
   };
 
   return (
@@ -493,9 +525,78 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   );
 }
 
+/** "+ New section" under the chat list. */
+function NewSectionLink({ onDone }: { onDone: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  if (!editing)
+    return (
+      <button type="button" onClick={() => setEditing(true)} className="mt-3 flex items-center gap-1.5 px-1.5 text-[12px] font-semibold text-text2 hover:text-text">
+        <Icon name="plus" size={14} />New section
+      </button>
+    );
+  const save = async () => {
+    const r = await createSectionAction(name);
+    if (!r.ok) return setErr(r.error);
+    setEditing(false);
+    setName("");
+    onDone();
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="mt-3 flex flex-col gap-1.5 px-1">
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} maxLength={40}
+        placeholder="Section name, e.g. Night shift" aria-label="Section name" className="h-8 rounded-lg border border-border bg-surface px-2 text-[13px] text-text outline-none focus:border-brand" />
+      {err && <span className="text-[12px] text-danger">{err}</span>}
+      <span className="flex gap-1.5">
+        <button type="submit" disabled={!name.trim()} className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-semibold text-on-brand disabled:opacity-50">Add section</button>
+        <button type="button" onClick={() => setEditing(false)} className="h-7 rounded-md px-2 text-[12px] font-semibold text-text2 hover:bg-hover">Cancel</button>
+      </span>
+      <span className="text-[11px] text-muted">Then use a chat’s ⌄ menu → Move to section.</span>
+    </form>
+  );
+}
+
+/** ⋯ on a section header: rename, move up / down, delete (its chats go back to Channels / Direct messages). */
+function SectionMenu({ section, first, last, onChanged }: { section: ChatSection; first?: boolean; last?: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  if (!section) return null;
+  const run = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
+    setOpen(false);
+    const r = await fn();
+    if (!r.ok && r.error) alert(r.error);
+    onChanged();
+  };
+  const item = (label: string, onClick: () => void, opts: { danger?: boolean; disabled?: boolean } = {}) => (
+    <button type="button" role="menuitem" disabled={opts.disabled} onClick={onClick} className={`flex h-8 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover disabled:opacity-40 ${opts.danger ? "text-danger" : "text-text"}`}>{label}</button>
+  );
+  return (
+    <span ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={`${section.name} options`} className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
+        <Icon name="more" size={15} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-[180px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
+          {item("Rename…", () => { const n = prompt("Rename section", section.name); if (n && n.trim() && n.trim() !== section.name) void run(() => renameSectionAction(section.id, n)); else setOpen(false); })}
+          {item("Move up", () => void run(() => moveSectionAction(section.id, -1)), { disabled: first })}
+          {item("Move down", () => void run(() => moveSectionAction(section.id, 1)), { disabled: last })}
+          {item("Delete section", () => { if (confirm(`Delete “${section.name}”? Its chats go back to Channels and Direct messages.`)) void run(() => deleteSectionAction(section.id)); else setOpen(false); }, { danger: true })}
+        </div>
+      )}
+    </span>
+  );
+}
+
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
   const router = useRouter();
-  const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds } = useChat();
+  const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds, sections, refresh } = useChat();
   const { clock } = useTimePrefs();
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
@@ -505,9 +606,14 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   const unreadTotal = conversations.filter((c) => c.unread > 0).length;
   const mentionTotal = conversations.reduce((n, c) => n + c.mentions, 0);
   const pinned = shown.filter((c) => pinnedConvs.includes(c.id));
-  const rest = shown.filter((c) => !pinnedConvs.includes(c.id));
+  const known = new Set(sections.map((x) => x.id));
+  const inSection = (c: ConvRow) => Boolean(c.section_id && known.has(c.section_id));
+  const rest = shown.filter((c) => !pinnedConvs.includes(c.id) && !inSection(c));
+  const sectionKey = (id: string) => `section:${id}`;
   const groups: [string, ConvRow[]][] = [
     ["Pinned", pinned],
+    // My own sections (e.g. "Night shift"), between Pinned and Channels
+    ...sections.map((sec) => [sectionKey(sec.id), shown.filter((c) => !pinnedConvs.includes(c.id) && c.section_id === sec.id).sort((a, b) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? ""))] as [string, ConvRow[]]),
     ["Channels", rest.filter((c) => c.kind === "channel" || c.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))],
     ["Direct messages", rest.filter((c) => c.kind === "dm")],
     ["Groups", rest.filter((c) => c.kind === "group")],
@@ -604,16 +710,17 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         ) : (
           <>
             {groups.map(([label, list]) =>
-              list.length || (label === "Channels" && filter === "all") ? (
+              list.length || (label === "Channels" && filter === "all") || (label.startsWith("section:") && filter === "all") ? (
                 <div key={label}>
                   <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
                     <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
-                      className="inline-flex items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
-                      <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} />{label}
+                      className="inline-flex min-w-0 items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
+                      <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} /><span className="truncate">{label.startsWith("section:") ? (sections.find((x) => sectionKey(x.id) === label)?.name ?? "") : label}</span>
                     </button>
                     <span className="flex-1" />
                     {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">Browse</Link>}
-                    {label !== "Pinned" && (
+                    {label.startsWith("section:") && <SectionMenu section={sections.find((x) => sectionKey(x.id) === label)!} first={sections[0] && sectionKey(sections[0].id) === label} last={sections.at(-1) && sectionKey(sections.at(-1)!.id) === label} onChanged={refresh} />}
+                    {label !== "Pinned" && !label.startsWith("section:") && (
                       <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={`Add to ${label}`}
                         className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
                     )}
@@ -623,6 +730,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
               ) : null,
             )}
             {!shown.length && <p className="px-2 pt-6 text-center text-[13px] text-muted">{filter === "all" ? "No conversations yet." : "All caught up."}</p>}
+            {filter === "all" && <NewSectionLink onDone={refresh} />}
           </>
         )}
       </nav>

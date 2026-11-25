@@ -5,7 +5,7 @@ import type { ChatMessagePayload } from "@connect/shared";
 import { cancelReminderAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
 import { ForwardModal } from "./forward-modal";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
-import { EMOJI } from "./composer";
+import { EmojiPicker } from "./emoji-picker";
 import { MessageText, toComposer, toStorage } from "./message-text";
 import { Icon, type IconName } from "../icons";
 import { TaskCard } from "../tasks/task-card";
@@ -381,11 +381,7 @@ export function MessageItem({
         {!mine && readLabel && <div className="mt-0.5 text-[11px] text-muted">{readLabel}</div>}
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
         {notice && <p role="status" className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-text2"><Icon name="bell" size={12} />{notice}</p>}
-        {picker && (
-          <div className={`absolute z-20 mt-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay ${mine ? "right-4" : "left-14"}`}>
-            {[...QUICK, ...EMOJI.filter((e) => !QUICK.includes(e))].map((e) => <button key={e} type="button" onClick={() => react(e)} aria-label={`React ${e}`} className="rounded p-1 text-[18px] hover:bg-hover">{e}</button>)}
-          </div>
-        )}
+        {picker && <EmojiPicker className={`absolute mt-1 ${mine ? "right-4" : "left-14"}`} onClose={() => setPicker(false)} onPick={(e) => react(e)} />}
       </div>
 
       {!m.deletedAt && !pending && !editing && (

@@ -1,14 +1,15 @@
 import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { IconButton } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe, usePeople } from "@/lib/me";
-import { EMOJI, showSheet } from "@/lib/sheet";
+import { showSheet } from "@/lib/sheet";
+import { pickEmoji } from "@/lib/emoji-pick";
 import { pickAndUpload, type Uploaded } from "@/lib/upload";
-import { getTeams } from "@/lib/chat-extras";
+import { getDraft, getTeams, saveDraft, draftTarget } from "@/lib/chat-extras";
 
 /** "@Ravi Kumar" typed or picked → the <@id> token the server reads as a mention (longest names first). */
 export function toMentions(text: string, people: { id: string; name: string }[]) {
@@ -37,8 +38,8 @@ export const fromMentions = (text: string, name: (id: string) => string) =>
  * Message box (design p6.py → mcomposer): round attach button, rounded field with an Emoji button, round Send button.
  * Attach opens the 5-tile sheet (design MAttach): Camera, Photos, File, Task, Mention. Files ≤ 2 MB.
  */
-export function Composer({ conversationId, placeholder, onSend, editing, onCancelEdit, onTyping, allowTask = true, top, quote, onCancelQuote }: {
-  conversationId: string; placeholder: string; onSend: (body: string, attachmentIds: string[]) => Promise<void>; editing?: { body: string } | null; onCancelEdit?: () => void; onTyping?: () => void; allowTask?: boolean; top?: React.ReactNode;
+export function Composer({ conversationId, threadRootId = null, placeholder, onSend, editing, onCancelEdit, onTyping, allowTask = true, top, quote, onCancelQuote }: {
+  conversationId: string; threadRootId?: string | null; placeholder: string; onSend: (body: string, attachmentIds: string[]) => Promise<void>; editing?: { body: string } | null; onCancelEdit?: () => void; onTyping?: () => void; allowTask?: boolean; top?: React.ReactNode;
   /** Quote reply: "Replying to Ravi" bar with the quoted line; the screen sends its id with the message */
   quote?: { author: string; text: string } | null; onCancelQuote?: () => void;
 }) {
@@ -47,7 +48,15 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
   const people = usePeople();
   const { me } = useMe();
   const taskOk = allowTask && me?.role !== "guest";
-  const [text, setText] = useState(editing ? fromMentions(editing.body, people.name) : "");
+  // Editing a message, or my unsent draft for this box (saved to the account: same on the website and desktop)
+  const [text, setText] = useState(() => (editing ? fromMentions(editing.body, people.name) : fromMentions(getDraft(draftTarget(conversationId, threadRootId)), people.name)));
+  useEffect(() => {
+    if (editing) return;
+    const body = text.trim() ? toTeamMentions(toMentions(text.trim(), people.list), getTeams()) : "";
+    const t = setTimeout(() => saveDraft(conversationId, threadRootId, body), 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, editing, conversationId, threadRootId]);
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [busy, setBusy] = useState(false);
   const input = useRef<TextInputInstance>(null);
@@ -147,7 +156,7 @@ export function Composer({ conversationId, placeholder, onSend, editing, onCance
             multiline
             style={{ flex: 1, minHeight: 38, maxHeight: 140, paddingTop: 9, paddingBottom: 9, color: c.text, fontSize: 15, letterSpacing: 0 }}
           />
-          <IconButton icon="smile" label="Emoji" size={32} onPress={() => showSheet("Emoji", [], { emojiGrid: { emojis: EMOJI, onPick: (e) => insert(e) } })} />
+          <IconButton icon="smile" label="Emoji" size={32} onPress={() => pickEmoji("Emoji", (e) => insert(e))} />
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={editing ? "Save" : "Send"} onPress={() => void send()} disabled={busy || !canSend}
           style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, backgroundColor: pressed ? c.brandHover : c.brand, alignItems: "center", justifyContent: "center", opacity: canSend || busy ? 1 : 0.5 })}>

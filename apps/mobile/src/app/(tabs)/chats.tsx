@@ -14,7 +14,8 @@ import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 import { fmtTime } from "@/lib/dates";
 
-type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
+type Section = { id: string; name: string; position: number };
+type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; section_id?: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
 const plain = (b: string | null, name: (id: string) => string) => (b ?? "").replace(/<@([^>]+)>/g, (_, id: string) => `@${name(id)}`).replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
 
 function when(iso: string | null) {
@@ -45,7 +46,7 @@ export default function Chats() {
   const { me } = useMe();
   const people = usePeople();
   const presenceOf = usePresence();
-  const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[]; pinned?: string[] }>("/api/chat/conversations");
+  const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[]; pinned?: string[]; sections?: Section[] }>("/api/chat/conversations");
   useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
   useRealtime(RealtimeEvent.ChatConversation, () => void refresh());
   useRealtime(RealtimeEvent.ChatRead, () => void refresh());
@@ -70,7 +71,11 @@ export default function Chats() {
   const pinned = pinnedIds
     .map((id) => shown.find((cv) => cv.id === id))
     .filter((cv): cv is Conv => !!cv && (kind === "all" || (kind === "dms" ? isDm(cv) : !isDm(cv))));
-  const unpinned = shown.filter((cv) => !pinnedIds.includes(cv.id));
+  // My own sections (website + phone): between Pinned and Channels
+  const sections = data?.sections ?? [];
+  const known = new Set(sections.map((x) => x.id));
+  const bySection = sections.map((sec) => ({ sec, list: shown.filter((cv) => !pinnedIds.includes(cv.id) && cv.section_id === sec.id && (kind === "all" || (kind === "dms" ? isDm(cv) : !isDm(cv)))) }));
+  const unpinned = shown.filter((cv) => !pinnedIds.includes(cv.id) && !(cv.section_id && known.has(cv.section_id)));
   const channels = kind === "dms" ? [] : unpinned.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   const dms = kind === "channels" ? [] : unpinned.filter((cv) => cv.kind === "dm" || cv.kind === "group");
   const unreadN = all.filter((cv) => cv.unread > 0).length;
@@ -89,6 +94,7 @@ export default function Chats() {
       { label: "New message", icon: "compose", onPress: newDm },
       { label: "Search messages", icon: "search", onPress: () => router.push("/search") },
       { label: "Saved messages", icon: "star", onPress: () => router.push("/saved") },
+      { label: "Edit sections", icon: "list", onPress: () => router.push("/sections") },
       ...(me?.role === "guest" ? [] : [
         { label: "Browse channels", icon: "hash" as const, onPress: () => router.push("/browse-channels") },
         { label: "New channel", icon: "plus" as const, onPress: () => router.push("/new-channel") },
@@ -101,9 +107,17 @@ export default function Chats() {
     return `${who}${body}`;
   };
 
+  const fail = (e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
+  const sectionMenu = (cv: Conv) =>
+    showSheet("Move to section", [
+      ...sections.map((sec) => ({ label: sec.name, icon: "list" as const, checked: cv.section_id === sec.id, onPress: () => void rpc("chat.setSection", cv.id, cv.section_id === sec.id ? null : sec.id).then(() => refresh()).catch(fail) })),
+      ...(cv.section_id ? [{ label: "Back to the usual list", icon: "x" as const, onPress: () => void rpc("chat.setSection", cv.id, null).then(() => refresh()).catch(fail) }] : []),
+      { label: "New section…", icon: "plus", onPress: () => router.push({ pathname: "/sections", params: { assign: cv.id } }) },
+    ], { subtitle: title(cv) });
   const pinMenu = (cv: Conv) => {
     const on = !pinnedIds.includes(cv.id);
     showSheet(title(cv), [
+      { label: "Move to section", icon: "list", hint: cv.section_id ? sections.find((x) => x.id === cv.section_id)?.name : undefined, onPress: () => setTimeout(() => sectionMenu(cv), 350) },
       {
         label: on ? "Pin chat" : "Unpin chat",
         icon: "pin",
@@ -117,7 +131,7 @@ export default function Chats() {
     const bold = cv.unread > 0 && !cv.muted;
     const other = cv.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : null;
     return (
-      <Pressable key={cv.id} onPress={() => open(cv)} onLongPress={() => pinMenu(cv)} accessibilityRole="button" accessibilityHint="Long-press to pin or unpin" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
+      <Pressable key={cv.id} onPress={() => open(cv)} onLongPress={() => pinMenu(cv)} accessibilityRole="button" accessibilityHint="Long-press to pin or move to a section" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.hover : "transparent" })}>
         {isChannel ? (
           <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
@@ -192,6 +206,12 @@ export default function Chats() {
           ) : null}
           {pinned.length > 0 && <SectionLabel>Pinned</SectionLabel>}
           {pinned.map(row)}
+          {bySection.map(({ sec, list }) => (list.length ? (
+            <View key={sec.id}>
+              <SectionLabel>{sec.name}</SectionLabel>
+              {list.map(row)}
+            </View>
+          ) : null))}
           {channels.length > 0 && <SectionLabel>Channels</SectionLabel>}
           {channels.map(row)}
           {dms.length > 0 && <SectionLabel>Direct messages</SectionLabel>}

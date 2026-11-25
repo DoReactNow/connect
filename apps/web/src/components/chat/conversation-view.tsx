@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { addMembersAction, followThreadAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, updateConversationAction } from "@/app/(app)/chat/actions";
+import { addMembersAction, createSectionAction, followThreadAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, setConversationSectionAction, updateConversationAction } from "@/app/(app)/chat/actions";
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { Modal } from "../modal";
@@ -435,7 +435,9 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
 /** Header chevron next to the name (design main.py → header "Channel options"). */
 function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: ConversationInfo; open: boolean; setOpen: (o: boolean) => void; muted: boolean; onDetails: () => void }) {
   const router = useRouter();
-  const { pinnedConvs, togglePinConv, refresh } = useChat();
+  const { pinnedConvs, togglePinConv, refresh, sections, conversations } = useChat();
+  const [sectionPick, setSectionPick] = useState(false);
+  const mySection = conversations.find((c) => c.id === info.id)?.section_id ?? null;
   const [, start] = useTransition();
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -457,6 +459,18 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
         <div role="menu" className="absolute top-full left-0 z-30 mt-1 w-[230px] rounded-xl border border-border bg-raised p-1 text-left shadow-overlay">
           {item(info.kind === "dm" ? "View profile" : "Details and members", onDetails)}
           {info.isMember && item(pinnedHere ? "Unpin from chat list" : "Pin to top of chat list", () => togglePinConv(info.id))}
+          {info.isMember && (
+            <button type="button" role="menuitem" onClick={() => setSectionPick(!sectionPick)} aria-expanded={sectionPick} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
+              <span className="flex-1">Move to section</span><Icon name={sectionPick ? "down" : "right"} size={14} className="text-muted" />
+            </button>
+          )}
+          {info.isMember && sectionPick && (
+            <div className="mb-1 ml-2 border-l border-border pl-1">
+              {sections.map((sec) => <span key={sec.id}>{item(`${mySection === sec.id ? "✓ " : ""}${sec.name}`, () => start(async () => { await setConversationSectionAction(info.id, mySection === sec.id ? null : sec.id); void refresh(); }))}</span>)}
+              {mySection && item("Back to the usual list", () => start(async () => { await setConversationSectionAction(info.id, null); void refresh(); }))}
+              {item("New section…", () => { const n = prompt("New section name (e.g. Night shift)"); if (n?.trim()) start(async () => { const r = await createSectionAction(n); if (r.ok) await setConversationSectionAction(info.id, r.data.id); else alert(r.error); void refresh(); }); })}
+            </div>
+          )}
           {info.isMember && item(muted ? "Unmute" : "Mute (only @mentions notify)", () => start(async () => { await muteAction(info.id, !muted); void refresh(); }))}
           {item("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`))}
           {item("Search in this conversation", () => router.push(`/search?in=${info.id}`))}

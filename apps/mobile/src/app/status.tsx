@@ -7,7 +7,7 @@ import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
 import { liveStatusText, PAUSE_TEXT, useMe } from "@/lib/me";
 import { rpc } from "@/lib/rpc";
-import { EMOJI, showSheet } from "@/lib/sheet";
+import { pickEmoji } from "@/lib/emoji-pick";
 import { daysIntoWeek } from "@/lib/dates";
 
 type S = "available" | "away" | "dnd";
@@ -72,7 +72,7 @@ export default function StatusSheet() {
       <ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{ flexGrow: 0, flexShrink: 1 }}>
         <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border2 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Pick an emoji" hitSlop={6} onPress={() => showSheet("Emoji", [], { emojiGrid: { emojis: ["🏝️", "🏠", "🚗", "🍽️", "🤒", "📅", "🎧", "✈️", "🌙", ...EMOJI], onPick: setEmoji } })}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Pick an emoji" hitSlop={6} onPress={() => pickEmoji("Status emoji", setEmoji)}>
               {emoji ? <Text style={{ fontSize: 20 }}>{emoji}</Text> : <Icon name="smile" size={22} color={c.muted} />}
             </Pressable>
             <TextInput accessibilityLabel="Custom status" value={text} onChangeText={setText} placeholder="What’s your status?" placeholderTextColor={c.muted} maxLength={80} style={{ flex: 1, color: c.text, fontSize: 15, letterSpacing: 0 }} />

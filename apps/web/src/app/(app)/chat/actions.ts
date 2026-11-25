@@ -4,6 +4,12 @@ import { and, eq } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import {
   ChatError,
+  createSection,
+  deleteSection,
+  moveSection,
+  renameSection,
+  saveDraft,
+  setConversationSection,
   cancelMessageReminder,
   createChannel,
   listMyReminders,
@@ -196,4 +202,27 @@ export async function setMyStatusAction(input: { status: "available" | "away" | 
       .onConflictDoUpdate({ target: [schema.memberStatus.organizationId, schema.memberStatus.userId], set: values });
     fx.emits.push({ rooms: [rooms.org(ctx.org.id)], event: RealtimeEvent.PresenceUpdate, payload: { userId: ctx.user.id, custom: { status: values.status, text, emoji: values.statusEmoji, expiresAt: expires?.toISOString() ?? null } } });
   });
+}
+
+// ───── Drafts that follow you between devices + custom sidebar sections (web + phone) ─────
+
+/** Save my unsent text for a message box (empty = clear). */
+export async function saveDraftAction(input: { conversationId: string; threadRootId?: string | null; body: string }) {
+  return chatAction(({ tx, fx, ctx }) => saveDraft(tx, fx, { organizationId: ctx.org.id, userId: ctx.user.id, conversationId: String(input.conversationId), threadRootId: input.threadRootId ? String(input.threadRootId) : null, body: String(input.body ?? "") }));
+}
+export async function createSectionAction(name: string) {
+  return chatAction(({ tx, fx, ctx }) => createSection(tx, fx, ctx.org.id, ctx.user.id, String(name)));
+}
+export async function renameSectionAction(id: string, name: string) {
+  return chatAction(({ tx, fx, ctx }) => renameSection(tx, fx, ctx.org.id, ctx.user.id, String(id), String(name)));
+}
+export async function deleteSectionAction(id: string) {
+  return chatAction(({ tx, fx, ctx }) => deleteSection(tx, fx, ctx.org.id, ctx.user.id, String(id)));
+}
+export async function moveSectionAction(id: string, dir: number) {
+  return chatAction(({ tx, fx, ctx }) => moveSection(tx, fx, ctx.org.id, ctx.user.id, String(id), Number(dir)));
+}
+/** Put a conversation in one of my sections (null = back to Channels / Direct messages). */
+export async function setConversationSectionAction(conversationId: string, sectionId: string | null) {
+  return chatAction(({ tx, fx, ctx }) => setConversationSection(tx, fx, ctx.org.id, ctx.user.id, String(conversationId), sectionId ? String(sectionId) : null));
 }

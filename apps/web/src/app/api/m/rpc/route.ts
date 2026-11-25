@@ -47,6 +47,12 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.reminders": chat.myRemindersAction,
   "chat.pinConversation": pins.pinConversationAction,
   "chat.save": pins.saveMessageAction, // (messageId, on) Save for later
+  "chat.draft": chat.saveDraftAction, // ({ conversationId, threadRootId?, body }) — empty body clears it
+  "chat.sectionCreate": chat.createSectionAction, // (name)
+  "chat.sectionRename": chat.renameSectionAction, // (id, name)
+  "chat.sectionDelete": chat.deleteSectionAction, // (id)
+  "chat.sectionMove": chat.moveSectionAction, // (id, -1 | 1)
+  "chat.setSection": chat.setConversationSectionAction, // (conversationId, sectionId | null)
   "chat.markUnread": chat.markUnreadAction, // (messageId)
   "chat.forward": chat.forwardMessageAction, // ({ messageId, conversationIds, note? })
   // leads

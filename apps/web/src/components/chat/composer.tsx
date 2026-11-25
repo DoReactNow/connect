@@ -7,7 +7,8 @@ import { quickAddAction } from "@/app/(app)/tasks/actions";
 import { useRealtime } from "../realtime-provider";
 import { Icon, type IconName } from "../icons";
 import { Avatar, useChat } from "./chat-shell";
-import { toStorage } from "./message-text";
+import { toComposer, toStorage } from "./message-text";
+import { EmojiPicker } from "./emoji-picker";
 import { plainLine, QUOTE_EVENT, type QuoteDetail } from "./message-item";
 import { shrinkImage } from "@/lib/shrink-image";
 
@@ -39,20 +40,25 @@ export function Composer({
   /** Thread replies: show "Also send to #channel" under the box. */
   alsoSendLabel?: string;
 }) {
-  const { me, people, names, teams } = useChat();
+  const { me, people, names, teams, drafts, saveDraft } = useChat();
   const [quote, setQuote] = useState<QuoteDetail | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
   const compact = variant === "compact";
   const { socket } = useRealtime();
   const draftKey = `connect.draft.${conversationId}.${threadRootId ?? "main"}`;
-  const [text, setText] = useState(() => {
+  // Draft: this browser's copy first (it's the newest here), else the one saved to the account from another device
+  const target = threadRootId ? `${conversationId}:${threadRootId}` : conversationId;
+  const [initial] = useState(() => {
+    let local = "";
     try {
-      return localStorage.getItem(draftKey) ?? "";
-    } catch {
-      return "";
-    }
+      local = localStorage.getItem(draftKey) ?? "";
+    } catch {}
+    if (local) return { text: local, picked: [] as { id: string; name: string }[] };
+    const server = drafts.get(target);
+    return server ? toComposer(server, names) : { text: "", picked: [] as { id: string; name: string }[] };
   });
-  const [picked, setPicked] = useState<{ id: string; name: string }[]>([]);
+  const [text, setText] = useState(initial.text);
+  const [picked, setPicked] = useState<{ id: string; name: string }[]>(initial.picked);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [mention, setMention] = useState<{ q: string; start: number } | null>(null);
   const [sel, setSel] = useState(0);
@@ -62,12 +68,31 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
 
+  // Save the draft here at once, and to the account after a short pause (so it follows me to the phone / desktop)
+  const lastSaved = useRef<string>(drafts.get(target) ?? "");
   useEffect(() => {
     try {
       if (text) localStorage.setItem(draftKey, text);
       else localStorage.removeItem(draftKey);
     } catch {}
-  }, [text, draftKey]);
+    const body = text.trim() ? toStorage(text, picked) : "";
+    if (body === lastSaved.current) return;
+    const t = setTimeout(() => {
+      lastSaved.current = body;
+      saveDraft(conversationId, threadRootId ?? null, body);
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [text, draftKey, picked, conversationId, threadRootId, saveDraft]);
+  // A draft written on another device shows up here if this box is still empty
+  const remote = drafts.get(target);
+  useEffect(() => {
+    if (!remote || text || document.activeElement === ta.current) return;
+    const c = toComposer(remote, names);
+    lastSaved.current = remote;
+    setText(c.text);
+    setPicked(c.picked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remote]);
 
   useEffect(() => {
     const el = ta.current;
@@ -365,13 +390,7 @@ export function Composer({
         {tool("plus", "Attach a file (up to 2 MB)", () => fileInput.current?.click())}
         <div className="relative">
           {tool("smile", "Emoji", () => setShowEmoji((s) => !s))}
-          {showEmoji && (
-            <div className="absolute bottom-full left-0 z-20 mb-1 grid w-[248px] grid-cols-8 gap-0.5 rounded-lg border border-border bg-raised p-2 shadow-overlay">
-              {EMOJI.map((em) => (
-                <button key={em} type="button" className="rounded p-1 text-[18px] hover:bg-hover" onClick={() => { setText((t) => t + em); setShowEmoji(false); ta.current?.focus(); }}>{em}</button>
-              ))}
-            </div>
-          )}
+          {showEmoji && <EmojiPicker className="absolute bottom-full left-0 mb-1" onClose={() => setShowEmoji(false)} onPick={(em) => { setText((t) => t + em); setShowEmoji(false); ta.current?.focus(); }} />}
         </div>
         {tool("at", "Mention someone", () => wrap(text && !/\s$/.test(text) ? " @" : "@", ""))}
         {!compact && tool("slash", "Commands (/task)", () => wrap(text ? "" : "/", ""))}

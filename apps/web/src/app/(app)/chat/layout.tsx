@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { isAdminRole, schema, withOrg } from "@connect/db";
-import { ensureDefaultChannels, listMyConversations } from "@connect/db/chat";
+import { ensureDefaultChannels, listDrafts, listMyConversations, listSections } from "@connect/db/chat";
 import { listPins } from "@connect/db/pins";
 import { ChatShell, type ConvRow } from "@/components/chat/chat-shell";
 import { orgDirectory, statusesOf } from "@/lib/chat";
@@ -16,6 +16,8 @@ export default async function ChatLayout({ children }: { children: React.ReactNo
     return {
       conversations: await listMyConversations(tx, org.id, user.id),
       pinned: await listPins(tx, org.id, user.id, "conversation"),
+      sections: await listSections(tx, org.id, user.id),
+      drafts: (await listDrafts(tx, org.id, user.id)).map((d) => ({ target: d.target, body: d.body })),
       people: await orgDirectory(tx, org.id),
       statuses: await statusesOf(tx, org.id),
       canCreate: role !== "guest" && (settings?.whoCanCreateChannels !== "admins" || isAdminRole(role)),
@@ -25,7 +27,7 @@ export default async function ChatLayout({ children }: { children: React.ReactNo
   return (
     // Full-width below the top bar
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 bg-bg md:top-0 md:left-16">
-      <ChatShell me={me} people={data.people} statuses={data.statuses} conversations={data.conversations as unknown as ConvRow[]} pinned={data.pinned} canCreateChannels={data.canCreate} isOrgAdmin={isAdminRole(role)}>
+      <ChatShell me={me} people={data.people} statuses={data.statuses} conversations={data.conversations as unknown as ConvRow[]} pinned={data.pinned} sections={data.sections} drafts={data.drafts} canCreateChannels={data.canCreate} isOrgAdmin={isAdminRole(role)}>
         {children}
       </ChatShell>
     </div>

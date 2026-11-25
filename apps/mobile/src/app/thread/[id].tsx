@@ -123,6 +123,7 @@ export default function Thread() {
           <Composer
             key={editing?.id ?? "new"}
             conversationId={root.conversationId}
+            threadRootId={root.id}
             placeholder="Reply…"
             editing={editing}
             allowTask={false}

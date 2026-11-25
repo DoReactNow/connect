@@ -362,6 +362,9 @@ export async function sendMessage(
     })
     .returning();
 
+  // Sent: my draft for this box (conversation or thread) is done (message_drafts)
+  await tx.delete(schema.messageDrafts).where(and(eq(schema.messageDrafts.organizationId, conv.organizationId), eq(schema.messageDrafts.userId, input.authorId), eq(schema.messageDrafts.target, root ? `${conv.id}:${root.id}` : conv.id)));
+
   if (attachmentIds.length) {
     const updated = await tx
       .update(schema.attachments)
@@ -611,6 +614,7 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     last_message_at: string | null;
     last_read_seq: number;
     muted: boolean;
+    section_id: string | null;
     unread: number;
     mentions: number;
     member_ids: string[];
@@ -619,7 +623,7 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     last_kind: string | null;
   }>(sql`
     select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, c.last_message_at,
-      m.last_read_seq, m.muted,
+      m.last_read_seq, m.muted, m.section_id,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
          and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId})) as unread,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
@@ -823,4 +827,111 @@ export async function listSaved(tx: Tx, organizationId: string, userId: string, 
       return { message: p, conversation: { id: p.conversationId, name: r.convName, kind: r.convKind } };
     })
     .sort((a, b) => order.get(b.message.id)! - order.get(a.message.id)!);
+}
+
+
+// ───────────── Drafts that follow you between devices, custom sidebar sections (migration 0022) ─────────────
+
+const UUID = /^[0-9a-f-]{36}$/i;
+/** "convId" or "convId:threadRootId" */
+export function draftTarget(conversationId: string, threadRootId?: string | null) {
+  return threadRootId ? `${conversationId}:${threadRootId}` : conversationId;
+}
+
+/** All my unsent drafts in this organisation (newest first). */
+export async function listDrafts(tx: Tx, organizationId: string, userId: string) {
+  return tx
+    .select({ target: schema.messageDrafts.target, conversationId: schema.messageDrafts.conversationId, body: schema.messageDrafts.body, updatedAt: schema.messageDrafts.updatedAt })
+    .from(schema.messageDrafts)
+    .where(and(eq(schema.messageDrafts.organizationId, organizationId), eq(schema.messageDrafts.userId, userId)))
+    .orderBy(desc(schema.messageDrafts.updatedAt))
+    .limit(200);
+}
+
+/** Save (or with an empty body, clear) my draft for one message box. Tells my other devices. */
+export async function saveDraft(tx: Tx, fx: ChatEffects, input: { organizationId: string; userId: string; conversationId: string; threadRootId?: string | null; body: string }) {
+  if (!UUID.test(input.conversationId) || (input.threadRootId && !UUID.test(input.threadRootId))) throw new ChatError("Conversation not found", 404);
+  const r = await readableConversation(tx, input.conversationId, input.userId);
+  if (!r?.member) throw new ChatError("Conversation not found", 404);
+  const target = draftTarget(input.conversationId, input.threadRootId);
+  const body = String(input.body ?? "").slice(0, MAX_MESSAGE_LENGTH);
+  if (!body.trim()) {
+    await tx.delete(schema.messageDrafts).where(and(eq(schema.messageDrafts.organizationId, input.organizationId), eq(schema.messageDrafts.userId, input.userId), eq(schema.messageDrafts.target, target)));
+  } else {
+    await tx
+      .insert(schema.messageDrafts)
+      .values({ organizationId: input.organizationId, userId: input.userId, target, conversationId: input.conversationId, body, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: [schema.messageDrafts.organizationId, schema.messageDrafts.userId, schema.messageDrafts.target], set: { body, updatedAt: new Date() } });
+  }
+  fx.emits.push({ rooms: [rooms.user(input.userId)], event: RealtimeEvent.ChatConversation, payload: { conversationId: input.conversationId, draft: true } });
+  return { target, body: body.trim() ? body : "" };
+}
+
+export const MAX_SECTIONS = 20;
+export async function listSections(tx: Tx, organizationId: string, userId: string) {
+  return tx
+    .select({ id: schema.chatSections.id, name: schema.chatSections.name, position: schema.chatSections.position })
+    .from(schema.chatSections)
+    .where(and(eq(schema.chatSections.organizationId, organizationId), eq(schema.chatSections.userId, userId)))
+    .orderBy(asc(schema.chatSections.position), asc(schema.chatSections.createdAt));
+}
+
+const sectionName = (raw: string) => {
+  const n = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!n) throw new ChatError("Give the section a name");
+  return n;
+};
+async function mySection(tx: Tx, organizationId: string, userId: string, id: string) {
+  if (!UUID.test(id)) throw new ChatError("Section not found", 404);
+  const s = await tx.query.chatSections.findFirst({ where: and(eq(schema.chatSections.id, id), eq(schema.chatSections.organizationId, organizationId), eq(schema.chatSections.userId, userId)) });
+  if (!s) throw new ChatError("Section not found", 404);
+  return s;
+}
+const sectionsChanged = (fx: ChatEffects, userId: string) => fx.emits.push({ rooms: [rooms.user(userId)], event: RealtimeEvent.ChatConversation, payload: { sections: true } });
+
+export async function createSection(tx: Tx, fx: ChatEffects, organizationId: string, userId: string, name: string) {
+  const list = await listSections(tx, organizationId, userId);
+  if (list.length >= MAX_SECTIONS) throw new ChatError(`You can have up to ${MAX_SECTIONS} sections`, 409);
+  const [row] = await tx.insert(schema.chatSections).values({ organizationId, userId, name: sectionName(name), position: (list.at(-1)?.position ?? -1) + 1 }).returning();
+  sectionsChanged(fx, userId);
+  return { id: row!.id, name: row!.name, position: row!.position };
+}
+
+export async function renameSection(tx: Tx, fx: ChatEffects, organizationId: string, userId: string, id: string, name: string) {
+  await mySection(tx, organizationId, userId, id);
+  await tx.update(schema.chatSections).set({ name: sectionName(name) }).where(eq(schema.chatSections.id, id));
+  sectionsChanged(fx, userId);
+}
+
+/** Delete a section; its conversations go back to Channels / Direct messages. */
+export async function deleteSection(tx: Tx, fx: ChatEffects, organizationId: string, userId: string, id: string) {
+  await mySection(tx, organizationId, userId, id);
+  await tx.update(schema.conversationMembers).set({ sectionId: null }).where(and(eq(schema.conversationMembers.userId, userId), eq(schema.conversationMembers.sectionId, id)));
+  await tx.delete(schema.chatSections).where(eq(schema.chatSections.id, id));
+  sectionsChanged(fx, userId);
+}
+
+/** Move a section up (-1) or down (+1). */
+export async function moveSection(tx: Tx, fx: ChatEffects, organizationId: string, userId: string, id: string, dir: number) {
+  const list = await listSections(tx, organizationId, userId);
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) throw new ChatError("Section not found", 404);
+  const j = i + (dir < 0 ? -1 : 1);
+  if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j]!, list[i]!];
+  for (const [k, sct] of list.entries()) await tx.update(schema.chatSections).set({ position: k }).where(eq(schema.chatSections.id, sct.id));
+  sectionsChanged(fx, userId);
+}
+
+/** Put one of my conversations in a section (or null = back to the usual groups). */
+export async function setConversationSection(tx: Tx, fx: ChatEffects, organizationId: string, userId: string, conversationId: string, sectionId: string | null) {
+  if (sectionId) await mySection(tx, organizationId, userId, sectionId);
+  if (!UUID.test(conversationId)) throw new ChatError("Conversation not found", 404);
+  const res = await tx
+    .update(schema.conversationMembers)
+    .set({ sectionId: sectionId || null })
+    .where(and(eq(schema.conversationMembers.conversationId, conversationId), eq(schema.conversationMembers.userId, userId)))
+    .returning({ c: schema.conversationMembers.conversationId });
+  if (!res.length) throw new ChatError("Conversation not found", 404);
+  sectionsChanged(fx, userId);
 }
