@@ -26,6 +26,10 @@ export type DesktopBridge = {
   returnToMain?: (path: string) => void;
   onUpdateReady?: (cb: (info: { version: string }) => void) => (() => void) | void;
   restartToUpdate?: () => void;
+  onIdle?: (cb: (idle: boolean) => void) => () => void;
+  idleState?: () => Promise<boolean>;
+  onDownloadDone?: (cb: (d: { id: string; name: string }) => void) => () => void;
+  openDownloads?: () => void;
   info?: () => Promise<{ version: string; platform: string; appUrl: string; updateReady?: string | null; keepOnTop?: boolean; fullscreen?: boolean }>;
 };
 

@@ -61,6 +61,16 @@ export function RealtimeProvider({ url, children }: { url: string; children: Rea
       clearTimeout(timer);
       timer = setTimeout(() => setIdle(true), IDLE_AFTER_MS);
     };
+    // Desktop app: the computer's own idle time and screen lock decide (you're not "away" while working in other apps)
+    const shell = (window as unknown as { connectDesktop?: { onIdle?: (cb: (v: boolean) => void) => () => void; idleState?: () => Promise<boolean> } }).connectDesktop;
+    if (shell?.onIdle) {
+      const stop = shell.onIdle((v) => setIdle(v));
+      void shell.idleState?.().then((v) => setIdle(Boolean(v))).catch(() => {});
+      return () => {
+        stop();
+        s.disconnect();
+      };
+    }
     const events = ["mousemove", "keydown", "pointerdown", "focus", "scroll"] as const;
     for (const e of events) window.addEventListener(e, activity, { passive: true });
     activity();

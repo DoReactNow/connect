@@ -2,7 +2,8 @@
  * Connect desktop (macOS + Windows): an Electron window around the web app with the native extras the
  * desktop boards ask for — tray/menu-bar icon + unread badge, native notifications (reply / Mark read / Accept),
  * status + organisation + pause from the tray, one running copy, connect:// links, pop-out windows,
- * a custom Windows title bar, an offline screen and auto-update.
+ * a custom Windows title bar, an offline screen and auto-update. extras.ts: auto-away when the computer is idle or
+ * locked, open at login, find in page (⌘F) and a Downloads window.
  *
  * Web app ⇄ shell bridge: preload.ts exposes window.connectDesktop (badge, notifications, title, tray context,
  * commands, pop-out pin / return, update). The page side lives in apps/web/src/components/desktop/*.
@@ -16,6 +17,7 @@ import path from "node:path";
 import { deepLinkToPath, PROTOCOL, safePath } from "./links";
 import { chatTarget, notificationButtons, taskKey, type NoteAction } from "./actions";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
+import { openAtLogin, openDownloads, openFind, setOpenAtLogin, setupDownloads, setupIdle, startedHidden } from "./extras";
 
 const APP_URL = new URL(process.env.CONNECT_URL || argValue("--url") || "https://app.jdconnect.in");
 const ORIGIN = APP_URL.origin;
@@ -194,7 +196,10 @@ function createWindow() {
     webPreferences: webPrefs(),
   });
   guard(win);
-  win.once("ready-to-show", () => win?.show());
+  const hidden = startedHidden() && !pendingPath; // opened by the computer at login: stay in the tray / menu bar
+  win.once("ready-to-show", () => {
+    if (!hidden) win?.show();
+  });
   win.on("close", (e) => {
     try {
       fs.writeFileSync(stateFile(), JSON.stringify(win!.getBounds()));
@@ -384,6 +389,8 @@ function refreshTray() {
         },
       })),
     },
+    { label: "Downloads", click: openDownloads },
+    { label: "Open at login", type: "checkbox", checked: openAtLogin(), click: (item) => { setOpenAtLogin(item.checked); refreshTray(); createMenu(); } },
     ...(updateReady ? [{ type: "separator" as const }, { label: `Restart to update (Connect ${updateReady})`, click: restartToUpdate }] : []),
     { type: "separator" },
     { label: "Quit Connect", accelerator: isMac ? "Cmd+Q" : "Alt+F4", click: () => { quitting = true; app.quit(); } },
@@ -515,12 +522,46 @@ ipcMain.on("connect:return-main", (e, p: unknown) => {
 
 function createMenu() {
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac ? [{ role: "appMenu" as const }] : []),
-    { role: "editMenu" },
+    ...(isMac
+      ? [{
+          label: app.name,
+          submenu: [
+            { role: "about" as const },
+            { type: "separator" as const },
+            { label: "Open at Login", type: "checkbox" as const, checked: openAtLogin(), click: (item: Electron.MenuItem) => { setOpenAtLogin(item.checked); refreshTray(); } },
+            { type: "separator" as const },
+            { role: "services" as const },
+            { type: "separator" as const },
+            { role: "hide" as const },
+            { role: "hideOthers" as const },
+            { role: "unhide" as const },
+            { type: "separator" as const },
+            { role: "quit" as const },
+          ],
+        }]
+      : []),
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "selectAll" },
+        { type: "separator" },
+        // Find in page: a small bar over the top-right of the window (extras.ts → static/find.html)
+        { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => openFind(BrowserWindow.getFocusedWindow() ?? win) },
+        ...(!isMac ? [{ type: "separator" as const }, { label: "Open at login", type: "checkbox" as const, checked: openAtLogin(), click: (item: Electron.MenuItem) => { setOpenAtLogin(item.checked); refreshTray(); } }] : []),
+      ],
+    },
     {
       label: "View",
       submenu: [
         { label: "Pop out this conversation", accelerator: "CmdOrCtrl+Shift+O", click: popOut },
+        { label: "Downloads", accelerator: isMac ? "Cmd+Shift+J" : "Ctrl+Shift+J", click: openDownloads },
         { type: "separator" },
         { role: "reload" },
         { role: "forceReload" },
@@ -583,6 +624,8 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   setupUpdates();
+  setupIdle(); // auto-away from the computer's idle time / screen lock
+  setupDownloads(() => win);
   setInterval(() => {
     if (pausedUntil !== null && !paused()) {
       pausedUntil = null; // pause ran out

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Downloads</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Downloads (⌘⇧J / Ctrl+Shift+J): files saved from Connect, newest first. */
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--c-bg); color: var(--c-text); display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+  html[data-mac] header { padding-top: 14px; }
+  h1 { margin: 0; flex: 1; font-size: 17px; font-weight: 700; }
+  .link { border: 0; background: none; color: var(--c-brand-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+  .link:hover { background: var(--c-hover); }
+  ul { list-style: none; margin: 0; padding: 0 10px 12px; overflow-y: auto; flex: 1; }
+  li { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; }
+  li:hover { background: var(--c-hover); }
+  .icon { width: 36px; height: 36px; flex: none; border-radius: 9px; background: var(--c-tint); color: var(--c-brand-text); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+  .main { flex: 1; min-width: 0; }
+  .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .name.open { cursor: pointer; }
+  .name.open:hover { text-decoration: underline; }
+  .meta { font-size: 12px; color: var(--c-text2); font-variant-numeric: tabular-nums; }
+  .meta.bad { color: var(--c-danger); }
+  .bar { height: 4px; border-radius: 2px; background: var(--c-border); margin-top: 6px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--c-brand); }
+  .act { border: 0; background: none; color: var(--c-text2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 6px 8px; border-radius: 7px; white-space: nowrap; }
+  .act:hover { background: var(--c-surface); color: var(--c-text); }
+  .empty { margin: auto; text-align: center; color: var(--c-muted); padding: 40px 20px; }
+  button:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Downloads</h1>
+  <button class="link" id="folder" type="button">Open folder</button>
+  <button class="link" id="clear" type="button">Clear list</button>
+</header>
+<ul id="list" aria-label="Downloads"></ul>
+<p class="empty" id="empty" hidden>Files you download from Connect show up here.<br>They’re saved in your Downloads folder.</p>
+<script>
+  const t = window.connectTool;
+  if (t.platform === "darwin") document.documentElement.dataset.mac = "";
+  const list = document.getElementById("list");
+  const empty = document.getElementById("empty");
+  const size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  const when = (ms) => new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function render(items) {
+    list.textContent = "";
+    empty.hidden = items.length > 0;
+    for (const d of items) {
+      const li = el("li");
+      const ext = (d.name.split(".").pop() || "file").slice(0, 4);
+      li.append(el("div", "icon", ext));
+      const main = el("div", "main");
+      const name = el("div", "name" + (d.state === "completed" ? " open" : ""), d.name);
+      if (d.state === "completed") { name.title = "Open"; name.onclick = () => t.open(d.id); }
+      main.append(name);
+      if (d.state === "progressing") {
+        main.append(el("div", "meta", d.total ? `${size(d.received)} of ${size(d.total)}` : size(d.received)));
+        const bar = el("div", "bar"); const fill = el("span"); fill.style.width = d.total ? Math.round((d.received / d.total) * 100) + "%" : "30%"; bar.append(fill); main.append(bar);
+      } else {
+        const bad = d.state !== "completed";
+        main.append(el("div", "meta" + (bad ? " bad" : ""), bad ? (d.state === "cancelled" ? "Cancelled" : "Failed — try again") : `${size(d.total || d.received)} · ${when(d.doneAt || d.startedAt)}`));
+      }
+      li.append(main);
+      if (d.state === "progressing") { const b = el("button", "act", "Cancel"); b.type = "button"; b.onclick = () => t.cancel(d.id); li.append(b); }
+      else if (d.state === "completed") { const b = el("button", "act", "Show in folder"); b.type = "button"; b.onclick = () => t.show(d.id); li.append(b); }
+      list.append(li);
+    }
+  }
+  document.getElementById("folder").onclick = () => t.folder();
+  document.getElementById("clear").onclick = () => t.clear();
+  t.onDownloads(render);
+  t.downloads().then(render);
+</script>
+</body>
+</html>

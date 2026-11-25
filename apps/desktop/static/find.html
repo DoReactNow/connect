@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Find</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Find in page (⌘F / Ctrl+F). Drawn by the shell over the top-right of the window. */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font: 13px/1 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--c-text); padding: 4px; box-sizing: border-box; }
+  .bar { height: 40px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border-radius: 10px; background: var(--c-raised); border: 1px solid var(--c-border2); box-shadow: 0 6px 20px rgba(20, 24, 36, .14); }
+  input { flex: 1; min-width: 0; height: 28px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--c-text); }
+  .count { color: var(--c-muted); font-variant-numeric: tabular-nums; white-space: nowrap; padding: 0 4px; }
+  .count.none { color: var(--c-danger); }
+  button { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--c-text2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  button:hover { background: var(--c-hover); color: var(--c-text); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 1px; }
+  .sep { width: 1px; height: 18px; background: var(--c-border); margin: 0 2px; }
+</style>
+</head>
+<body>
+<div class="bar" role="search">
+  <input id="q" type="text" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false">
+  <span id="count" class="count" aria-live="polite"></span>
+  <span class="sep" aria-hidden="true"></span>
+  <button id="prev" type="button" aria-label="Previous match" title="Previous (Shift+Enter)">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+  </button>
+  <button id="next" type="button" aria-label="Next match" title="Next (Enter)">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <button id="close" type="button" aria-label="Close find" title="Close (Esc)">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
+</div>
+<script>
+  const t = window.connectTool;
+  const q = document.getElementById("q");
+  const count = document.getElementById("count");
+  let timer;
+  const run = (opts) => t.find(q.value, opts || {});
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => run({}), 120); });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); run({ forward: !e.shiftKey, next: true }); }
+    if (e.key === "Escape") { e.preventDefault(); t.closeFind(); }
+  });
+  document.getElementById("next").onclick = () => run({ forward: true, next: true });
+  document.getElementById("prev").onclick = () => run({ forward: false, next: true });
+  document.getElementById("close").onclick = () => t.closeFind();
+  t.onFindResult((r) => {
+    if (!q.value) { count.textContent = ""; count.className = "count"; return; }
+    count.textContent = r.matches ? `${r.active} of ${r.matches}` : "No matches";
+    count.className = r.matches ? "count" : "count none";
+  });
+  t.onFindFocus(() => { q.focus(); q.select(); if (q.value) run({}); });
+  q.focus();
+</script>
+</body>
+</html>

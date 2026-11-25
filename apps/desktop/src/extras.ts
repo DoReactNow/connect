@@ -1,0 +1,246 @@
+/**
+ * Desktop extras from the Slack / Cliq gap list (docs/COMPARE_SLACK_CLIQ.md):
+ *  - Auto-away: idle for 10 minutes on the whole computer (not just this window), or screen locked / asleep.
+ *  - Open at login (off until the person turns it on; starts quietly in the tray / menu bar).
+ *  - Find in page (⌘F / Ctrl+F): a small bar drawn by the shell (static/find.html), so it never matches itself.
+ *  - Downloads: saved straight to the Downloads folder (never overwriting), a Downloads window
+ *    (static/downloads.html, ⌘⇧J / Ctrl+Shift+J) with Open / Show in folder / Cancel, and a "Downloaded" notice.
+ */
+import { app, BrowserWindow, ipcMain, Notification, powerMonitor, session, shell, WebContentsView, type DownloadItem, type WebContents } from "electron";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const STATIC = path.join(__dirname, "..", "static");
+const isMac = process.platform === "darwin";
+const toolPrefs = () => ({ preload: path.join(__dirname, "tools-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true });
+
+// ---------- settings (userData/settings.json) ----------
+
+type Settings = { openAtLogin?: boolean };
+const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
+function readSettings(): Settings {
+  try {
+    return JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Settings;
+  } catch {
+    return {};
+  }
+}
+function writeSettings(s: Settings) {
+  try {
+    fs.writeFileSync(settingsFile(), JSON.stringify(s));
+  } catch {}
+}
+
+// ---------- auto-away ----------
+
+export const IDLE_SECONDS = 10 * 60; // same 10 minutes as the website
+let idle = false;
+const idleListeners = new Set<(v: boolean) => void>();
+
+function setIdle(v: boolean) {
+  if (v === idle) return;
+  idle = v;
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("connect:idle", v);
+  idleListeners.forEach((l) => l(v));
+}
+const check = () => setIdle(powerMonitor.getSystemIdleTime() >= IDLE_SECONDS || powerMonitor.getSystemIdleState(IDLE_SECONDS) === "locked");
+
+export function setupIdle() {
+  setInterval(check, 15_000);
+  powerMonitor.on("lock-screen", () => setIdle(true));
+  powerMonitor.on("suspend", () => setIdle(true));
+  powerMonitor.on("unlock-screen", check);
+  powerMonitor.on("resume", check);
+  // New windows (and reloads) ask for the current state once
+  ipcMain.handle("connect:idle-state", () => idle);
+}
+export const onIdleChange = (l: (v: boolean) => void) => idleListeners.add(l);
+
+// ---------- open at login ----------
+
+const linuxAutostart = () => path.join(os.homedir(), ".config", "autostart", "in.jdconnect.desktop.desktop");
+
+export function openAtLogin(): boolean {
+  if (process.platform === "linux") return fs.existsSync(linuxAutostart());
+  return app.getLoginItemSettings().openAtLogin;
+}
+
+export function setOpenAtLogin(on: boolean) {
+  writeSettings({ ...readSettings(), openAtLogin: on });
+  if (process.platform === "linux") {
+    // Electron can't do this on Linux; the freedesktop autostart folder does the same job
+    try {
+      if (on) {
+        fs.mkdirSync(path.dirname(linuxAutostart()), { recursive: true });
+        fs.writeFileSync(linuxAutostart(), `[Desktop Entry]\nType=Application\nName=Connect\nExec="${process.execPath}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
+      } else fs.rmSync(linuxAutostart(), { force: true });
+    } catch {}
+    return;
+  }
+  app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] }); // Windows passes --hidden; macOS reports wasOpenedAtLogin
+}
+
+/** Started by the computer at login: stay in the tray instead of opening the window. */
+export const startedHidden = () => process.argv.includes("--hidden") || (isMac && app.getLoginItemSettings().wasOpenedAtLogin);
+
+// ---------- find in page ----------
+
+const finders = new WeakMap<BrowserWindow, WebContentsView>();
+const FIND_W = 360;
+const FIND_H = 48;
+
+function place(win: BrowserWindow, view: WebContentsView) {
+  const [w] = win.getContentSize();
+  // Just under the conversation header + tabs, so the header buttons (search, pins, members) stay clickable
+  view.setBounds({ x: Math.max(8, w - FIND_W - 16), y: process.platform === "win32" ? 160 : 124, width: FIND_W, height: FIND_H });
+}
+
+export function openFind(win: BrowserWindow | null) {
+  if (!win || win.isDestroyed()) return;
+  let view = finders.get(win);
+  if (!view) {
+    view = new WebContentsView({ webPreferences: toolPrefs() });
+    view.setBackgroundColor("#00000000");
+    finders.set(win, view);
+    const page = win.webContents;
+    const v = view;
+    page.on("found-in-page", (_e, r) => {
+      if (!v.webContents.isDestroyed()) v.webContents.send("connect:find-result", { active: r.activeMatchOrdinal, matches: r.matches });
+    });
+    win.on("resize", () => place(win, v));
+    page.on("did-start-navigation", (_e, _url, inPlace, isMainFrame) => {
+      if (isMainFrame && !inPlace) closeFind(win); // a new page: old matches are gone
+    });
+    void v.webContents.loadFile(path.join(STATIC, "find.html"));
+  }
+  if (!win.contentView.children.includes(view)) win.contentView.addChildView(view);
+  place(win, view);
+  view.webContents.focus();
+  view.webContents.send("connect:find-focus");
+}
+
+function closeFind(win: BrowserWindow) {
+  const view = finders.get(win);
+  if (!view) return;
+  if (!win.webContents.isDestroyed()) win.webContents.stopFindInPage("clearSelection");
+  if (win.contentView.children.includes(view)) win.contentView.removeChildView(view);
+  win.webContents.focus();
+}
+
+const winOfFinder = (wc: WebContents) => BrowserWindow.getAllWindows().find((w) => finders.get(w)?.webContents === wc) ?? null;
+
+ipcMain.on("connect:find", (e, raw: unknown) => {
+  const win = winOfFinder(e.sender);
+  const o = (raw ?? {}) as { text?: unknown; forward?: unknown; next?: unknown };
+  const text = typeof o.text === "string" ? o.text.slice(0, 200) : "";
+  if (!win) return;
+  if (!text) {
+    win.webContents.stopFindInPage("clearSelection");
+    e.sender.send("connect:find-result", { active: 0, matches: 0 });
+    return;
+  }
+  // Electron: findNext = "start a new search" (typing); false = go to the next / previous match (Enter, arrows)
+  win.webContents.findInPage(text, { forward: o.forward !== false, findNext: !o.next });
+});
+ipcMain.on("connect:find-close", (e) => {
+  const win = winOfFinder(e.sender);
+  if (win) closeFind(win);
+});
+
+// ---------- downloads ----------
+
+type Dl = { id: string; name: string; path: string; url: string; total: number; received: number; state: "progressing" | "completed" | "cancelled" | "interrupted"; startedAt: number; doneAt?: number };
+const downloads: Dl[] = [];
+const items = new Map<string, DownloadItem>();
+let dlWin: BrowserWindow | null = null;
+const dlFile = () => path.join(app.getPath("userData"), "downloads.json");
+
+function saveDownloads() {
+  try {
+    fs.writeFileSync(dlFile(), JSON.stringify(downloads.filter((d) => d.state !== "progressing").slice(0, 50)));
+  } catch {}
+}
+function pushDownloads() {
+  if (dlWin && !dlWin.isDestroyed()) dlWin.webContents.send("connect:downloads", downloads);
+}
+
+/** "report.pdf" → "report (1).pdf" while a file with that name already exists. */
+function freePath(dir: string, name: string) {
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").slice(0, 180) || "download";
+  const ext = path.extname(clean);
+  const base = clean.slice(0, clean.length - ext.length);
+  let p = path.join(dir, clean);
+  for (let i = 1; fs.existsSync(p) || downloads.some((d) => d.path === p && d.state === "progressing"); i++) p = path.join(dir, `${base} (${i})${ext}`);
+  return p;
+}
+
+export function setupDownloads(mainWindow: () => BrowserWindow | null) {
+  try {
+    downloads.push(...(JSON.parse(fs.readFileSync(dlFile(), "utf8")) as Dl[]).filter((d) => d && typeof d.path === "string"));
+  } catch {}
+  session.defaultSession.on("will-download", (_e, item) => {
+    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+    const target = freePath(app.getPath("downloads"), item.getFilename());
+    item.setSavePath(target); // straight to Downloads, no save dialog (like Slack and Cliq)
+    const d: Dl = { id, name: path.basename(target), path: target, url: item.getURL(), total: item.getTotalBytes(), received: 0, state: "progressing", startedAt: Date.now() };
+    downloads.unshift(d);
+    if (downloads.length > 100) downloads.length = 100;
+    items.set(id, item);
+    pushDownloads();
+    item.on("updated", (_ev, state) => {
+      d.received = item.getReceivedBytes();
+      d.total = item.getTotalBytes();
+      if (state === "interrupted") d.state = "interrupted";
+      pushDownloads();
+    });
+    item.once("done", (_ev, state) => {
+      items.delete(id);
+      d.state = state;
+      d.received = item.getReceivedBytes();
+      d.doneAt = Date.now();
+      saveDownloads();
+      pushDownloads();
+      const w = mainWindow();
+      if (state === "completed") {
+        if (isMac) app.dock?.downloadFinished(target);
+        if (Notification.isSupported() && !(w?.isFocused() ?? false)) {
+          const n = new Notification({ title: "Downloaded", body: `${d.name} is in your Downloads folder.` });
+          n.on("click", () => shell.showItemInFolder(target));
+          n.show();
+        }
+        w?.webContents.send("connect:download-done", { id, name: d.name });
+      }
+    });
+  });
+
+  ipcMain.handle("connect:downloads-list", () => downloads);
+  ipcMain.on("connect:download-open", (_e, id: unknown) => {
+    const d = downloads.find((x) => x.id === id);
+    if (d && d.state === "completed" && fs.existsSync(d.path)) void shell.openPath(d.path);
+  });
+  ipcMain.on("connect:download-show", (_e, id: unknown) => {
+    const d = downloads.find((x) => x.id === id);
+    if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
+    else void shell.openPath(app.getPath("downloads"));
+  });
+  ipcMain.on("connect:download-cancel", (_e, id: unknown) => items.get(String(id))?.cancel());
+  ipcMain.on("connect:downloads-clear", () => {
+    for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i]!.state !== "progressing") downloads.splice(i, 1);
+    saveDownloads();
+    pushDownloads();
+  });
+  ipcMain.on("connect:downloads-folder", () => void shell.openPath(app.getPath("downloads")));
+  ipcMain.on("connect:downloads-window", () => openDownloads());
+}
+
+export function openDownloads() {
+  if (dlWin && !dlWin.isDestroyed()) {
+    dlWin.show();
+    dlWin.focus();
+    return;
+  }
+  dlWin = new BrowserWindow({ width: 440, height: 520, minWidth: 360, minHeight: 300, title: "Downloads", autoHideMenuBar: true, webPreferences: toolPrefs() });
+  dlWin.on("closed", () => (dlWin = null));
+  void dlWin.loadFile(path.join(STATIC, "downloads.html"));
+}

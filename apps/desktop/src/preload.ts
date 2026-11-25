@@ -44,6 +44,12 @@ contextBridge.exposeInMainWorld("connectDesktop", {
   openStatus: () => ipcRenderer.send("connect:open-status"),
   /** Offline screen: save the connection log to a file. */
   saveLog: (text: string) => ipcRenderer.invoke("connect:save-log", String(text ?? "")) as Promise<boolean>,
+  /** Auto-away: true after 10 minutes without keyboard / mouse anywhere on the computer, or when it's locked / asleep. */
+  onIdle: (cb: (idle: boolean) => void) => listen("connect:idle", cb),
+  idleState: () => ipcRenderer.invoke("connect:idle-state") as Promise<boolean>,
+  /** A download finished (the shell saved it to Downloads); the page can show a small notice. */
+  onDownloadDone: (cb: (d: { id: string; name: string }) => void) => listen("connect:download-done", cb),
+  openDownloads: () => ipcRenderer.send("connect:downloads-window"),
   info: () =>
     ipcRenderer.invoke("connect:info") as Promise<{ version: string; platform: string; appUrl: string; updateReady: string | null; keepOnTop: boolean; fullscreen: boolean }>,
 });
