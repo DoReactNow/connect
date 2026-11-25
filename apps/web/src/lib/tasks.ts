@@ -3,6 +3,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { isAdminRole, schema, withOrg, type Tx } from "@connect/db";
 import { TaskError, newTaskEffects, viewerFor, type TaskEffects, type Viewer } from "@connect/db/tasks";
 import { ChatError } from "@connect/db/chat";
+import { hiddenEmailIds } from "@connect/db/people";
 import { runTaskEffects } from "./effects";
 import { requireOrg } from "./session";
 
@@ -33,10 +34,11 @@ export async function taskAction<T>(fn: (a: { tx: Tx; fx: TaskEffects; ctx: Task
   }
 }
 
-export async function teamsAndPeople(tx: Tx, orgId: string) {
+/** People, teams and projects for task screens. With `viewer`, hidden emails (privacy choice) come back blank. */
+export async function teamsAndPeople(tx: Tx, orgId: string, viewer?: { userId: string; role?: string | null }) {
   const [people, teams, projects] = await Promise.all([
     tx
-      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.members.role })
+      .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, role: schema.members.role, image: schema.users.image })
       .from(schema.members)
       .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
       .where(and(eq(schema.members.organizationId, orgId), isNull(schema.members.deactivatedAt))) // deactivated people can't be picked
@@ -44,7 +46,8 @@ export async function teamsAndPeople(tx: Tx, orgId: string) {
     tx.select().from(schema.teams).where(eq(schema.teams.organizationId, orgId)).orderBy(asc(schema.teams.name)),
     tx.select().from(schema.projects).where(eq(schema.projects.organizationId, orgId)).orderBy(asc(schema.projects.name)),
   ]);
-  return { people: people.map((p) => ({ ...p, name: p.name || p.email })), teams, projects };
+  const hidden = viewer ? await hiddenEmailIds(tx, orgId, viewer) : new Set<string>();
+  return { people: people.map((p) => ({ ...p, name: p.name || (hidden.has(p.id) ? p.email.split("@")[0]! : p.email), email: hidden.has(p.id) ? "" : p.email })), teams, projects };
 }
 
 /** "2026-11-27T17:00" typed in `tz` → Date (UTC). */

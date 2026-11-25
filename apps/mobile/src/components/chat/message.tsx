@@ -170,6 +170,8 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const preview = !m.deletedAt ? ((m.data as { preview?: Preview } | null)?.preview ?? null) : null;
   const fwd = !m.deletedAt ? ((m.data as { forwarded?: Forwarded } | null)?.forwarded ?? null) : null;
   const author = own ? t("common.you") : bot ? t("chat.bot", { name: bot }) : name(m.authorId ?? "");
+  // Tap someone's photo or name → their profile (long-press still opens the message menu)
+  const openAuthor = () => m.authorId && go("/person/[id]", { id: m.authorId, name: name(m.authorId) });
   const bubbleIn = { alignSelf: "flex-start", maxWidth: "100%", backgroundColor: c.raised, borderWidth: 1, borderColor: c.border, borderRadius: 14, borderTopLeftRadius: compact ? 14 : 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
   const bubbleOut = { alignSelf: "flex-end", maxWidth: "100%", backgroundColor: c.brand, borderRadius: 14, borderBottomRightRadius: 4, paddingHorizontal: 14, paddingVertical: 9 } as const;
   const content = m.deletedAt ? (
@@ -262,11 +264,15 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   }
   return (
     <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
-      {compact ? <View style={{ width: 36 }} /> : <Avatar id={m.authorId ?? m.id} name={bot ?? name(m.authorId ?? "")} size={36} presence={presence} ring={c.well} />}
+      {compact ? <View style={{ width: 36 }} /> : m.authorId ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("profile.view")} accessibilityHint={author} hitSlop={4} onPress={openAuthor} onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300}>
+          <Avatar id={m.authorId} name={name(m.authorId)} size={36} presence={presence} ring={c.well} />
+        </Pressable>
+      ) : <Avatar id={m.id} name={bot ?? name("")} size={36} presence={presence} ring={c.well} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         {!compact && (
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 3 }}>
-            <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1}>{author}</Text>
+            <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1} onPress={m.authorId ? openAuthor : undefined} onLongPress={() => !m.deletedAt && onLongPress(m)} suppressHighlighting>{author}</Text>
             <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
           </View>
         )}

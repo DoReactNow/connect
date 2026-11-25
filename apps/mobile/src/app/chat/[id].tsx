@@ -425,7 +425,9 @@ export default function Conversation() {
           headerBackTitle: t("tabs.chats"),
           headerRight: () => <IconButton icon="more" label={t("chat.options")} onPress={menu} />,
           headerTitle: () => (
-            <View style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
+            <Pressable disabled={!otherId} accessibilityRole={otherId ? "button" : undefined} accessibilityHint={otherId ? t("profile.view") : undefined} hitSlop={6}
+              onPress={() => otherId && router.push({ pathname: "/person/[id]" as never, params: { id: otherId, name: title ?? "" } as never })}
+              style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
               <T size={17} weight="700" numberOfLines={1}>{title ?? t("common.conversation")}</T>
               {subtitle ? (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
@@ -433,7 +435,7 @@ export default function Conversation() {
                   <T size={12} tone="text2" numberOfLines={1}>{subtitle}</T>
                 </View>
               ) : null}
-            </View>
+            </Pressable>
           ),
         }}
       />

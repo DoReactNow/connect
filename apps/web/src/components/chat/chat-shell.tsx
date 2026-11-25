@@ -86,6 +86,10 @@ export type MentionTeam = { id: string; name: string; members: number };
 export const sidebarRooms = new Set<string>();
 const PIN_KEY = "connect.pinnedConversations"; // old browser-only pins, moved to the account on first load
 const Ctx = createContext<ChatCtx | null>(null);
+/** The chat context when inside ChatShell, else null (e.g. the profile preview on Settings → Profile). */
+export function useChatMaybe() {
+  return useContext(Ctx);
+}
 export function useChat() {
   const c = useContext(Ctx);
   if (!c) throw new Error("useChat outside ChatShell");
@@ -125,14 +129,20 @@ export function StatusDot({ dot, size = 9, ring = "border-surface", className = 
   );
 }
 
-export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, "id" | "name"> | null; size?: number; presence?: Dot }) {
+/** A person's photo (when they've added one) or coloured initials, with an optional presence dot. */
+export function Avatar({ person, size = 32, presence }: { person?: (Pick<Person, "id" | "name"> & { image?: string | null }) | null; size?: number; presence?: Dot }) {
   const name = person?.name ?? "?";
   const tone = PALETTE[(person?.id ?? name).split("").reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <span className={`inline-flex h-full w-full items-center justify-center rounded-full font-bold ${tone}`} style={{ fontSize: Math.max(10, size * 0.38) }}>
-        {initials(name)}
-      </span>
+      {person?.image ? (
+        // eslint-disable-next-line @next/next/no-img-element -- signed-in avatar route, already small
+        <img src={person.image} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false} className="h-full w-full rounded-full bg-well object-cover" />
+      ) : (
+        <span className={`inline-flex h-full w-full items-center justify-center rounded-full font-bold ${tone}`} style={{ fontSize: Math.max(10, size * 0.38) }}>
+          {initials(name)}
+        </span>
+      )}
       {presence && <StatusDot dot={presence} size={Math.max(9, size * 0.32)} className="absolute -right-0.5 -bottom-0.5" />}
     </span>
   );
@@ -140,16 +150,18 @@ export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, 
 
 /** Presence dot to show for a person: their own Busy / Do not disturb / Away wins over the connection state; Invisible only for yourself. */
 export function usePresenceOf() {
-  const { presence, statuses, me } = useChat();
-  return (id: string): Dot => {
-    const s = statuses[id]?.status;
-    if (s === "invisible" && id === me.id) return "invisible";
-    if (s === "dnd") return "dnd";
-    if (s === "busy") return "busy";
-    const p = presence[id] ?? "offline";
-    if (s === "away" && p !== "offline") return "idle";
-    return p;
-  };
+  const c = useChat();
+  return (id: string): Dot => presenceFrom(c, id);
+}
+/** Same rule as usePresenceOf, for code that may run outside ChatShell (pass the context from useChatMaybe). */
+export function presenceFrom({ presence, statuses, me }: Pick<ChatCtx, "presence" | "statuses" | "me">, id: string): Dot {
+  const s = statuses[id]?.status;
+  if (s === "invisible" && id === me.id) return "invisible";
+  if (s === "dnd") return "dnd";
+  if (s === "busy") return "busy";
+  const p = presence[id] ?? "offline";
+  if (s === "away" && p !== "offline") return "idle";
+  return p;
 }
 
 /** "Out of office until 28 Nov" chip (DM header, profile). */

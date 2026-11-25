@@ -439,7 +439,18 @@ export async function searchEverything(tx: Tx, organizationId: string, v: Viewer
         .where(
           and(
             eq(schema.members.organizationId, organizationId),
-            or(ilike(schema.users.name, like(q)), ilike(schema.users.email, like(q)), ilike(schema.memberProfiles.title, like(q))),
+            or(
+              ilike(schema.users.name, like(q)),
+              ilike(schema.memberProfiles.title, like(q)),
+              ilike(schema.memberProfiles.department, like(q)),
+              // Email only when the person shows it (Settings → Profile → who can see it), or to admins / themselves
+              and(
+                ilike(schema.users.email, like(q)),
+                ["owner", "admin"].includes(v.role)
+                  ? undefined
+                  : sql`(coalesce(${schema.memberProfiles.emailVisibility}, 'everyone') = 'everyone' or ${schema.users.id} = ${me})`,
+              ),
+            ),
             guest
               ? sql`(${schema.users.id} = ${me} or exists (select 1 from conversation_members a join conversation_members b on a.conversation_id = b.conversation_id
                     where a.user_id = ${me} and b.user_id = ${schema.users.id} and a.organization_id = ${organizationId}))`

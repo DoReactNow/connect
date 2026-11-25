@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { createContext, useContext, useEffect, useState } from "react";
+import { setPhotos } from "./avatars";
 import { setTimePrefs } from "./dates";
 import { useApi } from "./use-api";
 import { setAppearancePrefs } from "./appearance-prefs";
@@ -14,7 +15,7 @@ export type StatusKind = "available" | "away" | "busy" | "dnd" | "invisible";
 /** "Available", "Busy"… in the person's language (status.kinds in lib/i18n). */
 export const statusLabel = (k: StatusKind) => t(`status.kinds.${k}`);
 export type Me = {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; image?: string | null; title?: string | null; department?: string | null };
   org: { id: string; name: string; role: string };
   orgs: { id: string; name: string; role: string }[];
   role: string;
@@ -50,7 +51,7 @@ export const liveStatusText = (me: Me | null) => {
   if (st.expiresAt && new Date(st.expiresAt).getTime() < Date.now()) return null;
   return st.text;
 };
-export type Person ={ id: string; name: string; email: string; role: string };
+export type Person = { id: string; name: string; email: string; role: string; image?: string | null };
 export type Project = { id: string; name: string; color: string };
 type Meta = { people: Person[]; projects: Project[]; prefix: string; tz: string };
 
@@ -87,6 +88,10 @@ export function MeProvider({ userId, children }: { userId: string; children: Rea
     const { statuses: _s, ooo: _o, ...small } = me.data;
     void SecureStore.setItemAsync(ME_KEY, JSON.stringify(small)).catch(() => {});
   }, [me.data]);
+  // Profile photos for every Avatar (newer servers send `image` with each person)
+  useEffect(() => {
+    if (meta.data?.people) setPhotos(meta.data.people);
+  }, [meta.data]);
   // Clock / Week starts on (Settings → Appearance): set before children render so their times follow it
   const cur = me.data ?? saved;
   if (cur) {

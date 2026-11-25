@@ -82,7 +82,7 @@ export default function NewChat() {
         {list.map((p) => {
           const on = picked.includes(p.id);
           return (
-            <Pressable key={p.id} onPress={() => toggle(p.id)} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={p.name}
+            <Pressable key={p.id} onPress={() => toggle(p.id)} onLongPress={() => router.push({ pathname: "/person/[id]" as never, params: { id: p.id, name: p.name } as never })} delayLongPress={350} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={p.name}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: pressed ? c.hover : "transparent" })}>
               <Avatar id={p.id} name={p.name} size={40} presence={presenceOf(p.id)} />
               <T size={16} style={{ flex: 1 }} numberOfLines={1}>{p.name}</T>

@@ -21,7 +21,7 @@ type Status = MyStatus;
  */
 export function AppRail(props: {
   org: { id: string; name: string };
-  user: { name: string; email: string };
+  user: { name: string; email: string; image?: string | null };
   role: string;
   isAdmin: boolean;
   isManager: boolean;
@@ -73,7 +73,7 @@ export function AppRail(props: {
       {item("/support", "help", t("nav.help"), on("/support"))}
       {item(props.isAdmin ? "/settings" : "/settings/profile", "settings", t("nav.settings"), on("/settings") && !on("/settings/integrations") && !on("/settings/api"))}
       <div className="mt-1.5">
-        <UserMenu name={props.user.name} email={props.user.email} role={props.role} isAdmin={props.isAdmin} leadsOn={props.leadsOn} status={props.status} variant="rail" />
+        <UserMenu name={props.user.name} email={props.user.email} image={props.user.image} role={props.role} isAdmin={props.isAdmin} leadsOn={props.leadsOn} status={props.status} variant="rail" />
       </div>
     </nav>
   );

@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Alert, Linking, Platform, Text, View } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
@@ -64,7 +65,7 @@ function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean;
       const id = t.slice(2, -1);
       const mine = id === o.me;
       out.push(
-        <Text key={k++} style={{ fontWeight: "700", color: own ? c.onBrand : mine ? c.warning : c.brandText, backgroundColor: own ? undefined : mine ? c.warnTint : c.tint }}>
+        <Text key={k++} accessibilityRole="link" onPress={() => router.push({ pathname: "/person/[id]" as never, params: { id, name: o.name(id) } as never })} style={{ fontWeight: "700", color: own ? c.onBrand : mine ? c.warning : c.brandText, backgroundColor: own ? undefined : mine ? c.warnTint : c.tint }}>
           @{o.name(id)}
         </Text>,
       );

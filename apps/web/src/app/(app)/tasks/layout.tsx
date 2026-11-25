@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function TasksLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireTasks();
   const data = await withOrg(ctx.org.id, async (tx) => {
-    const { people, teams } = await teamsAndPeople(tx, ctx.org.id);
+    const { people, teams } = await teamsAndPeople(tx, ctx.org.id, { userId: ctx.user.id, role: ctx.role });
     const projects = await tx.select().from(schema.projects).where(and(eq(schema.projects.organizationId, ctx.org.id), visibleProjects(ctx.viewer)));
     return { people, teams, projects, prefix: await taskPrefix(tx, ctx.org.id), favourites: await listPins(tx, ctx.org.id, ctx.user.id, "project") };
   });

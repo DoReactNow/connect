@@ -1,5 +1,5 @@
 import { RealtimeEvent } from "@connect/shared";
-import { Stack, useFocusEffect } from "expo-router";
+import { Stack, router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
@@ -122,12 +122,12 @@ export function ActivityList({ tab }: { tab?: boolean }) {
       <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : t("activity.unreadPrefix")}${n.title}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
         {actor ? (
-          <View>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("profile.view")} accessibilityHint={actor.name} hitSlop={4} onPress={() => router.push({ pathname: "/person/[id]" as never, params: { id: actor.id, name: actor.name } as never })}>
             <Avatar id={actor.id} name={actor.name} size={40} ring={n.read ? c.surface : c.tint} />
             <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: emoji ? c.surface : k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
               {emoji ? <Text style={{ fontSize: 10, lineHeight: 13 }}>{emoji}</Text> : <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />}
             </View>
-          </View>
+          </Pressable>
         ) : (
           <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
             <Icon name={k.icon} size={20} color={k.color} strokeWidth={2} />

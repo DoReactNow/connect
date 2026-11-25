@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { withOrg } from "@connect/db";
 import { DASHBOARD_PERIODS, dashboardData, seesAll, type DashboardPeriod } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
+import { photosFor } from "@/lib/photos";
 import { Icon } from "@/components/icons";
 import { btn } from "@/components/ui";
 import { requireTasks } from "@/lib/tasks";
@@ -21,6 +22,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
   const projectId = sp.project && /^[0-9a-f-]{36}$/i.test(sp.project) ? sp.project : null;
   const asTable = sp.table === "1";
   const d = await withOrg(ctx.org.id, (tx) => dashboardData(tx, ctx.org.id, v, { period, projectId }));
+  const photos = await photosFor(d.people.map((p) => p.userId));
   const per = DASHBOARD_PERIODS[period];
   const vs = period === "week" ? "vs last week" : period === "month" ? "vs previous 30 days" : "vs previous quarter";
   const href = (p: Partial<SP>) => {
@@ -107,7 +109,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
                 <tbody>
                   {d.people.map((l) => (
                     <tr key={l.userId} className="border-t border-border">
-                      <td className="py-2 pr-3"><span className="flex items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} size={22} /><span className="truncate">{l.name}</span></span></td>
+                      <td className="py-2 pr-3"><span className="flex items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} image={photos.get(l.userId)} size={22} /><span className="truncate">{l.name}</span></span></td>
                       <td className="tnum px-3 py-2 text-right">{l.open}</td>
                       <td className="tnum px-3 py-2 text-right">{l.open - l.overdue}</td>
                       <td className={`tnum px-3 py-2 text-right ${l.overdue ? "font-semibold text-danger" : ""}`}>{l.overdue}</td>
@@ -120,7 +122,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
               <ul className="flex flex-col">
                 {d.people.map((l) => (
                   <li key={l.userId} className="flex h-[30px] items-center gap-3 text-[13px]">
-                    <span className="flex w-[170px] flex-none items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} size={22} /><span className="truncate">{l.name}</span></span>
+                    <span className="flex w-[170px] flex-none items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} image={photos.get(l.userId)} size={22} /><span className="truncate">{l.name}</span></span>
                     <span className="flex h-[14px] flex-1 gap-0.5" title={`${l.name}: ${l.open - l.overdue} open on track, ${l.overdue} overdue`}>
                       {l.open - l.overdue > 0 && <span className={`h-full bg-brand ${l.overdue ? "rounded-l-[4px]" : "rounded-[4px]"}`} style={{ width: `${((l.open - l.overdue) / max) * 100}%` }} />}
                       {l.overdue > 0 && <span className={`h-full bg-danger ${l.open - l.overdue > 0 ? "rounded-r-[4px]" : "rounded-[4px]"}`} style={{ width: `${(l.overdue / max) * 100}%` }} />}
@@ -141,7 +143,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
                 <tbody>
                   {d.people.filter((l) => l.overdue).sort((a, b) => b.overdue - a.overdue).map((l) => (
                     <tr key={l.userId} className="border-t border-border">
-                      <td className="px-3 py-2"><span className="flex items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} size={22} /><span className="truncate">{l.name}</span></span></td>
+                      <td className="px-3 py-2"><span className="flex items-center gap-2 font-semibold"><Initials id={l.userId} name={l.name} image={photos.get(l.userId)} size={22} /><span className="truncate">{l.name}</span></span></td>
                       <td className="px-3 py-2">{pill("danger", String(l.overdue))}</td>
                       <td className="px-3 py-2 text-text2">{days(l.oldestOverdue)}</td>
                       <td className="max-w-[260px] px-3 py-2">{l.urgentKey ? <Link href={href({}) + `${href({}).includes("?") ? "&" : "?"}t=${l.urgentKey}`} className="block truncate font-medium hover:text-brand-text">{l.urgentTitle}</Link> : "—"}</td>
@@ -162,7 +164,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
                 const h = Math.max(0, Math.round((Date.now() - r.updatedAt.getTime()) / 3600000));
                 return (
                   <li key={r.id} className="flex items-center gap-2.5 rounded-[10px] px-1.5 py-2 hover:bg-hover">
-                    {r.assigneeId ? <Initials id={r.assigneeId} name={d.people.find((p) => p.userId === r.assigneeId)?.name ?? "?"} size={26} /> : <span className="h-[26px] w-[26px] flex-none rounded-full bg-hover" />}
+                    {r.assigneeId ? <Initials id={r.assigneeId} name={d.people.find((p) => p.userId === r.assigneeId)?.name ?? "?"} image={photos.get(r.assigneeId)} size={26} /> : <span className="h-[26px] w-[26px] flex-none rounded-full bg-hover" />}
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[13px] font-semibold">{r.title}</span>
                       <span className="tnum text-[12px] text-muted">{r.key} · waiting {h < 24 ? `${h} h` : `${Math.round(h / 24)} ${Math.round(h / 24) === 1 ? "day" : "days"}`}</span>

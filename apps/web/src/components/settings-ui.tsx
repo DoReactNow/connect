@@ -70,7 +70,9 @@ export function Eyebrow({ children, className = "" }: { children: React.ReactNod
 }
 
 /** Initials avatar (tint circle) used across the settings and leads screens. */
-export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 28, image }: { name: string; size?: number; image?: string | null }) {
+  // eslint-disable-next-line @next/next/no-img-element -- signed-in avatar route, already small
+  if (image) return <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false} className="flex-none rounded-full bg-well object-cover" style={{ width: size, height: size }} />;
   const ini = (name || "?").split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   return (
     <span aria-hidden className="inline-flex flex-none items-center justify-center rounded-full bg-tint font-bold text-brand-text" style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.38)) }}>

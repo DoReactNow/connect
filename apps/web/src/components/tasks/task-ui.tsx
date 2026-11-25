@@ -32,6 +32,7 @@ export interface TPerson {
   name: string;
   email: string;
   role: string;
+  image?: string | null;
 }
 export interface TProject {
   id: string;
@@ -152,6 +153,12 @@ const hash = (s: string) => s.split("").reduce((a, c) => a + c.charCodeAt(0), 0)
 export const initials = (n: string) => n.split(/[\s@.]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 
 export function Face({ id, name, size = 22, ring = false }: { id: string; name: string; size?: number; ring?: boolean }) {
+  // Photo when the person has one (people come from the task screens' context; outside it, initials)
+  const image = useContext(TaskCtx)?.people.get(id)?.image;
+  if (image) {
+    // eslint-disable-next-line @next/next/no-img-element -- signed-in avatar route, already small
+    return <img src={image} alt="" title={name} loading="lazy" referrerPolicy="no-referrer" draggable={false} className={`flex-none rounded-full bg-well object-cover ${ring ? "ring-2 ring-surface" : ""}`} style={{ width: size, height: size }} />;
+  }
   return (
     <span title={name} aria-hidden className={`inline-flex flex-none items-center justify-center rounded-full font-bold ${FACE_TONES[hash(id) % FACE_TONES.length]} ${ring ? "ring-2 ring-surface" : ""}`} style={{ width: size, height: size, fontSize: Math.max(9, size * 0.4) }}>
       {initials(name)}

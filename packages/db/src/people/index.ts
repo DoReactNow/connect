@@ -10,3 +10,4 @@ export * from "./permissions";
 export * from "./custom-roles";
 export * from "./external";
 export * from "./export";
+export * from "./profile";

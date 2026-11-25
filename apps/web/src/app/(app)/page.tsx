@@ -5,6 +5,7 @@ import { schema } from "@connect/db";
 import { channelsToCatchUp, dueToday, followedThreads, needsYou, unreadSince, weekOf, type InboxItem } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
+import { photosFor } from "@/lib/photos";
 import { CatchUpSummary, DeclineButton, DigestCard, DismissCatchUp, MarkDoneButton, PaletteButton, SnoozeMenu, TaskCheck, ThreadReadButton, WeekStrip } from "@/components/home/home-client";
 import { aiConfigured } from "@/lib/ai";
 import { Icon, type IconName } from "@/components/icons";
@@ -76,6 +77,7 @@ export default async function Home() {
   });
   const autoAi = aiOn && aiConfigured();
   const digest = await getDigestPrefs(db, org.id, user.id);
+  const photos = await photosFor([...data.inbox.map((i) => i.actorId), ...data.threads.flatMap((th) => th.authors.map((a) => a.id))]);
   const { tz } = data;
   const hour = Number(fmt(now, tz, { hour: "numeric", hourCycle: "h23" }));
   const greetingKey: TKey = hour < 5 ? "home.workingLate" : hour < 12 ? "home.goodMorning" : hour < 17 ? "home.goodAfternoon" : "home.goodEvening";
@@ -117,7 +119,7 @@ export default async function Home() {
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <NeedsYou items={data.inbox} tz={tz} now={now} clock={clock} fx={{ t, L }} />
+          <NeedsYou items={data.inbox} tz={tz} now={now} clock={clock} fx={{ t, L }} photos={photos} />
 
           {!guest && tasksOn && (
             <section className={cardCls} aria-labelledby="due-h">
@@ -191,7 +193,7 @@ export default async function Home() {
                       <span className="text-[12px] text-text2">{t.conversationName}</span>
                       <span className="truncate text-[14px] font-semibold hover:text-brand-text">{t.body || tr("home.attachment")}</span>
                     </Link>
-                    <span className="flex -space-x-1.5">{t.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Initials id={a.id} name={a.name} size={22} /></span>)}</span>
+                    <span className="flex -space-x-1.5">{t.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Initials id={a.id} name={a.name} image={photos.get(a.id)} size={22} /></span>)}</span>
                     <span className="tnum shrink-0 rounded-full bg-tint px-2 py-0.5 text-[11px] font-bold text-brand-text">{tr("home.newCount", { count: t.newCount })}</span>
                     <ThreadReadButton rootId={t.rootId} />
                   </div>
@@ -228,7 +230,7 @@ function Count({ n }: { n: number }) {
   return <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold text-on-brand">{n}</span>;
 }
 
-function NeedsYou({ items, tz, now, clock, fx }: { items: InboxItem[]; tz: string; now: Date; clock: Clock; fx: Fx }) {
+function NeedsYou({ items, tz, now, clock, fx, photos }: { items: InboxItem[]; tz: string; now: Date; clock: Clock; fx: Fx; photos: Map<string, string> }) {
   const { t, L } = fx;
   // Design: avatar with a small coloured badge for the kind (mention / DM / approval / task or lead)
   const badge: Record<InboxItem["kind"], { icon: IconName; cls: string }> = {
@@ -251,7 +253,7 @@ function NeedsYou({ items, tz, now, clock, fx }: { items: InboxItem[]; tz: strin
         {items.map((it) => (
           <li key={it.key} className={`flex items-start gap-3 rounded-xl p-3 hover:bg-hover ${it.late ? "bg-danger-tint/40" : ""}`}>
             <span className="relative inline-flex">
-              {it.actorId ? <Initials id={it.actorId} name={it.actorName ?? "?"} size={36} /> : <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-well text-text2"><Icon name={badge[it.kind].icon} size={16} /></span>}
+              {it.actorId ? <Initials id={it.actorId} name={it.actorName ?? "?"} image={photos.get(it.actorId)} size={36} /> : <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-well text-text2"><Icon name={badge[it.kind].icon} size={16} /></span>}
               <span aria-hidden className={`absolute -right-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full text-white ring-2 ring-surface ${badge[it.kind].cls}`}>
                 <Icon name={badge[it.kind].icon} size={11} strokeWidth={2.4} />
               </span>

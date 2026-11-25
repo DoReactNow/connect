@@ -19,7 +19,7 @@ export default async function ChatLayout({ children }: { children: React.ReactNo
       pinned: await listPins(tx, org.id, user.id, "conversation"),
       sections: await listSections(tx, org.id, user.id),
       drafts: (await listDrafts(tx, org.id, user.id)).map((d) => ({ target: d.target, body: d.body })),
-      people: await orgDirectory(tx, org.id, user.id), // guests / clients see only people they share a chat with
+      people: await orgDirectory(tx, org.id, user.id, role), // guests / clients see only people they share a chat with
       statuses: await statusesOf(tx, org.id, user.id),
       canCreate: role !== "guest" && (settings?.whoCanCreateChannels !== "admins" || isAdminRole(role)) && (await hasPermission(tx, org.id, user.id, "create_channels")),
     };

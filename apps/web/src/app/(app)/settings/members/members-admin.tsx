@@ -20,7 +20,7 @@ import { fmtDateTime, type Clock } from "@/lib/time-format";
 import { confirmDialog } from "@/components/dialog";
 
 type Member = {
-  userId: string; name: string; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
+  userId: string; name: string; image: string | null; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
   title: string | null; billed: boolean; channels: number; openTasks: number; devices: string[];
   customRoleId: string | null; external: boolean; // R2-5 custom role, R2-6 client
   /** "Delete my account": requested by them, or already done */
@@ -210,7 +210,7 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
                     </td>
                     <td className={td}>
                       <button type="button" onClick={() => setOpenId(m.userId)} className="flex items-center gap-2.5 text-left">
-                        <Avatar name={m.name} size={28} />
+                        <Avatar name={m.name} image={m.image} size={28} />
                         <span className="min-w-0">
                           <span className="block font-semibold hover:underline">{m.name}{m.userId === meId ? " (you)" : ""}</span>
                           <span className="block truncate text-[12px] text-text2 lg:hidden">{m.email}</span>
@@ -322,7 +322,7 @@ function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, customRoles,
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div className="flex items-center gap-3.5">
-            <Avatar name={m.name} size={56} />
+            <Avatar name={m.name} image={m.image} size={56} />
             <div className="min-w-0">
               <div className="truncate text-[18px] font-bold">{m.name}{m.userId === meId ? " (you)" : ""}</div>
               <div className="truncate text-[13px] text-text2">{[m.title, m.email].filter(Boolean).join(" · ")}</div>

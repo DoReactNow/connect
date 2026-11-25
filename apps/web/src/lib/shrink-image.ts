@@ -33,3 +33,33 @@ export async function shrinkImage(file: File, maxBytes: number): Promise<File> {
   bmp.close();
   return file;
 }
+
+/**
+ * Profile photos: scale down to fit `maxSide` × `maxSide` (default 512) and save as JPEG (~85%), so the upload is
+ * small and the avatar route serves a light file. Returns the original file if the browser can't read it
+ * (the server then checks type and size and explains).
+ */
+export async function profilePhoto(file: File, maxSide = 512, quality = 0.85): Promise<File> {
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bmp.width * scale));
+  canvas.height = Math.max(1, Math.round(bmp.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    bmp.close();
+    return file;
+  }
+  ctx.fillStyle = "#fff"; // transparent PNGs → white background in the JPEG
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", quality));
+  return blob ? new File([blob], "photo.jpg", { type: "image/jpeg", lastModified: Date.now() }) : file;
+}

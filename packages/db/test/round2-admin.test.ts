@@ -53,3 +53,21 @@ test("custom roles grant and revoke permissions on top of the built-in role", as
   assert.equal(await can(db, A, member, "create_channels"), false);
   assert.equal(await can(db, A, guest, "see_all_leads"), false);
 });
+
+test("office profile: phones / email / birthday follow each person's 'who can see it'", async () => {
+  const { saveOfficeProfile, officeProfileFor } = await import("../src/people/profile");
+  await withOrg(A, (tx) => saveOfficeProfile(tx, A, member, { title: "Sales", workPhone: "+91 80 4000 1234", mobilePhone: "+91 98765 43210", birthday: "03-14", emailVisibility: "me", birthdayVisibility: "admins" }));
+  const asOwner = await withOrg(A, (tx) => officeProfileFor(tx, A, member, { userId: owner, role: "owner" }));
+  const asPeer = await withOrg(A, (tx) => officeProfileFor(tx, A, member, { userId: guest, role: "member" }));
+  const asSelf = await withOrg(A, (tx) => officeProfileFor(tx, A, member, { userId: member, role: "member" }));
+  assert.equal(asPeer.workPhone, "+91 80 4000 1234"); // work phone: everyone (default)
+  assert.equal(asPeer.mobilePhone, null); // mobile: admins (default)
+  assert.equal(asOwner.mobilePhone, "+91 98765 43210");
+  assert.equal(asPeer.email, null); // email: only me
+  assert.equal(asOwner.email, null);
+  assert.ok(asSelf.email);
+  assert.equal(asPeer.birthday, null);
+  assert.equal(asOwner.birthday, "03-14");
+  await assert.rejects(withOrg(A, (tx) => saveOfficeProfile(tx, A, member, { mobilePhone: "call me" })));
+  await assert.rejects(withOrg(A, (tx) => saveOfficeProfile(tx, A, member, { birthday: "02-30" })));
+});

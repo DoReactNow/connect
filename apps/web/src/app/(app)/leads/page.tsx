@@ -22,6 +22,8 @@ import {
 import { schema } from "@connect/db";
 import { eq } from "drizzle-orm";
 import { getTimePrefs } from "@/lib/time-prefs";
+import { photosFor } from "@/lib/photos";
+import { Photo } from "@/components/home/avatar";
 import type { Clock } from "@/lib/time-format";
 import { getT } from "@/lib/i18n/server";
 import type { TFn, TKey } from "@/lib/i18n/core";
@@ -109,6 +111,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
     <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none truncate text-text2" title={k}>{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
   );
   const assignee = lead ? members.find((m) => m.userId === lead.assignedTo) : undefined;
+  const photos = await photosFor([...rows.map((r) => r.assigneeId), assignee?.userId]);
   // "Auto-assigned · round-robin" / "Assigned by Priya" / "Moved after the reply limit" from the latest assignment event
   const lastAssign = detail ? [...detail.events].reverse().find((e) => e.type === "assigned") : undefined;
   const reason = String(((lastAssign?.data ?? {}) as Record<string, unknown>).reason ?? "");
@@ -180,7 +183,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   <span className="mt-[5px] flex items-center gap-2">
                     {r.assigneeId ? (
                       <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-text">
-                        <span className="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-tint text-[9px] font-bold text-brand-text">{initials(r.assignee)}</span>
+                        {photos.get(r.assigneeId) ? <Photo src={photos.get(r.assigneeId)!} size={22} /> : <span className="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-tint text-[9px] font-bold text-brand-text">{initials(r.assignee)}</span>}
                         <span className="truncate">{r.assignee}</span>
                       </span>
                     ) : (
@@ -235,7 +238,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               <div className={lab}>{t("leads.assignment")}</div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {assignee ? (
-                  <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
+                  photos.get(assignee.userId) ? <Photo src={photos.get(assignee.userId)!} size={28} /> : <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
                 ) : (
                   <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-danger-tint text-danger"><Icon name="users" size={14} /></span>
                 )}

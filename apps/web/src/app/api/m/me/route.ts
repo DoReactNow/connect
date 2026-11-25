@@ -26,12 +26,13 @@ export async function GET() {
       userTimezone(tx, uid),
       statusesOf(tx, a.orgId, uid),
     ]);
-    return { settings, prefs, status, tz, statuses };
+    const office = await tx.query.memberProfiles.findFirst({ where: and(eq(schema.memberProfiles.organizationId, a.orgId), eq(schema.memberProfiles.userId, uid)), columns: { title: true, department: true } });
+    return { settings, prefs, status, tz, statuses, office };
   });
   const p = data.prefs;
   const up = await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true, clock: true, weekStart: true, density: true, textSize: true, accent: true, language: true } });
   return Response.json({
-    user: { id: uid, name: a.s.user.name, email: a.s.user.email },
+    user: { id: uid, name: a.s.user.name, email: a.s.user.email, image: a.s.user.image ?? null, title: data.office?.title ?? null, department: data.office?.department ?? null },
     org: orgs.find((o) => o.id === a.orgId) ?? { id: a.orgId, name: "", role: a.role },
     orgs,
     role: a.role,

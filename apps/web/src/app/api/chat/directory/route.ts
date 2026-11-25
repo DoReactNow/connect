@@ -15,7 +15,7 @@ export async function GET() {
   // Guests and clients (R2-6) get only the people they share a conversation with, and no @team list
   const data = await withOrg(orgId, async (tx) => {
     const restricted = await isRestrictedMember(tx, orgId, s.user.id);
-    return { people: await orgDirectory(tx, orgId, s.user.id), statuses: await statusesOf(tx, orgId, s.user.id), teams: restricted ? [] : await mentionableTeams(tx, orgId) };
+    return { people: await orgDirectory(tx, orgId, s.user.id, a.role), statuses: await statusesOf(tx, orgId, s.user.id), teams: restricted ? [] : await mentionableTeams(tx, orgId) };
   });
   return Response.json(data);
 }

@@ -32,6 +32,9 @@ export default async function MembersPage() {
       ? (await getDb().select({ id: schema.auditLog.targetId }).from(schema.auditLog).where(and(eq(schema.auditLog.organizationId, org.id), eq(schema.auditLog.action, "account.deletion_requested"), inArray(schema.auditLog.targetId, members.map((m) => m.userId))))).map((r) => r.id)
       : [],
   );
+  const photos = new Map(
+    members.length ? (await getDb().select({ id: schema.users.id, image: schema.users.image }).from(schema.users).where(inArray(schema.users.id, members.map((m) => m.userId)))).map((r) => [r.id, r.image]) : [],
+  );
   const billed = new Set(billable);
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   return (
@@ -49,6 +52,7 @@ export default async function MembersPage() {
         external: m.external,
         userId: m.userId,
         name: m.name || m.email,
+        image: photos.get(m.userId) ?? null,
         email: m.email,
         role: m.role,
         joinedAt: m.joinedAt.toISOString(),

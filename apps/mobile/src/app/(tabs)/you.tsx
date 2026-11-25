@@ -138,19 +138,23 @@ export default function You() {
         <TopBar title={t("you.title")} />
         <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
           {/* Profile card: avatar with presence, name, role · organisation, status button */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 14, margin: 16, padding: 16, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
-            <Avatar id={me.user.id} name={me.user.name || me.user.email} size={60} presence={tone.dot} />
+          {/* Tap the card → Edit profile (photo, job title, department, phone numbers…) */}
+          <Pressable accessibilityRole="button" accessibilityLabel={t("profile.editA11y")} onPress={() => router.push("/edit-profile" as never)}
+            style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, margin: 16, padding: 16, borderRadius: 18, backgroundColor: pressed ? c.hover : c.surface, borderWidth: 1, borderColor: c.border })}>
+            <Avatar id={me.user.id} name={me.user.name || me.user.email} image={me.user.image ?? undefined} size={60} presence={tone.dot} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: c.text, fontSize: 19, fontWeight: "800" }} numberOfLines={1}>{me.user.name || me.user.email}</Text>
-              <Text style={{ color: c.text2, fontSize: 13 }} numberOfLines={1}>{roleName(me.role)} · {me.org.name}</Text>
+              <Text style={{ color: c.text2, fontSize: 13 }} numberOfLines={1}>{[me.user.title, me.user.department].filter(Boolean).join(" · ") || `${roleName(me.role)} · ${me.org.name}`}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={t("you.statusA11y", { label: toneLabel })} onPress={() => router.push("/status")}
                 style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: tone.bg }}>
                 <PresenceDot presence={tone.dot} size={10} ring={tone.bg} />
                 <Text style={{ color: tone.fg, fontSize: 13, fontWeight: "700" }}>{toneLabel}</Text>
                 <Icon name="down" size={14} color={tone.fg} strokeWidth={2} />
               </Pressable>
+              <Text style={{ color: c.brandText, fontSize: 13, fontWeight: "700", marginTop: 8 }}>{t("profile.edit")}</Text>
             </View>
-          </View>
+            <Icon name="right" size={18} color={c.muted} />
+          </Pressable>
 
           <Group>
             <Row icon="smile" label={custom && !paused ? `${me.status.emoji ? `${me.status.emoji} ` : ""}${custom === PAUSE_TEXT ? t("you.pausedText") : custom}` : t("you.setCustomStatus")} onPress={() => router.push("/status")} />

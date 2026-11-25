@@ -83,6 +83,8 @@ export const homeEn = {
   desktopNotifs: "Desktop notifications on this device",
   desktopNotifsBody: "Turn on desktop notifications for this browser, then send yourself a test. More options in",
   settingsNotifications: "Settings → Notifications",
+  // People page (/team): department filter
+  people: { department: "Department", allDepartments: "All departments", noDepartment: "No department" },
 };
 
 export const homeHi: Shape<typeof homeEn> = {
@@ -160,4 +162,5 @@ export const homeHi: Shape<typeof homeEn> = {
   desktopNotifs: "इस डिवाइस पर डेस्कटॉप नोटिफ़िकेशन",
   desktopNotifsBody: "इस ब्राउज़र के लिए डेस्कटॉप नोटिफ़िकेशन चालू करें, फिर खुद को एक टेस्ट भेजें। और विकल्प यहाँ हैं:",
   settingsNotifications: "सेटिंग्स → नोटिफ़िकेशन",
+  people: { department: "विभाग", allDepartments: "सभी विभाग", noDepartment: "कोई विभाग नहीं" },
 };

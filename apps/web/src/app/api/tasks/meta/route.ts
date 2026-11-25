@@ -12,7 +12,7 @@ export async function GET() {
   if (a instanceof Response) return a;
   const data = await withOrg(a.orgId, async (tx) => {
     const v = await viewerFor(tx, a.orgId, a.s.user.id, a.role);
-    const { people, teams } = await teamsAndPeople(tx, a.orgId);
+    const { people, teams } = await teamsAndPeople(tx, a.orgId, { userId: a.s.user.id, role: a.role });
     const projects = await tx.select().from(schema.projects).where(and(eq(schema.projects.organizationId, a.orgId), isNull(schema.projects.archivedAt), visibleProjects(v))).orderBy(asc(schema.projects.name));
     const templates = await tx.select().from(schema.taskTemplates).where(eq(schema.taskTemplates.organizationId, a.orgId)).orderBy(asc(schema.taskTemplates.name));
     return {

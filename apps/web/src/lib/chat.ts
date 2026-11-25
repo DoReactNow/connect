@@ -2,7 +2,7 @@ import "server-only";
 import { SignJWT } from "jose";
 import { asc, eq } from "drizzle-orm";
 import { schema, withOrg, type Tx } from "@connect/db";
-import { isRestrictedMember, statusMap, visiblePeopleFor } from "@connect/db/people";
+import { hiddenEmailIds, isRestrictedMember, statusMap, visiblePeopleFor } from "@connect/db/people";
 import { ChatError, newChatEffects, type ChatEffects } from "@connect/db/chat";
 import { runChatEffects } from "./effects";
 import { requireOrg } from "./session";
@@ -27,9 +27,10 @@ export async function chatAction<T>(fn: (a: { tx: Tx; fx: ChatEffects; ctx: Chat
 /**
  * People in the org, for names, avatars and @mentions. `external: true` = a client from outside the company (R2-6):
  * show an "External" badge. Pass `viewerId` to apply guest rules: a guest / client only gets themselves and the
- * people they share a conversation with (never the whole directory).
+ * people they share a conversation with (never the whole directory). With `viewerId`, emails people chose to show
+ * to "Admins only" / "Only me" come back blank (""), unless the viewer is an owner/admin or it's their own.
  */
-export async function orgDirectory(tx: Tx, orgId: string, viewerId?: string | null) {
+export async function orgDirectory(tx: Tx, orgId: string, viewerId?: string | null, viewerRole?: string | null) {
   const rows = await tx
     .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, image: schema.users.image, role: schema.members.role, external: schema.members.external })
     .from(schema.members)
@@ -41,7 +42,8 @@ export async function orgDirectory(tx: Tx, orgId: string, viewerId?: string | nu
     const seen = await visiblePeopleFor(tx, orgId, viewerId);
     list = rows.filter((r) => seen.has(r.id));
   }
-  return list.map((r) => ({ ...r, name: r.name || r.email }));
+  const hidden = viewerId ? await hiddenEmailIds(tx, orgId, { userId: viewerId, role: viewerRole }) : new Set<string>();
+  return list.map((r) => ({ ...r, name: r.name || (hidden.has(r.id) ? r.email.split("@")[0]! : r.email), email: hidden.has(r.id) ? "" : r.email }));
 }
 export type DirectoryPerson = Awaited<ReturnType<typeof orgDirectory>>[number];
 

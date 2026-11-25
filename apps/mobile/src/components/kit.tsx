@@ -1,9 +1,12 @@
 // Small building blocks from the phone design boards (design/boards/M*.dc.html, design/generator/kit.py + p6.py):
 // avatar, count badge, chip, section label, pills, priority, buttons, top bar, bottom bar, FAB.
+import { Image } from "expo-image";
+import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { useTheme } from "@/hooks/use-theme";
+import { usePhoto, usePhotoSource } from "@/lib/avatars";
 import { useT } from "@/lib/i18n";
 import { t } from "@/lib/i18n/core";
 
@@ -21,8 +24,14 @@ export const withPresence = (name: string, p?: Presence | null) => (presenceWord
  * The dot's shape also tells the state (not just its colour): online = filled, away = hollow ring, busy / do not disturb = dot with a dash,
  * invisible (yourself) = hollow grey ring.
  */
-export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | null; name?: string | null; size?: number; presence?: Presence | null; ring?: string }) {
+export function Avatar({ id, name, size = 40, presence, ring, image }: { id?: string | null; name?: string | null; size?: number; presence?: Presence | null; ring?: string; image?: string | null }) {
   const c = useTheme();
+  // Profile photo: the `image` given, else the one known for this person (lib/avatars, from the people list)
+  const known = usePhoto(id);
+  const photo = image === undefined ? known : image;
+  const src = usePhotoSource(photo);
+  const [failed, setFailed] = useState<string | null>(null);
+  const showPhoto = !!src && failed !== src.uri;
   // Same order as the web avatar (apps/web/src/components/chat/chat-shell.tsx → PALETTE), from the colour tokens
   const tones: [string, string][] = [[c.tint, c.brandText], [c.successTint, c.success], [c.warnTint, c.warning], [c.infoTint, c.info], [c.dangerTint, c.danger]];
   const key = (id ?? name ?? "?").split("").reduce((a, ch) => a + ch.charCodeAt(0), 0);
@@ -33,6 +42,10 @@ export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | 
     <View style={{ width: size, height: size }} accessible={!!dot} accessibilityLabel={dot ? withPresence(name || t("common.someone"), presence) : undefined}>
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ color: fg, fontWeight: "700", fontSize: Math.max(9, size * 0.36) }}>{initials(name)}</Text>
+        {showPhoto ? (
+          <Image source={src} accessibilityIgnoresInvertColors contentFit="cover" cachePolicy="memory-disk" transition={120} onError={() => setFailed(src.uri)}
+            style={{ position: "absolute", top: 0, left: 0, width: size, height: size, borderRadius: size / 2 }} />
+        ) : null}
       </View>
       {dot && presence ? <View style={{ position: "absolute", right: -1, bottom: -1 }}><PresenceDot presence={presence} size={Math.max(8, size * 0.32)} ring={ringColor} /></View> : null}
     </View>

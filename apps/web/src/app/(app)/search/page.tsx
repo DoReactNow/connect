@@ -47,7 +47,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       sp.date === "today" ? start : sp.date === "7d" ? new Date(start.getTime() - 6 * 86400000) : sp.date === "30d" ? new Date(start.getTime() - 29 * 86400000) : dateOk(sp.after) ? new Date(`${sp.after}T00:00:00Z`) : undefined;
     const before = dateOk(sp.before) ? new Date(new Date(`${sp.before}T00:00:00Z`).getTime() + 86400000) : undefined;
     const convs = await listMyConversations(tx, org.id, user.id);
-    const people = await orgDirectory(tx, org.id, user.id);
+    const people = await orgDirectory(tx, org.id, user.id, role);
     const res = await searchEverything(
       tx,
       org.id,
@@ -75,6 +75,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   });
   const { res, convs, people, tz, context } = data;
   const names = new Map(people.map((p) => [p.id, p.name]));
+  // People results: the directory already blanks emails people chose to hide (privacy) and has their photos
+  const dir = new Map(people.map((p) => [p.id, p]));
+  const peopleHits = res.people.map((p) => ({ ...p, email: dir.get(p.id)?.email ?? "", image: dir.get(p.id)?.image ?? null }));
   const convName = (id: string) => {
     const c = convs.find((x) => x.id === id);
     if (!c) return t("search.conversation");
@@ -170,7 +173,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                         </div>
                       )}
                       <div className="flex gap-2.5">
-                        <Initials id={m.authorId ?? "x"} name={names.get(m.authorId ?? "") ?? "?"} size={32} />
+                        <Initials id={m.authorId ?? "x"} name={names.get(m.authorId ?? "") ?? "?"} image={dir.get(m.authorId ?? "")?.image} size={32} />
                         <div className="min-w-0 text-[14px]">
                           <span className="font-bold">{names.get(m.authorId ?? "") ?? t("search.someone")}</span> <span className="tnum text-[12px] text-muted">{fmtTime(new Date(m.createdAt))}</span>
                           {m.threadRootId && <span className="ml-1 text-[12px] text-muted">{t("search.inThread")}</span>}
@@ -217,14 +220,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               </section>
             )}
             {tab !== "all" && show("files") && <FileList files={res.files} convName={convName} q={q} names={names} t={t} />}
-            {tab !== "all" && show("people") && <PeopleList people={res.people} q={q} t={t} />}
+            {tab !== "all" && show("people") && <PeopleList people={peopleHits} q={q} t={t} />}
             {tab !== "all" && show("channels") && <ChannelList channels={res.channels} q={q} t={t} />}
             {tab === "all" && !res.messages.length && !res.tasks.length && !res.leads.length && <p className="p-6 text-center text-[13px] text-muted">{t("search.noneMatchLeft")}</p>}
           </div>
           {tab === "all" && (
             <aside className="flex min-w-0 flex-col gap-4">
               {res.files.length > 0 && <FileList files={res.files.slice(0, 5)} convName={convName} q={q} names={names} t={t} title moreHref={res.files.length > 5 ? link({ type: "files" }) : undefined} total={res.files.length} />}
-              {res.people.length > 0 && <PeopleList people={res.people.slice(0, 5)} q={q} t={t} title />}
+              {res.people.length > 0 && <PeopleList people={peopleHits.slice(0, 5)} q={q} t={t} title />}
               {res.channels.length > 0 && <ChannelList channels={res.channels.slice(0, 5)} q={q} t={t} title />}
             </aside>
           )}
@@ -263,16 +266,16 @@ function FileList({ files, convName, q, names, t, title, moreHref, total }: { t:
   );
 }
 
-function PeopleList({ people, q, t, title }: { t: TFn; people: { id: string; name: string; email: string; title: string | null }[]; q: string; title?: boolean }) {
+function PeopleList({ people, q, t, title }: { t: TFn; people: { id: string; name: string; email: string; title: string | null; image: string | null }[]; q: string; title?: boolean }) {
   return (
     <Box title={title ? t("search.tabPeople") : undefined}>
       <ul className="flex flex-col gap-2">
         {people.map((p) => (
           <li key={p.id} className="flex items-center gap-2 text-[13px]">
-            <Initials id={p.id} name={p.name} size={28} />
+            <Initials id={p.id} name={p.name} image={p.image} size={28} />
             <div className="min-w-0">
               <div className="truncate font-semibold"><Hl text={p.name} q={q} /></div>
-              <div className="truncate text-[12px] text-muted">{p.title ? `${p.title} · ` : ""}{p.email}</div>
+              <div className="truncate text-[12px] text-muted">{[p.title, p.email].filter(Boolean).join(" · ")}</div>
             </div>
           </li>
         ))}

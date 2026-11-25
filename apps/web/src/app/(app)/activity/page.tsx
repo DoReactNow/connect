@@ -8,6 +8,7 @@ import { btn } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { userTimezone } from "@/lib/tasks";
 import { Initials } from "@/components/home/avatar";
+import { photosFor } from "@/lib/photos";
 import { MarkAllRead } from "./mark-all-read";
 import { MarkOneRead, MarkShownRead } from "./mark-read";
 import { ActivityReply } from "./reply-box";
@@ -50,8 +51,8 @@ const KIND = (k: string): { icon: IconName; cls: string } =>
 const reactionEmoji = (kind: string, title: string) => (kind === "chat.reaction" ? (title.match(/ reacted (.+?) to your message$/)?.[1] ?? null) : null);
 
 /** The avatar: the person who did it; for leads and system notices, an icon tile instead. */
-function Who({ id, name, kind, size = 36 }: { id: string | null; name: string | null; kind: string; size?: number }) {
-  if (id && name) return <Initials id={id} name={name} size={size} />;
+function Who({ id, name, kind, size = 36, image }: { id: string | null; name: string | null; kind: string; size?: number; image?: string | null }) {
+  if (id && name) return <Initials id={id} name={name} image={image} size={size} />;
   const k = KIND(kind);
   return <span aria-hidden className="inline-flex flex-none items-center justify-center rounded-[10px] bg-hover text-text2" style={{ width: size, height: size }}><Icon name={k.icon} size={18} strokeWidth={2} /></span>;
 }
@@ -84,6 +85,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
       reminders: tab === "all" && !before && !unreadOnly ? await listMyReminders(tx, org.id, user.id) : [],
     };
   });
+  const photos = await photosFor([...list.rows.map((r) => r.actorId), ...(preview?.messages.map((m) => m.authorId) ?? [])]);
   if (selId) notificationsRead(user.id); // bell + desktop badge drop straight away
   const href = (p: { tab?: ActivityType; unread?: boolean; before?: string; n?: string }) => {
     const q = new URLSearchParams();
@@ -156,7 +158,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                       {!n.readAt && <span aria-hidden className="absolute top-1/2 left-0.5 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-brand" />}
                       <Link href={href({ n: n.id })} aria-current={on ? "true" : undefined} className={`flex gap-3 rounded-xl py-2.5 pr-3 pl-3.5 ${on ? "bg-tint" : "hover:bg-hover"}`}>
                         <span className="relative mt-0.5 inline-flex h-9 w-9 flex-none">
-                          <Who id={n.actorId} name={n.actorName} kind={n.kind} />
+                          <Who id={n.actorId} name={n.actorName} kind={n.kind} image={n.actorId ? photos.get(n.actorId) : null} />
                           {emoji ? (
                             <span aria-hidden className="absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-surface text-[11px] leading-none ring-2 ring-surface">{emoji}</span>
                           ) : (
@@ -204,7 +206,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                 <div className="flex flex-col gap-1">
                   {preview.messages.map((m) => (
                     <div key={m.id} className={`-mx-3 flex gap-3 rounded-xl px-3 py-2 ${m.id === preview.focusId ? "bg-tint/70" : ""}`}>
-                      {m.authorId ? <Initials id={m.authorId} name={m.authorName} size={36} /> : <span aria-hidden className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-surface text-text2 ring-1 ring-border"><Icon name="code" size={17} /></span>}
+                      {m.authorId ? <Initials id={m.authorId} name={m.authorName} image={photos.get(m.authorId)} size={36} /> : <span aria-hidden className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-surface text-text2 ring-1 ring-border"><Icon name="code" size={17} /></span>}
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-baseline gap-2"><span className="text-[14px] font-bold">{m.authorName}</span><span className="tnum text-[12px] text-muted">{time(m.at)}</span></div>
                         <div className="inline-block max-w-[560px] rounded-[4px_14px_14px_14px] border border-border bg-surface px-3.5 py-2.5 text-[14px] leading-5 break-words whitespace-pre-wrap">{m.body || t("activity.attachment")}</div>

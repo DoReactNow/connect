@@ -81,6 +81,17 @@ export const memberProfiles = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     title: text("title"),
     locationId: uuid("location_id").references(() => locations.id, { onDelete: "set null" }),
+    // Office profile (2026-11-25): what colleagues see on your profile. Visibility: "everyone" | "admins" | "me"
+    department: text("department"),
+    workPhone: text("work_phone"),
+    workPhoneVisibility: text("work_phone_visibility").notNull().default("everyone"),
+    mobilePhone: text("mobile_phone"),
+    mobilePhoneVisibility: text("mobile_phone_visibility").notNull().default("admins"),
+    emailVisibility: text("email_visibility").notNull().default("everyone"),
+    pronouns: text("pronouns"),
+    about: text("about"), // "About me", up to 300 characters
+    birthday: text("birthday"), // "MM-DD" (no year)
+    birthdayVisibility: text("birthday_visibility").notNull().default("everyone"),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],

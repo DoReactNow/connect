@@ -62,7 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ThemeSync saved={theme} />
       <TimePrefsProvider value={timePrefs}>
       <div data-app-root className="flex h-dvh bg-bg">
-        <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email }} role={role} isAdmin={isAdminRole(role)} isManager={isManager} leadsOn={leadsOn} status={status} badges={badges} />
+        <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email, image: user.image ?? null }} role={role} isAdmin={isAdminRole(role)} isManager={isManager} leadsOn={leadsOn} status={status} badges={badges} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Phones: the rail is hidden (as in the design), so a compact top bar takes its place. */}
           <header className="sticky top-0 z-10 flex h-14 flex-none items-center gap-2 border-b border-border bg-surface px-3 md:hidden">
@@ -70,7 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <OrgSwitcher current={{ id: org.id, name: org.name }} />
             <div className="ml-auto flex items-center gap-1">
               <NotificationBell />
-              <UserMenu name={name} email={user.email} role={role} isAdmin={isAdminRole(role)} leadsOn={leadsOn} status={status} />
+              <UserMenu name={name} email={user.email} image={user.image ?? null} role={role} isAdmin={isAdminRole(role)} leadsOn={leadsOn} status={status} />
             </div>
           </header>
           <main className="min-h-0 flex-1 overflow-y-auto">

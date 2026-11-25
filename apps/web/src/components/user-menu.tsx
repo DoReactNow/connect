@@ -17,7 +17,7 @@ function save(key: string, value: string) {
   } catch {}
 }
 
-export function UserMenu({ name, email, role, isAdmin, leadsOn, status, variant = "bar" }: { name: string; email: string; role: string; isAdmin: boolean; leadsOn: boolean; status: MyStatus; variant?: "bar" | "rail" }) {
+export function UserMenu({ name, email, image, role, isAdmin, leadsOn, status, variant = "bar" }: { name: string; email: string; image?: string | null; role: string; isAdmin: boolean; leadsOn: boolean; status: MyStatus; variant?: "bar" | "rail" }) {
   const router = useRouter();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -44,7 +44,10 @@ export function UserMenu({ name, email, role, isAdmin, leadsOn, status, variant 
     <div ref={ref} className="relative">
       <button type="button" aria-label={t("nav.accountMenu", { status: statusLabel })} title={`${name} · ${statusLabel}`} aria-expanded={open} onClick={() => setOpen((o) => !o)}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-brand text-[13px] font-bold text-on-brand">
-        {initials}
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element -- signed-in avatar route, already small
+          <img src={image} alt="" referrerPolicy="no-referrer" draggable={false} className="h-full w-full rounded-full object-cover" />
+        ) : initials}
         {variant === "rail" && (
           <span aria-hidden className="absolute -right-0.5 -bottom-0.5 inline-flex"><StatusDot dot={status.status === "away" ? "idle" : status.status === "busy" ? "busy" : status.status === "dnd" ? "dnd" : status.status === "invisible" ? "invisible" : "online"} size={12} /></span>
         )}

@@ -12,6 +12,7 @@ import * as org from "@/app/(app)/settings/org-actions";
 import * as notif from "@/app/(app)/settings/notification-actions";
 import * as home from "@/app/(app)/home-actions";
 import * as pins from "@/app/(app)/pin-actions";
+import * as profile from "@/app/profile-actions";
 import * as account from "@/app/account-actions";
 import * as status from "@/app/(app)/status-actions";
 import * as bookmarks from "@/app/(app)/chat/bookmark-actions";
@@ -77,6 +78,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "activity.read": home.markNotificationsRead,
   // personal settings (form-based on the web)
   "me.personal": { form: org.savePersonal },
+  "me.name": { form: profile.saveProfile }, // form field "name" (Edit profile on the phone)
   "me.theme": org.saveTheme,
   "me.taskAlerts": { form: org.saveTaskNotificationPrefs },
   "me.chatAlerts": { form: notif.saveNotificationPrefs },
