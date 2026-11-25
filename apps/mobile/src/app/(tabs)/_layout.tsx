@@ -43,7 +43,8 @@ export default function Tabs() {
   }, [iconCount]);
   const unreadChats = (convs.data?.conversations ?? []).filter((cv) => (cv.unread > 0 && !cv.muted) || (cv.mentions ?? 0) > 0).length;
   const unreadActivity = activity.data?.counts.all ?? 0;
-  const badge = (n: number) => (n > 99 ? "99+" : String(n));
+  // No number at all when it's 0: the tab bar shows any text it's given (even "0"), so pass nothing to hide the badge
+  const badge = (n: number) => (n <= 0 ? undefined : n > 99 ? "99+" : String(n));
   return (
     <NativeTabs tintColor={c.brand} backgroundColor={c.surface} badgeBackgroundColor={c.danger} badgeTextColor="#FFFFFF">
       <NativeTabs.Trigger name="index">

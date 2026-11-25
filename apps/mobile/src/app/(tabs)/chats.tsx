@@ -1,12 +1,14 @@
-import { RealtimeEvent } from "@connect/shared";
+import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, TextInput, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MessageHit } from "@/components/chat/message-hit";
 import { Icon } from "@/components/icon";
 import { Avatar, Chip, CountBadge, Fab, IconButton, OrgBadge, SectionLabel } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
+import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -65,6 +67,32 @@ export default function Chats() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [all, filter, q, uid, people.list.length],
   );
+  // Typing in Search also finds messages (not just chat names): the first few matches show under the chats
+  const [found, setFound] = useState<{ q: string; messages: ChatMessagePayload[] } | null>(null);
+  const hitSeq = useRef(0);
+  useEffect(() => {
+    const text = q.trim();
+    const n = ++hitSeq.current;
+    if (text.length < 2) return;
+    const t = setTimeout(() => {
+      api<{ messages: ChatMessagePayload[] }>(`/api/chat/search?q=${encodeURIComponent(text)}`)
+        .then((r) => n === hitSeq.current && setFound({ q: text, messages: r.messages }))
+        .catch(() => n === hitSeq.current && setFound({ q: text, messages: [] }));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  // Only show results for what's in the box now (older results disappear as soon as the words change)
+  const hits = found && found.q === q.trim() ? found.messages : null;
+  const openHit = (m: ChatMessagePayload) => {
+    if (m.threadRootId) return router.push({ pathname: "/thread/[id]", params: { id: m.threadRootId } });
+    const cv = all.find((x) => x.id === m.conversationId);
+    if (cv) return open(cv);
+    router.push({ pathname: "/chat/[id]", params: { id: m.conversationId } });
+  };
+  const hitChat = (id: string) => {
+    const cv = all.find((x) => x.id === id);
+    return !cv ? "Chat" : cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv);
+  };
   // Pinned (saved to the account, same as the website) sit above Channels, in the order they were pinned
   const pinnedIds = data?.pinned ?? [];
   const isDm = (cv: Conv) => cv.kind === "dm" || cv.kind === "group";
@@ -194,16 +222,6 @@ export default function Chats() {
         </View>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
-          {q.trim() ? (
-            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/search", params: { q: q.trim() } })}
-              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : "transparent" })}>
-              <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.well, alignItems: "center", justifyContent: "center" }}>
-                <Icon name="search" size={20} color={c.text2} />
-              </View>
-              <T size={15} style={{ flex: 1 }} numberOfLines={1}>Search messages for “{q.trim()}”</T>
-              <Icon name="right" size={18} color={c.muted} />
-            </Pressable>
-          ) : null}
           {pinned.length > 0 && <SectionLabel>Pinned</SectionLabel>}
           {pinned.map(row)}
           {bySection.map(({ sec, list }) => (list.length ? (
@@ -216,7 +234,21 @@ export default function Chats() {
           {channels.map(row)}
           {dms.length > 0 && <SectionLabel>Direct messages</SectionLabel>}
           {dms.map(row)}
-          {!loading && !pinned.length && !channels.length && !dms.length && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
+          {hits && hits.length > 0 && (
+            <View>
+              <SectionLabel>Messages</SectionLabel>
+              {hits.slice(0, 8).map((m) => <MessageHit key={m.id} m={m} q={q} chatName={hitChat(m.conversationId)} onPress={() => openHit(m)} />)}
+            </View>
+          )}
+          {q.trim() ? (
+            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/search", params: { q: q.trim() } })}
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed ? c.hover : "transparent" })}>
+              <Icon name="search" size={18} color={c.brandText} />
+              <T size={15} tone="brandText" style={{ flex: 1 }} numberOfLines={1}>{hits && hits.length > 8 ? `See all ${hits.length >= 50 ? "50+" : hits.length} messages` : "Search with filters"} for “{q.trim()}”</T>
+              <Icon name="right" size={18} color={c.muted} />
+            </Pressable>
+          ) : null}
+          {!loading && !pinned.length && !channels.length && !dms.length && !(q.trim() && hits?.length) && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
         </ScrollView>
         <Fab icon="compose" label={ANDROID ? "New chat" : "New message"} extended={ANDROID} onPress={newDm} />
       </SafeAreaView>

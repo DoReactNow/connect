@@ -1,6 +1,6 @@
 import { RealtimeEvent } from "@connect/shared";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
@@ -27,6 +27,9 @@ export default function Home() {
   const counts = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
   useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
   useRealtime(RealtimeEvent.NotificationNew, () => { void refresh(); void counts.refresh(); });
+  // Opening a chat (here or on another device) clears its @mentions from Needs you
+  useRealtime(RealtimeEvent.ChatRead, () => void refresh());
+  useFocusEffect(useCallback(() => void refresh(), [refresh]));
   const [done, setDone] = useState<Set<string>>(new Set());
   const tz = data?.tz ?? me?.timezone ?? "Asia/Kolkata";
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));

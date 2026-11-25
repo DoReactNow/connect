@@ -79,8 +79,9 @@ export interface InboxOptions {
 }
 
 /**
- * Things that need this person: unanswered @mentions, DMs whose last message isn't theirs, tasks waiting on their
- * review, and their leads past (or within 5 minutes of) the first-reply limit. Snoozed items are left out.
+ * Things that need this person: @mentions they haven't opened yet (gone once they open the chat or thread, reply or
+ * react), tasks waiting on their review, and their leads past (or within 5 minutes of) the first-reply limit.
+ * Ordinary chat messages are not listed here: they show as unread in Chats. Snoozed items are left out.
  */
 export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: InboxOptions): Promise<InboxItem[]> {
   const me = v.userId;
@@ -99,20 +100,9 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
         and r.created_at > m.created_at
         and (case when m.thread_root_id is null then (r.thread_root_id is null or r.thread_root_id = m.id) else r.thread_root_id = m.thread_root_id end))
       and not exists (select 1 from reactions x where x.message_id = m.id and x.user_id = ${me})
+      and (case when m.thread_root_id is null then m.seq > cm.last_read_seq
+        else not exists (select 1 from thread_follows tf where tf.root_id = m.thread_root_id and tf.user_id = ${me} and tf.last_read_at >= m.created_at) end)
     order by m.created_at desc limit 20`);
-
-  const dms = await tx.execute<{ id: string; kind: string; seq: number; author_id: string; body: string; created_at: string; waiting_since: string; member_ids: string[] }>(sql`
-    select c.id, c.kind, l.seq, l.author_id, l.body, l.created_at,
-      (select min(z.created_at) from messages z where z.conversation_id = c.id and z.thread_root_id is null and z.deleted_at is null
-         and z.created_at > coalesce((select max(w.created_at) from messages w where w.conversation_id = c.id and w.author_id = ${me}), '-infinity')) as waiting_since,
-      (select array_agg(x.user_id) from conversation_members x where x.conversation_id = c.id) as member_ids
-    from conversation_members cm
-    join conversations c on c.id = cm.conversation_id
-    join lateral (select y.seq, y.author_id, y.body, y.created_at, y.mentions from messages y where y.conversation_id = c.id and y.thread_root_id is null
-      and y.deleted_at is null and y.kind = 'text' order by y.seq desc limit 1) l on true
-    where cm.user_id = ${me} and c.organization_id = ${organizationId} and c.kind in ('dm', 'group') and c.archived_at is null
-      and l.author_id is not null and l.author_id <> ${me} and l.created_at > ${since.toISOString()}::timestamptz and not (${me} = any(l.mentions))
-    order by l.created_at desc limit 20`);
 
   let reviews: TaskRow[] = [];
   if (opts.tasksOn && !guest) reviews = await listTasks(tx, organizationId, v, { scope: "review", limit: 20 });
@@ -154,8 +144,8 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       )
       .limit(20);
 
-  const mentioned = [...mentions, ...dms].flatMap((m) => [...m.body.matchAll(MENTION_RE)].map((x) => x[1]!));
-  const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...[...dms].map((d) => d.author_id), ...reviews.flatMap((r) => r.assigneeIds), ...[...dms].flatMap((d) => d.member_ids ?? []), ...assigned.map((a) => a.actorId ?? "")]);
+  const mentioned = [...mentions].flatMap((m) => [...m.body.matchAll(MENTION_RE)].map((x) => x[1]!));
+  const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...reviews.flatMap((r) => r.assigneeIds), ...assigned.map((a) => a.actorId ?? "")]);
   const prefix = reviews.length || assigned.length ? await taskPrefix(tx, organizationId) : "T";
   const items: InboxItem[] = [];
   const convLabel = (kind: string, name: string | null, members?: string[]) =>
@@ -173,23 +163,6 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       url: conversationUrl(m.conversation_id, m.thread_root_id ?? m.id),
       conversationId: m.conversation_id,
     });
-  const mentionConvs = new Set([...mentions].map((m) => m.conversation_id));
-  for (const d of dms) {
-    if (mentionConvs.has(d.id) && d.kind === "dm") continue;
-    items.push({
-      kind: "dm",
-      key: `dm:${d.id}:${d.seq}`,
-      at: new Date(d.created_at),
-      actorId: d.author_id,
-      actorName: names.get(d.author_id) ?? "Someone",
-      action: "is waiting for your reply",
-      context: d.kind === "group" ? convLabel("group", null, d.member_ids) : null,
-      body: clipText(plainText(d.body, names), 200),
-      url: conversationUrl(d.id),
-      conversationId: d.id,
-      dueAt: d.waiting_since ? new Date(d.waiting_since) : null,
-    });
-  }
   for (const r of reviews)
     items.push({
       kind: "review",

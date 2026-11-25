@@ -3,11 +3,11 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
-import { Avatar, Chip } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { MessageHit } from "@/components/chat/message-hit";
+import { Chip } from "@/components/kit";
+import { Empty, Screen } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
-import { fmtDateTime } from "@/lib/dates";
 import { useMe, usePeople } from "@/lib/me";
 import { useApi } from "@/lib/use-api";
 
@@ -74,14 +74,6 @@ export default function SearchMessages() {
     const other = cv?.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : undefined;
     router.push({ pathname: "/chat/[id]", params: { id: m.conversationId, title: convName(m.conversationId), ...(other ? { other } : {}) } });
   };
-  // Message text as plain words, with the searched words shown in bold
-  const snippet = (body: string) => body.replace(/<@([^>]+)>/g, (_, id: string) => `@${people.name(id)}`).replace(/```[\s\S]*?```/g, (x) => x.replace(/```/g, "")).replace(/[*_`~>]/g, "").replace(/\s+/g, " ").trim();
-  const highlight = (text: string) => {
-    const words = q.trim().split(/\s+/).filter((w) => w.length > 1).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    if (!words.length) return text;
-    return text.split(new RegExp(`(${words.join("|")})`, "ig")).map((part, i) => (i % 2 ? <T key={i} size={14} weight="700">{part}</T> : part));
-  };
-
   return (
     <Screen style={{ backgroundColor: c.surface }}>
       <Stack.Screen options={{ headerShown: true, title: "Search messages", headerBackTitle: "Back" }} />
@@ -103,20 +95,7 @@ export default function SearchMessages() {
       </View>
       <View style={{ height: 1, backgroundColor: c.border }} />
       <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 40 }}>
-        {shown?.map((m) => (
-          <Pressable key={m.id} onPress={() => open(m)} accessibilityRole="button" accessibilityLabel={`${people.name(m.authorId)} in ${convName(m.conversationId)}: ${snippet(m.body)}`}
-            style={({ pressed }) => ({ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: pressed ? c.hover : "transparent" })}>
-            <Avatar id={m.authorId} name={people.name(m.authorId)} size={36} />
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-                <T size={14} weight="700" numberOfLines={1} style={{ flexShrink: 1 }}>{people.name(m.authorId)}</T>
-                <T size={12} tone="muted" numberOfLines={1} style={{ flex: 1 }}>{convName(m.conversationId)}{m.threadRootId ? " · thread" : ""}</T>
-                <T size={12} tone="muted">{fmtDateTime(m.createdAt, { day: "numeric", month: "short" })}</T>
-              </View>
-              <T size={14} tone="text2" numberOfLines={3}>{highlight(snippet(m.body)) || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "")}</T>
-            </View>
-          </Pressable>
-        ))}
+        {shown?.map((m) => <MessageHit key={m.id} m={m} q={q} chatName={convName(m.conversationId)} onPress={() => open(m)} />)}
         {shown && !shown.length && !busy && <Empty title="No messages found" body="Try other words, or turn a filter off." />}
         {active && err ? <Empty title="Search failed" body={err} /> : null}
         {!shown && !err && <Empty title="Search all your chats" body="Words from a message, a customer's name, a part number…" />}
