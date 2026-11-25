@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { apiAuth } from "@/lib/access";
+import { notificationsRead } from "@/lib/effects";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       .returning({ url: schema.notifications.url });
     return row;
   });
+  notificationsRead(a.s.user.id);
   const url = n?.url && n.url.startsWith("/") && !n.url.startsWith("//") ? n.url : "/activity";
   return new Response(null, { status: 303, headers: { Location: url } });
 }

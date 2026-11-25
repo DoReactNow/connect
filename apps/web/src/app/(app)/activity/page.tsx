@@ -15,6 +15,7 @@ import { getTimePrefs } from "@/lib/time-prefs";
 import { fmtTime } from "@/lib/time-format";
 import { PendingReminders } from "./reminders";
 import { listMyReminders } from "@connect/db/chat";
+import { notificationsRead } from "@/lib/effects";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
       reminders: tab === "all" && !before && !unreadOnly ? await listMyReminders(tx, org.id, user.id) : [],
     };
   });
+  if (selId) notificationsRead(user.id); // bell + desktop badge drop straight away
   const href = (p: { tab?: ActivityType; unread?: boolean; before?: string; n?: string }) => {
     const q = new URLSearchParams();
     const t = p.tab ?? tab;

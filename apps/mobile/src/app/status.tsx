@@ -1,10 +1,10 @@
-import { router } from "expo-router";
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { Btn, Chip } from "@/components/kit";
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
+import { useCloseOnce } from "@/lib/close-once";
 import { liveStatusText, PAUSE_TEXT, useMe } from "@/lib/me";
 import { rpc } from "@/lib/rpc";
 import { pickEmoji } from "@/lib/emoji-pick";
@@ -40,7 +40,7 @@ export default function StatusSheet() {
   const [emoji, setEmoji] = useState<string | null>(paused ? null : (cur?.emoji ?? null));
   const [clear, setClear] = useState<Clear>(cur?.expiresAt ? "today" : "never");
   const [busy, setBusy] = useState(false);
-  const close = () => router.canGoBack() && router.back();
+  const close = useCloseOnce();
   const tz = me?.timezone ?? "Asia/Kolkata";
   const leads = !!me?.features.leads;
   const save = async () => {

@@ -1,4 +1,5 @@
-import { createContext, useContext } from "react";
+import * as SecureStore from "expo-secure-store";
+import { createContext, useContext, useEffect, useState } from "react";
 import { setTimePrefs } from "./dates";
 import { useApi } from "./use-api";
 
@@ -42,18 +43,37 @@ export type Person ={ id: string; name: string; email: string; role: string };
 export type Project = { id: string; name: string; color: string };
 type Meta = { people: Person[]; projects: Project[]; prefix: string; tz: string };
 
+const ME_KEY = "connect.me";
 const Ctx = createContext<{ me: Me | null; meta: Meta | null; reload: () => Promise<void> }>({ me: null, meta: null, reload: async () => {} });
 
 /** Who I am, my settings, and the people / projects list (for names, @mentions and quick add). */
-export function MeProvider({ children }: { children: React.ReactNode }) {
+export function MeProvider({ userId, children }: { userId: string; children: React.ReactNode }) {
   const me = useApi<Me>("/api/m/me");
   const meta = useApi<Meta>("/api/tasks/meta");
+  // Last copy of "me" saved on the phone: shown straight away at launch so the name, organisation badge and tabs
+  // (Leads vs Activity) don't flash "?" / the wrong tabs while the server answers. Only used for the same person.
+  const [saved, setSaved] = useState<Me | null>(null);
+  useEffect(() => {
+    void SecureStore.getItemAsync(ME_KEY)
+      .then((v) => {
+        const m = v ? (JSON.parse(v) as Me) : null;
+        if (m?.user?.id === userId) setSaved(m);
+      })
+      .catch(() => {});
+  }, [userId]);
+  useEffect(() => {
+    if (!me.data) return;
+    // Small copy (no presence map) — the phone's secure storage is meant for small values
+    const { statuses: _s, ...small } = me.data;
+    void SecureStore.setItemAsync(ME_KEY, JSON.stringify(small)).catch(() => {});
+  }, [me.data]);
   // Clock / Week starts on (Settings → Appearance): set before children render so their times follow it
-  if (me.data) setTimePrefs(me.data.clock, me.data.weekStart);
+  const cur = me.data ?? saved;
+  if (cur) setTimePrefs(cur.clock, cur.weekStart);
   const reload = async () => {
     await Promise.all([me.reload(), meta.reload()]);
   };
-  return <Ctx.Provider value={{ me: me.data, meta: meta.data, reload }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me: me.data ?? saved, meta: meta.data, reload }}>{children}</Ctx.Provider>;
 }
 export const useMe = () => useContext(Ctx);
 export function usePeople() {

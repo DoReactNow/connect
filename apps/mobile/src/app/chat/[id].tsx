@@ -14,6 +14,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
+import { onResync } from "@/lib/resync";
 import { rpc } from "@/lib/rpc";
 import { KeyboardLift } from "@/components/keyboard-lift";
 
@@ -25,14 +26,28 @@ type Item = { k: string; type: "date"; label: string } | { k: string; type: "new
  * on my newest message, live updates, threads, long-press menu, attachments.
  */
 export default function Conversation() {
-  const { id, title, other, members } = useLocalSearchParams<{ id: string; title?: string; other?: string; members?: string }>();
+  const { id, title: titleParam, other: otherParam, members, m: focusParam } = useLocalSearchParams<{ id: string; title?: string; other?: string; members?: string; m?: string }>();
   const c = useTheme();
   const presenceOf = usePresence();
-  const dot = presenceOf(other);
-  const dotLabel = dot === "online" ? "Online" : dot === "away" ? "Away" : dot === "busy" ? "Do not disturb" : dot === "offline" ? "Offline" : null;
+  // Name / kind / members from the server (first page): used when the chat was opened without a title — from Home
+  // "Reply", a notification, Activity, search or Saved — so the header isn't just "Conversation"
+  const [info, setInfo] = useState<{ kind: string; name: string | null; memberIds: string[] } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { me } = useMe();
   const uid = me?.user.id;
   const people = usePeople();
+  const otherId = otherParam ?? (info?.kind === "dm" ? info.memberIds.find((x) => x !== uid) : undefined);
+  const title =
+    titleParam ??
+    (!info
+      ? undefined
+      : info.kind === "channel" || info.kind === "private"
+        ? `# ${info.name ?? "channel"}`
+        : info.name || info.memberIds.filter((x) => x !== uid).map((x) => people.name(x)).join(", ") || "Note to self");
+  const other = otherId;
+  const dot = presenceOf(other);
+  const dotLabel = dot === "online" ? "Online" : dot === "away" ? "Away" : dot === "busy" ? "Do not disturb" : dot === "offline" ? "Offline" : null;
   const [msgs, setMsgs] = useState<ChatMessagePayload[] | null>(null);
   const [readSeqs, setReadSeqs] = useState<Record<string, number>>({});
   const [memberCount, setMemberCount] = useState<number | null>(members ? Number(members) : null);
@@ -47,7 +62,7 @@ export default function Conversation() {
   const [joining, setJoining] = useState(false);
   const done = useRef(false);
   const lastRead = useRef(0);
-  const isChannel = (title ?? "").startsWith("#");
+  const isChannel = info ? info.kind === "channel" || info.kind === "private" : (title ?? "").startsWith("#");
   const { typingIds, ping } = useTyping(id, uid);
 
   const markRead = useCallback((list: ChatMessagePayload[]) => {
@@ -59,8 +74,10 @@ export default function Conversation() {
   }, [id]);
 
   useEffect(() => {
-    void api<{ messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; joined?: boolean; muted?: boolean; kind?: string }>(`/api/chat/conversations/${id}/messages`).then((r) => {
+    void api<{ messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; memberIds?: string[]; joined?: boolean; muted?: boolean; kind?: string; name?: string | null }>(`/api/chat/conversations/${id}/messages`).then((r) => {
       setMsgs(r.messages);
+      setLoadError(null);
+      if (r.kind) setInfo({ kind: r.kind, name: r.name ?? null, memberIds: r.memberIds ?? [] });
       if (r.joined === false) setJoined(false);
       setMuted(!!r.muted);
       if (r.kind) setKind(r.kind);
@@ -68,8 +85,24 @@ export default function Conversation() {
       if (r.memberCount) setMemberCount(r.memberCount);
       if (uid && r.readSeqs?.[uid] != null) setFirstUnread(r.readSeqs[uid]!);
       if (r.joined !== false) markRead(r.messages);
-    }).catch(() => setMsgs([]));
-  }, [id, markRead, uid]);
+    }).catch((e: unknown) => setLoadError(e instanceof Error ? e.message : "Check your connection"));
+  }, [id, markRead, uid, attempt]);
+
+  // Opened from a link to a message that has a thread (a mention or reply inside it): open that thread on top,
+  // so Back returns to the chat
+  const focusDone = useRef(false);
+  useEffect(() => {
+    if (!focusParam || focusDone.current || !msgs || !info) return;
+    focusDone.current = true;
+    const openThread = () => router.push({ pathname: "/thread/[id]", params: { id: focusParam, ...(info.kind === "channel" || info.kind === "private" ? { channel: `# ${info.name ?? "channel"}` } : {}) } });
+    const target = msgs.find((x) => x.id === focusParam);
+    if (target) {
+      if (target.replyCount > 0) openThread();
+      return;
+    }
+    // Older than the first page: ask the server whether it's a thread with replies
+    void api<{ replies: unknown[] }>(`/api/chat/threads/${focusParam}`).then((r) => r.replies.length > 0 && openThread()).catch(() => {});
+  }, [focusParam, msgs, info]);
 
   const upsert = (m: ChatMessagePayload) =>
     setMsgs((list) => {
@@ -78,6 +111,30 @@ export default function Conversation() {
       if (i >= 0) return list.map((x, j) => (j === i ? m : x));
       return [...list, m].sort((a, b) => a.seq - b.seq);
     });
+  // Latest list / upsert for the catch-up after a reconnect (runs outside render)
+  const msgsRef = useRef(msgs);
+  const upsertRef = useRef(upsert);
+  useEffect(() => {
+    msgsRef.current = msgs;
+    upsertRef.current = upsert;
+  });
+
+  // Phone woke up / connection came back: fetch the messages sent meanwhile
+  useEffect(
+    () =>
+      onResync(() => {
+        const lastSeq = msgsRef.current?.reduce((m, x) => Math.max(m, x.seq), 0) ?? 0;
+        if (!lastSeq) return setAttempt((n) => n + 1);
+        void api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages?after=${lastSeq}`)
+          .then((r) => {
+            r.messages.forEach(upsertRef.current);
+            if (r.messages.length) markRead(r.messages);
+          })
+          .catch(() => {});
+      }),
+    [id, markRead],
+  );
+
   useRealtime<ChatMessagePayload>(RealtimeEvent.ChatMessage, (m) => {
     if (m.conversationId !== id || m.threadRootId) return; // the server re-sends the root with its new reply count
     upsert(m);
@@ -215,7 +272,13 @@ export default function Conversation() {
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           onStartReached={() => void older()}
           onStartReachedThreshold={0.2}
-          ListEmptyComponent={msgs ? <Empty title="No messages yet" body="Say hello 👋" /> : undefined}
+          ListEmptyComponent={
+            loadError && !msgs ? (
+              <Empty title="Couldn't load this chat" body={loadError} action={{ label: "Try again", onPress: () => setAttempt((n) => n + 1) }} />
+            ) : msgs ? (
+              <Empty title="No messages yet" body="Say hello 👋" />
+            ) : undefined
+          }
           ListFooterComponent={<TypingLine names={typingNames} />}
           renderItem={({ item }) => {
             if (item.type === "date") return <DateDivider label={item.label} />;
@@ -236,7 +299,7 @@ export default function Conversation() {
             );
           }}
         />
-        {joined ? (
+        {loadError && !msgs ? null : joined ? (
           <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? `Message ${title.replace(/^# /, "#")}` : "Message"} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping}
             quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : "Bot", text: plainLine(quoting.body, people.name) } : null} onCancelQuote={() => setQuoting(null)} />
         ) : (

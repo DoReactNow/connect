@@ -28,6 +28,7 @@ export default function Tabs() {
   useEffect(() => onBadgesChanged(() => void activity.refresh()), [activity.refresh]);
   // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app
   const orgs = useApi<{ orgs: { unread: number }[] }>("/api/chat/orgs");
+  useRealtime(RealtimeEvent.NotificationRead, () => { void activity.refresh(); void convs.refresh(); void orgs.refresh(); }); // read here, on the website or desktop
   useRealtime(RealtimeEvent.ChatMessage, () => void orgs.refresh());
   useRealtime(RealtimeEvent.ChatRead, () => void orgs.refresh());
   useEffect(() => {

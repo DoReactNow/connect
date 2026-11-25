@@ -11,9 +11,16 @@ import { useTheme } from "@/hooks/use-theme";
 export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHeight = "86%" }: { title?: string; subtitle?: string; onClose: () => void; children: React.ReactNode; keyboard?: boolean; maxHeight?: `${number}%` }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const closeRef = useRef(onClose);
+  // Close only once: a second tap on the fading backdrop used to go "back" again and leave the screen underneath too
+  const closed = useRef(false);
+  const closeOnce = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const closeRef = useRef(closeOnce);
   useEffect(() => {
-    closeRef.current = onClose;
+    closeRef.current = closeOnce;
   });
   // Lift the sheet only while a keyboard is really on screen. (KeyboardAvoidingView added ~70pt of empty space
   // under sheets opened from a tab, so the bottom of the sheet ended up behind the tab bar.)
@@ -44,7 +51,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   const panel = (
     <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, marginBottom: !keyboard ? 0 : Platform.OS === "ios" ? kb : androidLift, maxHeight, transform: [{ translateY: y }] }}>
       <View {...pan.panHandlers} style={{ paddingBottom: 12 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={closeOnce} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
         {title ? (
           <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{title}</Text>
@@ -57,7 +64,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   );
   return (
     <View ref={frameRef} collapsable={false} style={{ flex: 1, justifyContent: "flex-end" }}>
-      <Pressable accessibilityLabel="Close" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
+      <Pressable accessibilityLabel="Close" onPress={closeOnce} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
       {panel}
     </View>
   );

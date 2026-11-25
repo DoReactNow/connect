@@ -37,11 +37,16 @@ export function Card({ style, ...p }: ViewProps) {
   return <View style={[{ backgroundColor: c.surface, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: Radius.lg, padding: Spacing.four }, style]} {...p} />;
 }
 
-export function Empty({ title, body }: { title: string; body?: string }) {
+export function Empty({ title, body, action }: { title: string; body?: string; action?: { label: string; onPress: () => void } }) {
   return (
     <View style={{ padding: Spacing.six, alignItems: "center", gap: Spacing.two }}>
       <T size={16} weight="600">{title}</T>
       {body ? <T tone="text2" style={{ textAlign: "center" }}>{body}</T> : null}
+      {action ? (
+        <Pressable accessibilityRole="button" onPress={action.onPress} hitSlop={8} style={{ marginTop: Spacing.two, paddingHorizontal: 16, paddingVertical: 8 }}>
+          <T weight="600" tone="brandText">{action.label}</T>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

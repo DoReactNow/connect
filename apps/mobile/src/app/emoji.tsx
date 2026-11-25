@@ -1,10 +1,11 @@
 import { EMOJI_GROUPS, searchEmoji } from "@connect/shared/emoji";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
+import { useCloseOnce } from "@/lib/close-once";
 import { emojiPicked, recentEmoji } from "@/lib/emoji-pick";
 
 type E = { char: string; name: string };
@@ -22,12 +23,13 @@ export default function EmojiScreen() {
   }, []);
   const groups = useMemo(() => [{ group: "Recent", items: recent.map((ch) => ({ char: ch, name: "recently used" })) }, ...EMOJI_GROUPS], [recent]);
   const items: E[] = q.trim() ? searchEmoji(q, 200) : (groups[tab]?.items ?? []);
+  const close = useCloseOnce();
   const pick = (e: string) => {
     emojiPicked(e);
-    router.back();
+    close();
   };
   return (
-    <SheetFrame title={title || "Emoji"} onClose={() => router.back()} keyboard maxHeight="86%">
+    <SheetFrame title={title || "Emoji"} onClose={close} keyboard maxHeight="86%">
       <View style={{ paddingHorizontal: 16, gap: 10 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 42, borderRadius: 12, backgroundColor: c.well, paddingHorizontal: 12 }}>
           <Icon name="search" size={18} color={c.muted} />

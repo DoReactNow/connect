@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { RealtimeEvent } from "@connect/shared";
+import { useRealtime } from "./realtime-provider";
 import { Icon, type IconName } from "./icons";
 import { NotificationBell, RailBadge } from "./notification-bell";
 import { OrgSwitcher } from "./org-switcher";
@@ -25,6 +28,25 @@ export function AppRail(props: {
   badges: { tasks: number; leads: number };
 }) {
   const path = usePathname();
+  // The Tasks / Leads numbers come from the server with the page: when a task or lead changes (here or on another
+  // device), re-render the page data shortly after so the badges stay right (a short wait groups bursts of changes)
+  const router = useRouter();
+  const { socket } = useRealtime();
+  useEffect(() => {
+    if (!socket) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => {
+      clearTimeout(t);
+      t = setTimeout(() => router.refresh(), 2500);
+    };
+    socket.on(RealtimeEvent.TaskChanged, soon);
+    socket.on(RealtimeEvent.LeadChanged, soon);
+    return () => {
+      clearTimeout(t);
+      socket.off(RealtimeEvent.TaskChanged, soon);
+      socket.off(RealtimeEvent.LeadChanged, soon);
+    };
+  }, [socket, router]);
   const on = (prefix: string) => (prefix === "/" ? path === "/" : path === prefix || path.startsWith(prefix + "/"));
   const item = (href: string, icon: IconName, label: string, active: boolean, badge = 0) => (
     <Link key={href + label} href={href} title={label} aria-label={badge ? `${label}, ${badge}` : label} aria-current={active ? "page" : undefined} className={`rail ${active ? "rail-on" : ""}`}>

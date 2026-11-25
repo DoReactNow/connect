@@ -41,12 +41,15 @@ export default function LeadDetail() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const askedLog = useRef(false);
-  useRealtime<{ leadId?: string }>(RealtimeEvent.LeadChanged, (p) => {
-    if (!p?.leadId || p.leadId === id) void refresh();
+  useRealtime<{ id?: string }>(RealtimeEvent.LeadChanged, (p) => {
+    if (!p?.id || p.id === id) void refresh(); // the server sends { id } — only reload for this lead
   });
   const tz = me?.timezone ?? "Asia/Kolkata";
   const fmt = (iso: string) => fmtDateTime(iso, { day: "numeric", month: "short" }, tz);
   const timeOnly = (iso: string) => fmtTime(iso, tz);
+  // "8:06 AM" for today's leads; older ones get the date too ("24 Nov at 8:06 AM") so they don't look new
+  const dayOf = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
+  const receivedLabel = (iso: string) => (dayOf(new Date(iso)) === dayOf(new Date()) ? timeOnly(iso) : fmt(iso));
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {
@@ -123,7 +126,7 @@ export default function LeadDetail() {
             <SiteBadge short={data.source.short} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }} numberOfLines={2}>{lead.name || "Customer"}</Text>
-              <T size={13} tone="text2">{data.source.name} · {timeOnly(lead.receivedAt)}{lead.kind && lead.kind !== "quote" ? ` · ${lead.kind.replace("_", " ")}` : ""}</T>
+              <T size={13} tone="text2">{data.source.name} · {receivedLabel(lead.receivedAt)}{lead.kind && lead.kind !== "quote" ? ` · ${lead.kind.replace("_", " ")}` : ""}</T>
             </View>
           </View>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 4, flexWrap: "wrap" }}>

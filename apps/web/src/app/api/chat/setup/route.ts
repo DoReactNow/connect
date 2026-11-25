@@ -16,9 +16,8 @@ export async function GET() {
   const uid = a.s.user.id;
   const one = <T,>(rows: T[]) => rows.length > 0;
   const steps = await withOrg(a.orgId, async (tx) => {
-    const [others, invites, channel, message, task] = await Promise.all([
+    const [others, channel, message, task] = await Promise.all([
       tx.select({ id: schema.members.id }).from(schema.members).where(and(eq(schema.members.organizationId, a.orgId), ne(schema.members.userId, uid))).limit(1),
-      tx.select({ id: schema.invitations.id }).from(schema.invitations).where(eq(schema.invitations.organizationId, a.orgId)).limit(1),
       tx
         .select({ id: schema.conversations.id })
         .from(schema.conversations)
@@ -27,8 +26,12 @@ export async function GET() {
       tx.select({ id: schema.messages.id }).from(schema.messages).where(and(eq(schema.messages.organizationId, a.orgId), eq(schema.messages.authorId, uid), eq(schema.messages.kind, "text"))).limit(1),
       tx.select({ id: schema.tasks.id }).from(schema.tasks).where(and(eq(schema.tasks.organizationId, a.orgId), isNull(schema.tasks.deletedAt))).limit(1),
     ]);
-    return { invited: one(others) || one(invites), channel: one(channel), message: one(message), task: one(task) };
+    return { invited: one(others), channel: one(channel), message: one(message), task: one(task) };
   });
+  // Invitations are a sign-in table the tenant-guarded role can't read (that made this whole checklist fail): check
+  // it outside withOrg, filtered to this organisation, like the phone check below
+  const invites = one(await getDb().select({ id: schema.invitations.id }).from(schema.invitations).where(eq(schema.invitations.organizationId, a.orgId)).limit(1));
+  if (invites) steps.invited = true;
   const phone = one(await getDb().select({ id: schema.mobileDevices.id }).from(schema.mobileDevices).where(sql`${schema.mobileDevices.userId} = ${uid}`).limit(1));
   const list = [
     { key: "invite", label: "Invite your teammates", done: steps.invited, action: "Invite", href: "/settings/members" },

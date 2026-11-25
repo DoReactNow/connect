@@ -2,6 +2,7 @@ import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import type { NotificationPayload } from "@connect/shared";
 import { apiAuth } from "@/lib/access";
+import { notificationsRead } from "@/lib/effects";
 
 export const dynamic = "force-dynamic";
 
@@ -39,5 +40,6 @@ export async function POST() {
     .update(schema.notifications)
     .set({ readAt: new Date() })
     .where(and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), isNull(schema.notifications.readAt)));
+  notificationsRead(c.userId);
   return Response.json({ ok: true });
 }

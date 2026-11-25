@@ -42,23 +42,39 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
     return () => window.removeEventListener(NOTIFICATIONS_CHANGED, load);
   }, [load]);
 
-  useEffect(() => desktop()?.setBadge(unread), [unread]); // dock / taskbar / menu-bar count in the desktop app
+  // Moving to another page often marks things read (opening a chat, Activity): re-check the count
+  // (not on the first render — the effect above already loaded it)
+  const lastPath = useRef(pathname);
+  useEffect(() => {
+    if (lastPath.current === pathname) return;
+    lastPath.current = pathname;
+    void load();
+  }, [pathname, load]);
+
+  // Two bells are mounted (rail + narrow-screen header); only the rail one drives the desktop app, so each
+  // notification shows once and the dock / taskbar badge has one owner
+  const owner = variant === "rail";
+  useEffect(() => {
+    if (owner) desktop()?.setBadge(unread);
+  }, [unread, owner]); // dock / taskbar / menu-bar count in the desktop app
 
   useEffect(() => {
     if (!socket) return;
     const onNew = (n: NotificationPayload) => {
       setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
       setUnread((u) => u + 1);
-      desktop()?.notify({ title: n.title, body: n.body ?? "", url: n.url ?? undefined, id: n.id, kind: n.kind }); // desktop app: native notification (kind picks its buttons)
+      if (owner) desktop()?.notify({ title: n.title, body: n.body ?? "", url: n.url ?? undefined, id: n.id, kind: n.kind }); // desktop app: native notification (kind picks its buttons)
       if (!(n.url && location.pathname + location.search === n.url.split("?")[0] && document.visibilityState === "visible")) setToast(n);
     };
     socket.on(RealtimeEvent.NotificationNew, onNew);
+    socket.on(RealtimeEvent.NotificationRead, load); // read here, in another tab, or on the phone
     socket.on("connect", load); // catch up on anything missed while offline
     return () => {
       socket.off(RealtimeEvent.NotificationNew, onNew);
+      socket.off(RealtimeEvent.NotificationRead, load);
       socket.off("connect", load);
     };
-  }, [socket, load]);
+  }, [socket, load, owner]);
 
   useEffect(() => {
     if (!toast) return;
@@ -136,7 +152,18 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
             <li className="border-t border-border"><Link href="/activity" onClick={() => setOpen(false)} className="block px-4 py-2 text-center text-[13px] font-semibold text-brand-text hover:bg-hover">See all activity</Link></li>
             {items.map((n) => (
               <li key={n.id} className="border-b border-border last:border-0">
-                <Link href={n.url ?? "/"} onClick={() => setOpen(false)} className={`flex gap-3 px-4 py-3 hover:bg-hover ${n.read ? "" : "bg-tint/40"}`}>
+                <Link
+                  href={`/activity/open/${n.id}`}
+                  prefetch={false}
+                  onClick={() => {
+                    setOpen(false);
+                    // Mark read here straight away; the server does it as the link opens
+                    if (!n.read) {
+                      setItems((p) => p.map((i) => (i.id === n.id ? { ...i, read: true } : i)));
+                      setUnread((u) => Math.max(0, u - 1));
+                    }
+                  }}
+                  className={`flex gap-3 px-4 py-3 hover:bg-hover ${n.read ? "" : "bg-tint/40"}`}>
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-brand"}`} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">

@@ -1,12 +1,13 @@
 import { parseQuickAdd } from "@connect/db/quickadd";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { Btn, IconButton, Person, Pill, PriorityBadge, ProjectChip } from "@/components/kit";
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
+import { useCloseOnce } from "@/lib/close-once";
 import { fmtDue } from "@/lib/dates";
 import { useMe } from "@/lib/me";
 import { rpc } from "@/lib/rpc";
@@ -33,7 +34,7 @@ export default function NewTask() {
     () => (text.trim() ? parseQuickAdd(text, { people: (meta?.people ?? []).map((p) => ({ id: p.id, name: p.name })), projects: (meta?.projects ?? []).map((p) => ({ id: p.id, name: p.name })), timezone: tz }) : null),
     [text, meta, tz],
   );
-  const close = () => router.canGoBack() && router.back();
+  const close = useCloseOnce();
   const append = (s: string, strip?: RegExp) => setText((t) => `${(strip ? t.replace(strip, " ") : t).replace(/\s+$/, "")} ${s} `.replace(/^\s+/, ""));
   const pickDue = () =>
     showSheet("Due", [

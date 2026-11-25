@@ -8,7 +8,7 @@ import { Icon } from "@/components/icon";
 import { Chip } from "@/components/kit";
 import { messageMenu } from "@/components/chat/message-actions";
 import { plainLine } from "@/components/chat/message-text";
-import { Screen, T } from "@/components/ui";
+import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
@@ -35,14 +35,17 @@ export default function Thread() {
   const [where, setWhere] = useState<string | null>(channel ?? null);
   const [following, setFollowing] = useState<boolean | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { typingIds, ping } = useTyping(root?.conversationId, uid, id);
   useEffect(() => {
     void api<{ root: ChatMessagePayload; replies: ChatMessagePayload[]; following?: boolean }>(`/api/chat/threads/${id}`).then((r) => {
       setRoot(r.root);
       setReplies(r.replies);
       setFollowing(r.following ?? null);
-    });
-  }, [id]);
+      setLoadError(null);
+    }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found/i.test(e.message) ? e.message : "This thread was deleted, or you no longer have access to it."));
+  }, [id, attempt]);
   // Opened from a notification: look up the channel name for the subtitle.
   useEffect(() => {
     if (where || !root) return;
@@ -95,6 +98,7 @@ export default function Thread() {
           data={replies}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ paddingBottom: 10 }}
+          ListEmptyComponent={!root && loadError ? <Empty title="Couldn't open this thread" body={loadError} action={{ label: "Try again", onPress: () => setAttempt((n) => n + 1) }} /> : undefined}
           ListHeaderComponent={root ? (
             <View>
               <View style={{ backgroundColor: c.surface, borderBottomWidth: 1, borderColor: c.border, paddingTop: 4, paddingBottom: 10 }}>

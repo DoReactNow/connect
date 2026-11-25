@@ -445,6 +445,7 @@ async function notifyForMessage(
       await createNotification(tx, {
         organizationId: a.conv.organizationId,
         userId: uid,
+        actorId: a.msg.authorId, // who wrote it (the link points at the thread's first message, whose author may differ)
         kind: reason.kind,
         priority: reason.priority,
         title: reason.title,
@@ -570,6 +571,20 @@ export async function markRead(tx: Tx, fx: ChatEffects, conversationId: string, 
     .where(and(eq(schema.notifications.userId, userId), isNull(schema.notifications.readAt), sql`${schema.notifications.url} like ${`/chat/${conversationId}%`}`));
   const ids = await memberIdsOf(tx, conversationId);
   fx.emits.push({ rooms: ids.map(rooms.user), event: RealtimeEvent.ChatRead, payload: { conversationId, userId, seq: capped } });
+  fx.emits.push({ rooms: [rooms.user(userId)], event: RealtimeEvent.NotificationRead, payload: {} });
+}
+
+/**
+ * Opening a chat means its notifications have been seen — including ones that add no new message (a reaction to your
+ * message, a reminder), which markRead (only moves forward with new messages) doesn't cover. Returns how many changed.
+ */
+export async function markConversationNotificationsRead(tx: Tx, userId: string, conversationId: string) {
+  const rows = await tx
+    .update(schema.notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(schema.notifications.userId, userId), isNull(schema.notifications.readAt), sql`${schema.notifications.url} like ${`/chat/${conversationId}%`}`))
+    .returning({ id: schema.notifications.id });
+  return rows.length;
 }
 
 /** Thread "Following" toggle (design Thread board). Following again marks it read from now. */
@@ -586,7 +601,10 @@ export async function isFollowingThread(tx: Tx, rootId: string, userId: string) 
   return Boolean(await tx.query.threadFollows.findFirst({ where: and(eq(schema.threadFollows.rootId, rootId), eq(schema.threadFollows.userId, userId)) }));
 }
 
-/** Same number as the app badge: unread direct/group messages + unread mentions in channels (org switcher, rail tile). */
+/**
+ * Same number as the app badge: unread direct/group messages + unread mentions in channels (org switcher, rail tile).
+ * A mention inside a thread stops counting once that thread has been opened (thread_follows.last_read_at).
+ */
 export async function unreadBadge(tx: Tx, organizationId: string, userId: string) {
   const rows = await tx.execute<{ n: number }>(sql`
     select coalesce(sum(case when c.kind in ('dm','group') then
@@ -594,7 +612,9 @@ export async function unreadBadge(tx: Tx, organizationId: string, userId: string
            and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId}))
       else
         (select count(*) from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
-           and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId}))
+           and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})
+           and not exists (select 1 from thread_follows tf where x.thread_root_id is not null and tf.root_id = x.thread_root_id
+             and tf.user_id = ${userId} and tf.last_read_at >= x.created_at))
       end), 0)::int as n
     from conversation_members m join conversations c on c.id = m.conversation_id
     where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null and c.last_seq > m.last_read_seq`);
@@ -627,7 +647,9 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
          and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId})) as unread,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
-         and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})) as mentions,
+         and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})
+           and not exists (select 1 from thread_follows tf where x.thread_root_id is not null and tf.root_id = x.thread_root_id
+             and tf.user_id = ${userId} and tf.last_read_at >= x.created_at)) as mentions,
       (select array_agg(cm.user_id) from conversation_members cm where cm.conversation_id = c.id) as member_ids,
       l.body as last_body, l.author_id as last_author, l.kind as last_kind
     from conversation_members m

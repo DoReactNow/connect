@@ -24,6 +24,15 @@ function emitter() {
   return g.__connectEmitter;
 }
 
+/** Tell this person's open apps (website bell, desktop badge, phone counts) that notifications were marked read. Never throws. */
+export function notificationsRead(userId: string) {
+  try {
+    emitter().to(rooms.user(userId)).emit(RealtimeEvent.NotificationRead, {});
+  } catch (err) {
+    logError("web", "notificationsRead emit failed", err);
+  }
+}
+
 /** Deliver notifications, schedule site syncs, refresh open inboxes. Never throws. */
 export async function runEffects(fx: Effects) {
   try {

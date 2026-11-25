@@ -1,5 +1,5 @@
-import { Stack, router } from "expo-router";
-import { useMemo, useState } from "react";
+import { Stack, router, useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { Fab, Pill } from "@/components/kit";
@@ -14,7 +14,8 @@ type Channel = { id: string; name: string | null; topic: string | null; members:
 export default function BrowseChannels() {
   const c = useTheme();
   const { me } = useMe();
-  const { data, loading, refreshing, reload, error } = useApi<{ channels: Channel[] }>("/api/chat/channels");
+  const { data, loading, refreshing, reload, refresh, error } = useApi<{ channels: Channel[] }>("/api/chat/channels");
+  useFocusEffect(useCallback(() => void refresh(), [refresh])); // joined / left a channel → the "Joined" pill updates
   const [q, setQ] = useState("");
   const shown = useMemo(() => (data?.channels ?? []).filter((ch) => !q.trim() || `${ch.name} ${ch.topic ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())), [data, q]);
   return (

@@ -1,6 +1,6 @@
 import { RealtimeEvent } from "@connect/shared";
-import { Stack } from "expo-router";
-import { useState } from "react";
+import { Stack, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, Btn, Chip, SectionLabel, TopBar } from "@/components/kit";
@@ -34,6 +34,12 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const { data, refreshing, reload, refresh, loading } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
   const [marking, setMarking] = useState(false);
   useRealtime(RealtimeEvent.NotificationNew, () => void refresh());
+  // Opening a chat marks its notifications read on the server: reload so the list and counts match
+  useRealtime(RealtimeEvent.ChatRead, () => void refresh());
+  useRealtime(RealtimeEvent.NotificationRead, () => void refresh());
+  useFocusEffect(useCallback(() => void refresh(), [refresh]));
+  // Shown as read straight away when tapped (the server catches up a moment later)
+  const [readNow, setReadNow] = useState<Set<string>>(new Set());
   const tz = me?.timezone ?? "Asia/Kolkata";
   const kind = (k: string): { icon: IconName; color: string } =>
     k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k === "chat.reminder" ? { icon: "bell", color: c.brand } : k === "chat.reaction" ? { icon: "smile", color: c.info } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
@@ -41,14 +47,17 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const todayK = dayKey(new Date().toISOString());
   const yestK = dayKey(new Date(Date.now() - 86400000).toISOString());
   const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? "Today" : k === yestK ? "Yesterday" : new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "short" }).format(new Date(iso)); };
-  const items = data?.items ?? [];
+  const items = (data?.items ?? []).map((n) => (readNow.has(n.id) ? { ...n, read: true } : n));
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
   // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
   const byName = [...(meta?.people ?? [])].sort((a, b) => b.name.length - a.name.length);
   const actorOf = (title: string) => byName.find((p) => p.name && title.startsWith(p.name)) ?? null;
   const open = (n: Item) => {
-    if (!n.read) void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
-    if (n.url) openUrl(n.url);
+    if (!n.read) {
+      setReadNow((s) => new Set(s).add(n.id));
+      void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
+    }
+    if (n.url) openUrl(n.url, { fallback: false });
   };
   const unread = data?.counts.all ?? 0;
   const reminders = type === "all" ? (data?.reminders ?? []) : [];

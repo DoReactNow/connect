@@ -1,6 +1,6 @@
 import type { ChatMessagePayload } from "@connect/shared";
-import { Stack, router } from "expo-router";
-import { useState } from "react";
+import { Stack, router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { plainLine } from "@/components/chat/message-text";
 import { Icon } from "@/components/icon";
@@ -19,13 +19,14 @@ export default function Saved() {
   const c = useTheme();
   const { me } = useMe();
   const people = usePeople();
-  const { data, loading, refreshing, reload, error } = useApi<{ items: Item[] }>("/api/chat/saved");
+  const { data, loading, refreshing, reload, refresh, error } = useApi<{ items: Item[] }>("/api/chat/saved");
+  useFocusEffect(useCallback(() => void refresh(), [refresh])); // removed from Saved inside a chat → gone here too
   const [removed, setRemoved] = useState<string[]>([]);
   const items = (data?.items ?? []).filter((x) => !removed.includes(x.message.id));
   const where = (cv: Item["conversation"]) => (cv.kind === "channel" || cv.kind === "private" ? `#${cv.name}` : "Direct message");
   const open = ({ message: m, conversation: cv }: Item) => {
     if (m.threadRootId) router.push({ pathname: "/thread/[id]", params: { id: m.threadRootId } });
-    else router.push({ pathname: "/chat/[id]", params: { id: cv.id, title: cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : people.name(m.authorId) } });
+    else router.push({ pathname: "/chat/[id]", params: { id: cv.id, m: m.id, ...(cv.kind === "channel" || cv.kind === "private" ? { title: `# ${cv.name}` } : {}) } });
   };
   const remove = (id: string) =>
     void toggleSaved(id)

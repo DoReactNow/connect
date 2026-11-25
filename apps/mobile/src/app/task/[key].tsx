@@ -143,12 +143,6 @@ export default function TaskDetail() {
           {t.labels.length > 0 && <KeyValue label="Labels">{t.labels.map((l) => <Pill key={l} label={l} tone="brand" size={11} />)}</KeyValue>}
           {data.blockers.length > 0 && <KeyValue label="Blocked by">{data.blockers.map((b) => <Pill key={b.key} label={`${b.key}${b.done ? " ✓" : ""}`} tone={b.done ? "success" : "danger"} />)}</KeyValue>}
 
-          {t.status === "in_review" && reviewer && (
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
-              <Btn label="Approve" kind="p" icon="check" flex={1} height={44} onPress={() => act(() => rpc("task.status", t.id, "done"))} />
-              <Btn label="Send back" flex={1} height={44} onPress={sendBack} />
-            </View>
-          )}
 
           {data.description ? <T tone="text2" style={{ marginTop: 14, lineHeight: 21 }}>{data.description}</T> : null}
 
@@ -209,7 +203,13 @@ export default function TaskDetail() {
           <BottomBar>
             <Btn label="Comment" icon="chat" height={48} size={15} flex={1} onPress={() => setCommenting(true)} />
             {t.status === "in_review" ? (
-              reviewer ? <Btn label="Approve" kind="p" icon="check" height={48} size={15} flex={1.4} onPress={() => act(() => rpc("task.status", t.id, "done"))} /> : <Btn label="In review" kind="p" icon="clock" height={48} size={15} flex={1.4} disabled onPress={() => {}} />
+              // Reviewer: Send back + Approve live here only (they used to show twice — also above the comments)
+              reviewer ? (
+                <>
+                  <Btn label="Send back" height={48} size={15} flex={1} onPress={sendBack} />
+                  <Btn label="Approve" kind="p" icon="check" height={48} size={15} flex={1.2} onPress={() => act(() => rpc("task.status", t.id, "done"))} />
+                </>
+              ) : <Btn label="In review" kind="p" icon="clock" height={48} size={15} flex={1.4} disabled onPress={() => {}} />
             ) : (
               <Btn label={done ? "Reopen" : t.requiresReview ? "Send for review" : "Mark done"} kind="p" icon={done ? "reply" : "check"} height={48} size={15} flex={1.4} onPress={markDone} />
             )}

@@ -11,6 +11,7 @@ export const RealtimeEvent = {
   Ping: "system.ping",
   Pong: "system.pong",
   NotificationNew: "notification.new",
+  NotificationRead: "notification.read", // to the user's room: something was marked read → reload bells / counts
   LeadChanged: "lead.changed",
   // Chat — to user rooms
   ChatMessage: "chat.message", // new or updated message (full payload)

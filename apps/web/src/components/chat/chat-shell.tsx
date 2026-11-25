@@ -282,12 +282,14 @@ export function ChatShell(props: {
     socket.on(RealtimeEvent.ChatMessage, onMsg);
     socket.on(RealtimeEvent.ChatRead, onRead);
     socket.on(RealtimeEvent.ChatConversation, onConv);
+    socket.on(RealtimeEvent.NotificationRead, onConv); // e.g. a thread was opened: its mentions stop counting
     socket.on(RealtimeEvent.PresenceUpdate, onPresence);
     socket.on("connect", onConv);
     return () => {
       socket.off(RealtimeEvent.ChatMessage, onMsg);
       socket.off(RealtimeEvent.ChatRead, onRead);
       socket.off(RealtimeEvent.ChatConversation, onConv);
+      socket.off(RealtimeEvent.NotificationRead, onConv);
       socket.off(RealtimeEvent.PresenceUpdate, onPresence);
       socket.off("connect", onConv);
     };

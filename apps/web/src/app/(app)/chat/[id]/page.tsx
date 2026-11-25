@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
-import { loadMessages, readableConversation, toPayloads } from "@connect/db/chat";
+import { loadMessages, markConversationNotificationsRead, readableConversation, toPayloads } from "@connect/db/chat";
+import { notificationsRead } from "@/lib/effects";
 import { ConversationView } from "@/components/chat/conversation-view";
 import { requireOrg } from "@/lib/session";
 
@@ -31,9 +32,11 @@ export default async function ConversationPage({ params, searchParams }: { param
     const initial = await loadMessages(tx, r.conv.id, { beforeSeq, limit: 50 });
     const pinRows = await tx.select({ messageId: schema.pins.messageId }).from(schema.pins).where(eq(schema.pins.conversationId, r.conv.id)).orderBy(desc(schema.pins.createdAt)).limit(50);
     const pinned = pinRows.length ? await toPayloads(tx, await tx.select().from(schema.messages).where(inArray(schema.messages.id, pinRows.map((p) => p.messageId)))) : [];
-    return { r, members, initial, pinned, focusId, openThreadId };
+    const seen = await markConversationNotificationsRead(tx, user.id, r.conv.id);
+    return { r, members, initial, pinned, focusId, openThreadId, seen };
   });
   if (!data) notFound();
+  if (data.seen) notificationsRead(user.id); // bell + desktop badge drop straight away
   const { r, members } = data;
   const mine = members.find((x) => x.userId === user.id);
   return (

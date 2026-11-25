@@ -70,6 +70,11 @@ export default function SearchMessages() {
       router.push({ pathname: "/thread/[id]", params: { id: m.threadRootId } });
       return;
     }
+    // Searching inside a chat: that chat is the screen underneath, so go back to it instead of opening a second copy
+    if (params.in && m.conversationId === params.in && router.canGoBack()) {
+      router.back();
+      return;
+    }
     const cv = convs.data?.conversations.find((x) => x.id === m.conversationId);
     const other = cv?.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : undefined;
     router.push({ pathname: "/chat/[id]", params: { id: m.conversationId, title: convName(m.conversationId), ...(other ? { other } : {}) } });

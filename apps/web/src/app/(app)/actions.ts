@@ -18,7 +18,7 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
         kind: "system.test",
         title: "Test notification",
         body: `Hello ${user.name || user.email} — notifications are working for ${org.name}.`,
-        url: "/",
+        url: "/activity",
       })
       .returning({ id: schema.notifications.id });
     await notificationsQueue().add("deliver", { notificationId: n!.id });

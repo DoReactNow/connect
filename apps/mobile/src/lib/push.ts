@@ -77,7 +77,8 @@ export function openPushUrl(url: string | null | undefined, action?: string) {
   const lead = url.match(/^\/leads\?id=([0-9a-f-]{36})/i);
   if (lead) return router.push({ pathname: "/lead/[id]", params: { id: lead[1]!, ...(action === "call" ? { call: "1" } : {}) } });
   const chat = url.match(/^\/chat\/([0-9a-f-]{36})/i);
-  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]! } });
+  const m = url.match(/[?&]m=([0-9a-f-]{36})/i)?.[1];
+  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]!, ...(m ? { m } : {}) } });
   const task = url.match(/[?&]t=([A-Za-z]+-\d+)/);
   if (task) return router.push(`/task/${task[1]}`);
   if (url.startsWith("/tasks")) return router.push("/tasks");

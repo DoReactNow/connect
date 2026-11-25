@@ -5,6 +5,7 @@ import { io, type Socket } from "socket.io-client";
 import { api } from "./api";
 import { API_URL } from "./config";
 import { useMe } from "./me";
+import { resynced } from "./resync";
 
 /** Same live connection the website uses (new messages, lead and task changes, notifications). */
 const Ctx = createContext<Socket | null>(null);
@@ -28,14 +29,28 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       s.on("connect", () => console.log("[realtime] connected"));
       s.on("connect_error", (e) => console.log("[realtime] connect error:", e.message));
     }
+    // Back online after a drop (not the first connect): screens reload what they missed
+    let connectedBefore = false;
+    const onConnect = () => {
+      if (connectedBefore) resynced();
+      connectedBefore = true;
+    };
+    s.on("connect", onConnect);
     s.connect();
     // Phones sleep: reconnect when the app comes back to the front; show "away" while it's in the background.
+    let wasAway = false;
     const sub = AppState.addEventListener("change", (st) => {
       if (st === "active" && !s.connected) s.connect();
+      if (st === "background") wasAway = true;
+      if (st === "active" && wasAway) {
+        wasAway = false;
+        resynced();
+      }
       if (s.connected) s.emit(RealtimeEvent.PresenceSet, { state: st === "active" ? "online" : "idle" });
     });
     return () => {
       sub.remove();
+      s.off("connect", onConnect);
       s.disconnect();
     };
   }, [s]);

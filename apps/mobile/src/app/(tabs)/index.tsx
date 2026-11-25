@@ -1,12 +1,13 @@
 import { RealtimeEvent } from "@connect/shared";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, CountBadge, OrgBadge } from "@/components/kit";
 import { Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
+import { onBadgesChanged } from "@/lib/badges";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -29,7 +30,12 @@ export default function Home() {
   useRealtime(RealtimeEvent.NotificationNew, () => { void refresh(); void counts.refresh(); });
   // Opening a chat (here or on another device) clears its @mentions from Needs you
   useRealtime(RealtimeEvent.ChatRead, () => void refresh());
-  useFocusEffect(useCallback(() => void refresh(), [refresh]));
+  const refreshCounts = counts.refresh;
+  useRealtime(RealtimeEvent.ChatRead, () => void refreshCounts());
+  useRealtime(RealtimeEvent.NotificationRead, () => void refreshCounts());
+  // Bell number: reload when coming back to Home and whenever something is read elsewhere in the app
+  useFocusEffect(useCallback(() => { void refresh(); void refreshCounts(); }, [refresh, refreshCounts]));
+  useEffect(() => onBadgesChanged(() => void refreshCounts()), [refreshCounts]);
   const [done, setDone] = useState<Set<string>>(new Set());
   const tz = data?.tz ?? me?.timezone ?? "Asia/Kolkata";
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
@@ -41,11 +47,12 @@ export default function Home() {
   const timeOf = (iso: string) => fmtTime(iso, tz);
   const badge: Record<Item["kind"], { icon: IconName; color: string }> = { mention: { icon: "at", color: c.brand }, dm: { icon: "chat", color: c.success }, review: { icon: "check", color: c.warning }, lead: { icon: "target", color: c.danger } };
 
+  const snoozeFailed = (e: unknown) => Alert.alert("Couldn't snooze", e instanceof Error ? e.message : "Try again");
   const snooze = (key: string) =>
     showSheet("Snooze for…", [
-      { label: "1 hour", onPress: () => void rpc("home.snooze", key, "1h").then(refresh) },
-      { label: "3 hours", onPress: () => void rpc("home.snooze", key, "3h").then(refresh) },
-      { label: "Until tomorrow", onPress: () => void rpc("home.snooze", key, "tomorrow").then(refresh) },
+      { label: "1 hour", onPress: () => void rpc("home.snooze", key, "1h").then(refresh).catch(snoozeFailed) },
+      { label: "3 hours", onPress: () => void rpc("home.snooze", key, "3h").then(refresh).catch(snoozeFailed) },
+      { label: "Until tomorrow", onPress: () => void rpc("home.snooze", key, "tomorrow").then(refresh).catch(snoozeFailed) },
     ]);
   const complete = async (taskId: string) => {
     setDone((s) => new Set(s).add(taskId));

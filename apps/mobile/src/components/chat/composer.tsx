@@ -145,6 +145,7 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
         <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", minHeight: 40, paddingLeft: 14, paddingRight: 4, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2 }}>
           <TextInput
             ref={input}
+            autoFocus={!!editing} // Edit: ready to type straight away
             accessibilityLabel={placeholder}
             value={text}
             onChangeText={(v) => {

@@ -133,7 +133,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <ThemeProvider value={navTheme(scheme)}>
         <StatusBar key={scheme} style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
-          <MeProvider key={`${session.session.id}:${blocked ? "blocked" : needs2fa ? "2fa" : "ok"}`}>
+          <MeProvider userId={session.user.id} key={`${session.session.id}:${blocked ? "blocked" : needs2fa ? "2fa" : "ok"}`}>
             <RealtimeProvider>
               <SignedIn>{stack}</SignedIn>
             </RealtimeProvider>

@@ -1,5 +1,6 @@
 "use server";
 
+import { notificationsRead } from "@/lib/effects";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit, getDb, isFeatureOn, schema, withOrg } from "@connect/db";
@@ -61,6 +62,7 @@ export async function markNotificationsRead(ids: string[]) {
       .set({ readAt: new Date() })
       .where(and(eq(schema.notifications.userId, user.id), eq(schema.notifications.organizationId, org.id), isNull(schema.notifications.readAt), inArray(schema.notifications.id, clean))),
   );
+  notificationsRead(user.id);
   revalidatePath("/activity");
 }
 
