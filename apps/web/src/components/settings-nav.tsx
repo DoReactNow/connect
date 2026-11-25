@@ -16,7 +16,7 @@ export function SettingsNav({ groups }: { groups: SettingsGroup[] }) {
   const isOn = (href: string) => (href === "/settings" ? path === "/settings" : path === href || path.startsWith(href + "/"));
   return (
     <>
-      <nav aria-label="Settings" className="hidden min-h-0 w-[250px] flex-none overflow-y-auto rounded-2xl border border-border bg-surface px-2.5 py-3.5 md:block">
+      <nav aria-label="Settings" className="hidden min-h-0 w-[220px] flex-none lg:w-[250px] overflow-y-auto rounded-2xl border border-border bg-surface px-2.5 py-3.5 md:block">
         <h2 className="px-2.5 pt-0.5 pb-1 text-[18px] leading-6 font-bold">Settings</h2>
         <div className="mt-2 px-0.5">
           <label htmlFor="settings-search" className="sr-only">Search settings</label>

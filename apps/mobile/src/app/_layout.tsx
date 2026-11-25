@@ -5,7 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { LogBox } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { OfflineBanner } from "@/components/offline-banner";
+import { OfflineFrame } from "@/components/offline-banner";
 import { Colors } from "@/constants/theme";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -48,8 +48,7 @@ function SignedIn({ children }: { children: React.ReactNode }) {
   }, [me?.status?.expiresAt]);
   return (
     <AppLock allowed={me?.appLock !== "off"}>
-      {children}
-      <OfflineBanner />
+      <OfflineFrame>{children}</OfflineFrame>
     </AppLock>
   );
 }

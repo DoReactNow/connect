@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
 import { LeadTimerPill } from "@/components/lead-timer";
-import { Screen, T } from "@/components/ui";
+import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { callNumber } from "@/lib/call";
 import { useMe } from "@/lib/me";
@@ -78,8 +78,16 @@ export default function LeadDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call, lead?.phone]);
 
-  if (error) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /><View style={{ padding: 24 }}><T>{error}</T></View></Screen>;
-  if (!lead || !data) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /></Screen>;
+  if (error && !data) {
+    const gone = /not found|deleted or moved/i.test(error);
+    return (
+      <Screen>
+        <Stack.Screen options={{ headerShown: true, title: "Lead" }} />
+        <Empty title={gone ? "This lead was deleted or isn’t shared with you." : "Couldn't load this lead"} body={gone ? undefined : error} action={gone ? undefined : { label: "Try again", onPress: () => void reload() }} />
+      </Screen>
+    );
+  }
+  if (!lead || !data) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /><DetailSkeleton label="Loading lead" /></Screen>;
   const picked = status ?? lead.status;
   const changed = picked !== lead.status || !!note.trim();
   const followUps: [string, () => Date | null][] = [

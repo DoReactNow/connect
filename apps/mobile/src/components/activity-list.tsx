@@ -1,10 +1,10 @@
 import { RealtimeEvent } from "@connect/shared";
 import { Stack, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Alert, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, Btn, Chip, SectionLabel, TopBar } from "@/components/kit";
-import { Empty, T } from "@/components/ui";
+import { Empty, ListSkeleton, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { badgesChanged } from "@/lib/badges";
@@ -14,6 +14,7 @@ import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { useApi } from "@/lib/use-api";
 import { fmtTime } from "@/lib/dates";
+import { useDebounced } from "@/lib/debounce";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
 type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number; reactions?: number };
@@ -31,12 +32,14 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const c = useTheme();
   const { me, meta } = useMe();
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
-  const { data, refreshing, reload, refresh, loading } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
+  const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
   const [marking, setMarking] = useState(false);
-  useRealtime(RealtimeEvent.NotificationNew, () => void refresh());
+  // Live updates arrive in bursts (new + read): reload once, 400 ms after the last one
+  const soon = useDebounced(refresh);
+  useRealtime(RealtimeEvent.NotificationNew, soon);
   // Opening a chat marks its notifications read on the server: reload so the list and counts match
-  useRealtime(RealtimeEvent.ChatRead, () => void refresh());
-  useRealtime(RealtimeEvent.NotificationRead, () => void refresh());
+  useRealtime(RealtimeEvent.ChatRead, soon);
+  useRealtime(RealtimeEvent.NotificationRead, soon);
   useFocusEffect(useCallback(() => void refresh(), [refresh]));
   // Shown as read straight away when tapped (the server catches up a moment later)
   const [readNow, setReadNow] = useState<Set<string>>(new Set());
@@ -85,68 +88,87 @@ export function ActivityList({ tab }: { tab?: boolean }) {
     }
   };
   const markBtn = <Btn label="Mark all read" kind="g" height={36} disabled={!unread} busy={marking} onPress={() => void markAll()} />;
-  let last = "";
+  // Virtualised list: Reminders first, then one section per day (Today, Yesterday, Monday 23 Nov…)
+  type Row = { type: "reminder"; r: Reminder } | { type: "item"; n: Item };
+  const sections: { key: string; title: string; data: Row[] }[] = [];
+  if (reminders.length) sections.push({ key: "reminders", title: "Reminders", data: reminders.map((r) => ({ type: "reminder", r })) });
+  for (const n of items) {
+    const d = label(n.at);
+    const lastSec = sections[sections.length - 1];
+    if (lastSec && lastSec.key === `d:${d}`) lastSec.data.push({ type: "item", n });
+    else sections.push({ key: `d:${d}`, title: d, data: [{ type: "item", n }] });
+  }
+  const reminderRow = (r: Reminder) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="bell" size={19} color={c.brand} strokeWidth={2} />
+      </View>
+      <Pressable onPress={() => openUrl(r.url)} accessibilityRole="button" accessibilityLabel={`Reminder ${r.label}: ${r.text}`} style={{ flex: 1, minWidth: 0 }}>
+        <T size={14} numberOfLines={1}>{`${r.label} · ${r.authorName} in ${r.where}`}</T>
+        <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{r.text}</T>
+      </Pressable>
+      <Btn label="Cancel" kind="g" height={32} onPress={() => cancelReminder(r)} />
+    </View>
+  );
+  const itemRow = (n: Item) => {
+    const k = kind(n.kind);
+    const emoji = reactionEmoji(n);
+    const actor = n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? null : actorOf(n.title);
+    const rest = actor ? n.title.slice(actor.name.length) : null;
+    return (
+      <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : "Unread: "}${n.title}`}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
+        {actor ? (
+          <View>
+            <Avatar id={actor.id} name={actor.name} size={40} ring={n.read ? c.surface : c.tint} />
+            <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: emoji ? c.surface : k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
+              {emoji ? <Text style={{ fontSize: 10, lineHeight: 13 }}>{emoji}</Text> : <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />}
+            </View>
+          </View>
+        ) : (
+          <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
+            <Icon name={k.icon} size={20} color={k.color} strokeWidth={2} />
+          </View>
+        )}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ fontSize: 14, lineHeight: 19, color: c.text }} numberOfLines={2}>
+            {actor ? <Text style={{ fontWeight: "700" }}>{actor.name}</Text> : null}
+            <Text style={{ fontWeight: actor ? "400" : n.read ? "400" : "700" }}>{actor ? rest : n.title}</Text>
+          </Text>
+          {n.body ? <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{n.body}</T> : null}
+        </View>
+        <View style={{ alignItems: "flex-end", gap: 6 }}>
+          <T size={12} tone="muted">{fmtTime(n.at, tz)}</T>
+          {!n.read && <View accessibilityLabel="Unread" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
+        </View>
+      </Pressable>
+    );
+  };
   return (
     <>
       {tab ? <TopBar title="Activity" org={me?.org.name} right={markBtn} /> : <Stack.Screen options={{ headerRight: () => markBtn }} />}
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 32 }} style={{ backgroundColor: c.surface }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
-          {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
-        </ScrollView>
-        {reminders.length > 0 && <SectionLabel>Reminders</SectionLabel>}
-        {reminders.map((r) => (
-          <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
-            <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
-              <Icon name="bell" size={19} color={c.brand} strokeWidth={2} />
-            </View>
-            <Pressable onPress={() => openUrl(r.url)} accessibilityRole="button" accessibilityLabel={`Reminder ${r.label}: ${r.text}`} style={{ flex: 1, minWidth: 0 }}>
-              <T size={14} numberOfLines={1}>{`${r.label} · ${r.authorName} in ${r.where}`}</T>
-              <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{r.text}</T>
-            </Pressable>
-            <Btn label="Cancel" kind="g" height={32} onPress={() => cancelReminder(r)} />
-          </View>
-        ))}
-        {items.map((n) => {
-          const d = label(n.at);
-          const header = d !== last ? ((last = d), <SectionLabel key={`h-${n.id}`}>{d}</SectionLabel>) : null;
-          const k = kind(n.kind);
-          const emoji = reactionEmoji(n);
-          const actor = n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? null : actorOf(n.title);
-          const rest = actor ? n.title.slice(actor.name.length) : null;
-          return (
-            <View key={n.id}>
-              {header}
-              <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : "Unread: "}${n.title}`}
-                style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
-                {actor ? (
-                  <View>
-                    <Avatar id={actor.id} name={actor.name} size={40} ring={n.read ? c.surface : c.tint} />
-                    <View style={{ position: "absolute", right: -3, bottom: -3, width: 20, height: 20, borderRadius: 10, backgroundColor: emoji ? c.surface : k.color, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: n.read ? c.surface : c.tint }}>
-                      {emoji ? <Text style={{ fontSize: 10, lineHeight: 13 }}>{emoji}</Text> : <Icon name={k.icon} size={11} color="#FFFFFF" strokeWidth={2.4} />}
-                    </View>
-                  </View>
-                ) : (
-                  <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.hover, alignItems: "center", justifyContent: "center" }}>
-                    <Icon name={k.icon} size={20} color={k.color} strokeWidth={2} />
-                  </View>
-                )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={{ fontSize: 14, lineHeight: 19, color: c.text }} numberOfLines={2}>
-                    {actor ? <Text style={{ fontWeight: "700" }}>{actor.name}</Text> : null}
-                    <Text style={{ fontWeight: actor ? "400" : n.read ? "400" : "700" }}>{actor ? rest : n.title}</Text>
-                  </Text>
-                  {n.body ? <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{n.body}</T> : null}
-                </View>
-                <View style={{ alignItems: "flex-end", gap: 6 }}>
-                  <T size={12} tone="muted">{fmtTime(n.at, tz)}</T>
-                  {!n.read && <View accessibilityLabel="Unread" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
-                </View>
-              </Pressable>
-            </View>
-          );
-        })}
-        {!loading && !items.length && <Empty title="You’re all caught up" />}
-      </ScrollView>
+      <SectionList
+        sections={sections}
+        keyExtractor={(row) => (row.type === "reminder" ? `r:${row.r.id}` : row.n.id)}
+        stickySectionHeadersEnabled={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
+        contentContainerStyle={{ paddingBottom: 32 }}
+        style={{ backgroundColor: c.surface }}
+        initialNumToRender={14}
+        ListHeaderComponent={
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
+            {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
+          </ScrollView>
+        }
+        renderSectionHeader={({ section }) => <SectionLabel>{section.title}</SectionLabel>}
+        renderItem={({ item: row }) => (row.type === "reminder" ? reminderRow(row.r) : itemRow(row.n))}
+        ListFooterComponent={
+          loading && !data ? <ListSkeleton rows={6} avatar={40} label="Loading activity" />
+          : error && !data ? <Empty title="Couldn't load activity" body={error} action={{ label: "Try again", onPress: () => void reload() }} />
+          : !loading && !items.length && !reminders.length ? <Empty title="You’re all caught up" />
+          : undefined
+        }
+      />
     </>
   );
 }

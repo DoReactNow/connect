@@ -25,7 +25,7 @@ export type SummaryResult = { ok: true; text: string; model: string } | { ok: fa
 
 /** Summarise chat messages with Claude. Never throws. */
 export async function summarise(input: SummaryInput, readerName: string): Promise<SummaryResult> {
-  if (!aiConfigured()) return { ok: false, reason: "not_set_up", message: "AI summaries are switched on, but the server has no Anthropic API key yet. Ask your admin to set ANTHROPIC_API_KEY." };
+  if (!aiConfigured()) return { ok: false, reason: "not_set_up", message: "AI summaries aren't set up on this server yet. Ask Connect support to turn them on." };
   if (!input.messages.length) return { ok: false, reason: "empty", message: "There's nothing to summarise yet." };
   const transcript = input.messages.map((m) => `[${m.at.toISOString().slice(0, 16).replace("T", " ")} UTC] ${m.author}: ${m.text}`).join("\n");
   try {
@@ -49,7 +49,7 @@ export async function summarise(input: SummaryInput, readerName: string): Promis
     if (!text) return { ok: false, reason: "failed", message: "The summary came back empty — try again." };
     return { ok: true, text, model: res.model };
   } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: "not_set_up", message: "The Anthropic API key on the server isn't valid. Ask your admin to check ANTHROPIC_API_KEY." };
+    if (err instanceof Anthropic.AuthenticationError) return { ok: false, reason: "not_set_up", message: "AI summaries need attention from Connect support (the AI service key isn't working)." };
     if (err instanceof Anthropic.RateLimitError) return { ok: false, reason: "failed", message: "Too many summaries right now — try again in a minute." };
     console.error(JSON.stringify({ level: "error", service: "web", message: "ai summary failed", error: err instanceof Anthropic.APIError ? { status: err.status, message: err.message } : err instanceof Error ? err.message : String(err) }));
     return { ok: false, reason: "failed", message: "Couldn't reach the AI service — try again." };

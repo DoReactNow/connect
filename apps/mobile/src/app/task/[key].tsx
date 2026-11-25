@@ -7,7 +7,7 @@ import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-nativ
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { Avatar, BottomBar, Btn, IconButton, KeyValue, Person, Pill, PriorityBadge, ProjectChip, StatusPill } from "@/components/kit";
-import { Screen, T } from "@/components/ui";
+import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { API_URL } from "@/lib/config";
 import { fmtDateTime, fmtDue, tomorrowLocal } from "@/lib/dates";
@@ -52,8 +52,16 @@ export default function TaskDetail() {
   });
   const tz = me?.timezone ?? "Asia/Kolkata";
   const mono = <T size={13} tone="text2" style={{ fontFamily: "Menlo" }}>{key}</T>;
-  if (error) return <Screen><Stack.Screen options={{ headerShown: true, title: key }} /><View style={{ padding: 24 }}><T>{error === "not found" ? "This task doesn’t exist or isn’t shared with you." : error}</T></View></Screen>;
-  if (!data) return <Screen><Stack.Screen options={{ headerShown: true, title: key, headerTitle: () => mono }} /></Screen>;
+  if (error && !data) {
+    const gone = /not found|deleted or moved/i.test(error);
+    return (
+      <Screen>
+        <Stack.Screen options={{ headerShown: true, title: key, headerTitle: () => mono }} />
+        <Empty title={gone ? "This task doesn’t exist or isn’t shared with you." : "Couldn't load this task"} body={gone ? undefined : error} action={gone ? undefined : { label: "Try again", onPress: () => void reload() }} />
+      </Screen>
+    );
+  }
+  if (!data) return <Screen><Stack.Screen options={{ headerShown: true, title: key, headerTitle: () => mono }} /><DetailSkeleton label="Loading task" /></Screen>;
   const t = data.task;
   const act = (fn: () => Promise<unknown>) => void fn().then(() => reload()).catch((e: unknown) => Alert.alert("Couldn't update", e instanceof Error ? e.message : "Try again"));
   const reviewer = t.reviewerId === me?.user.id || (!t.reviewerId && ["owner", "admin"].includes(me?.role ?? ""));

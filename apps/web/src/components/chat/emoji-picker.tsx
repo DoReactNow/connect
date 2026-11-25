@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EMOJI_GROUPS, searchEmoji } from "@connect/shared/emoji";
+import { QUICK_REACTIONS } from "@connect/shared/reactions";
 
 const RECENT_KEY = "connect.recentEmoji";
-const DEFAULT_RECENT = ["👍", "🙏", "😂", "🎉", "❤️", "✅", "👀", "🔥"];
+const DEFAULT_RECENT: string[] = [...QUICK_REACTIONS];
 
 function recent(): string[] {
   try {

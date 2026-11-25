@@ -94,7 +94,7 @@ export default async function AccessSettings() {
           <label className="flex items-center gap-3"><input type="radio" name="appLock" value="off" defaultChecked={s?.appLock === "off"} className={box} />Switch App lock off for everyone</label>
         </ActionForm>
       </section>
-      <p className="text-[12px] text-muted">Locked out? The server administrator can switch IP rules off with CONNECT_IP_RULES_OFF=1 (see DEPLOY.md).</p>
+      <p className="text-[12px] text-muted">Locked yourself out? Contact Connect support and we’ll turn the rules off for you.</p>
     </div>
   );
 }

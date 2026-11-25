@@ -9,6 +9,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { useApi } from "@/lib/use-api";
+import { useDebounced } from "@/lib/debounce";
 
 /**
  * Tabs (design boards "Mobile · …"): Home, Chats, Tasks, Activity, You, with red counts on Chats (conversations with
@@ -21,16 +22,20 @@ export default function Tabs() {
   const leads = Boolean(me?.features.leads);
   const convs = useApi<{ conversations: { unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
   const activity = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
-  useRealtime(RealtimeEvent.ChatMessage, () => void convs.refresh());
-  useRealtime(RealtimeEvent.ChatRead, () => void convs.refresh());
-  useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : convs.refresh()));
-  useRealtime(RealtimeEvent.NotificationNew, () => void activity.refresh());
+  // Live events come in bursts (message + read + conversation): each count reloads once, 400 ms after the last event
+  const soonConvs = useDebounced(convs.refresh);
+  const soonActivity = useDebounced(activity.refresh);
+  useRealtime(RealtimeEvent.ChatMessage, soonConvs);
+  useRealtime(RealtimeEvent.ChatRead, soonConvs);
+  useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : soonConvs()));
+  useRealtime(RealtimeEvent.NotificationNew, soonActivity);
   useEffect(() => onBadgesChanged(() => void activity.refresh()), [activity.refresh]);
   // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app
   const orgs = useApi<{ orgs: { unread: number }[] }>("/api/chat/orgs");
-  useRealtime(RealtimeEvent.NotificationRead, () => { void activity.refresh(); void convs.refresh(); void orgs.refresh(); }); // read here, on the website or desktop
-  useRealtime(RealtimeEvent.ChatMessage, () => void orgs.refresh());
-  useRealtime(RealtimeEvent.ChatRead, () => void orgs.refresh());
+  const soonOrgs = useDebounced(orgs.refresh);
+  useRealtime(RealtimeEvent.NotificationRead, () => { soonActivity(); soonConvs(); soonOrgs(); }); // read here, on the website or desktop
+  useRealtime(RealtimeEvent.ChatMessage, soonOrgs);
+  useRealtime(RealtimeEvent.ChatRead, soonOrgs);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (st) => st === "active" && void orgs.refresh());
     return () => sub.remove();

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { withOrg } from "@connect/db";
 import { listPublicChannels } from "@connect/db/chat";
+import { NewConversationButton } from "@/components/chat/new-conversation-button";
 import { card } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 
@@ -27,7 +28,12 @@ export default async function BrowseChannels() {
             </Link>
           </li>
         ))}
-        {!rows.length && <li className="p-6 text-center text-[13px] text-muted">No public channels yet.</li>}
+        {!rows.length && (
+          <li className="flex flex-col items-center gap-3 p-8 text-center">
+            <span className="text-[14px] text-text2">No public channels yet. Start one for a team or a topic.</span>
+            <NewConversationButton mode="channel" />
+          </li>
+        )}
       </ul>
     </div>
   );

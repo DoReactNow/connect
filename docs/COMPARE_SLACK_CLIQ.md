@@ -1,154 +1,170 @@
-# Connect vs Slack vs Zoho Cliq — what's missing and what to build next
+# Connect vs Slack vs Zoho Cliq — round 2 (25 Nov 2026)
 
-_Checked 2026-11-25. Connect was checked in its own code. Cliq's desktop app (v1.8.6, installed in /Applications) was read with REA, a tool that inspects installed apps without running them. Slack isn't installed on this Mac, so its features come from Slack's and Zoho's public release notes ([Slack feature drops](https://slack.com/releases), [Cliq 7.0](https://help.zoho.com/portal/en/community/topic/zoho-cliq-7-0-whats-new-in-zoho-cliq-for-2026)) plus general product knowledge._
+Round 1 (earlier today) listed the gaps; most "everyday" ones are now built (forward, save for later, mark unread,
+@team mentions, sections, synced drafts, emoji picker, phone channels/search/links/previews, desktop extras).
+This round asks a harder question: **would a paying customer comparing us side by side with Slack or Cliq think
+Connect is a big-brand product?** Short answer: the features are close, the *finish* isn't yet.
 
-Key: ✅ has it · 🟡 partial · ❌ missing · ⛔ left out on purpose (an earlier decision)
-
----
-
-## 0. Fix first: phone keyboard covers the message box (Android)
-
-This is the bug in your screenshot. It is confirmed in the code:
-
-- `apps/mobile/src/app/chat/[id].tsx:155`: the "move the screen up when the keyboard opens" helper is switched on for iPhone only. On Android it does nothing.
-- `apps/mobile/android/gradle.properties:53` (`edgeToEdgeEnabled=true`): with this on, newer Android versions also stop shrinking the screen on their own when the keyboard opens. So nothing lifts the message box, and the keyboard sits on top of it.
-- The same problem is in the thread, task, lead and sign-in screens, and in the New task and Status sheets (`components/sheet-frame.tsx:41`).
-
-**Fix:** use one keyboard handler that works on both phones (`react-native-keyboard-controller`, or `behavior="padding"` on Android too), apply it to every screen that has a text box, and test on a real Android phone. This is a phone JavaScript change, so it can go out as an over-the-air update without a new build. Exception: if we pick `react-native-keyboard-controller`, it adds native code and needs a new APK/iOS build.
+How this was checked: REA read the installed Cliq desktop app (v1.8.6, 144 desktop features by name); official
+Slack/Cliq pages and changelogs (2025–26) were read; every Connect screen was tested on iPhone and in a browser
+(which is also the Mac/Windows app) with the demo data; all 91 automatic tests were run; the code of both apps was
+read for quality problems. Android was not hand-tested this round (same code as iPhone).
 
 ---
 
-## 1. Feature comparison
+## A. Bugs found in this pass (to fix first)
+
+| # | Platform | What you see | Severity |
+|---|---|---|---|
+| 1 | Mac / Windows app | **Auto-update can't work**: the update address on the server returns "not found", so installed desktop apps never update | High |
+| 2 | Website + desktop | Opening a deleted chat / old link shows an unbranded "404" in white text on a light page — almost invisible, no way back. There's no branded error page or loading screen anywhere | High |
+| 3 | Website + desktop | At 1024 px wide (half a laptop screen, iPad, smallest desktop window) the chat is cut off on the right — Send button and header icons hidden | High |
+| 4 | Website + desktop | 24 actions use the browser's grey pop-ups ("app.jdconnect.in says…") — Delete message, Insert link, New section, error alerts | High (looks unfinished) |
+| 5 | Website | Many failures are silent (no message): finishing a task, pinning, "mark all read" | Medium |
+| 6 | Phone | Every list screen is blank while loading (no grey placeholder rows); task and lead screens are empty white for a moment | Medium |
+| 7 | Phone | Home says "Nothing needs you 🎉" and Activity "You're all caught up" when they actually **failed to load** (e.g. no signal) — misleading for sales staff | High |
+| 8 | Phone | Raw errors like "Request failed (500)" / "Failed" shown to users | Medium |
+| 9 | Phone | Chats says "No conversations yet" under real chats if all your chats are in your own sections | Low |
+| 10 | Website + desktop | A settings switch that fails crashes to an error page | Medium |
+| 11 | Website | Task panel inside a chat can stay on "Loading…" until you reload | Low |
+| 12 | Website Settings | General page looks like a developer page: raw audit codes, "ANTHROPIC_API_KEY is missing", a locked "Calls" switch (calls are out by decision), "CONNECT_IP_RULES_OFF=1" text on Access page | Medium |
+| 13 | Website Settings | Several settings pages always show India time, even for people who chose a US time zone | Low |
+| 14 | Phone | Home "Needs you" shows only a time ("11:52 PM") — confusing across midnight on night shift; chat list uses the phone's clock zone and "Yest." | Low |
+| 15 | Phone | The round compose button covers the time on the last chat rows; 1-to-1 chat previews repeat the name ("Karan: …") | Low |
+| 16 | Both | Emoji used as icons (🔕 muted, 🔒 private, 🎉 in empty states) instead of the app's icon set | Low |
+| 17 | Both | Different names: iPhone button "New message" opens a screen called "New chat"; quick-reaction emoji differ between web and phone | Low |
+| 18 | Phone | Offline banner sits on top of the screen titles and their buttons | Low |
+| 19 | Phone | Accessibility: online/away shown by colour only; some buttons smaller than Apple's 44 pt minimum | Low |
+| 20 | Onboarding | Step 3 says Windows is "Coming soon" though the Windows app exists | Low |
+| 21 | Phone | One new message makes the phone reload 4 lists at once; long lists aren't optimised — slow on busy nights / mobile data | Medium |
+
+Checked and working: sign-in, Home, Needs you (mentions-only), Activity and the bell (fixed this morning), chats,
+threads, send/edit/react/forward/save/remind, search (full results with filters), sections, drafts, emoji picker,
+tasks (quick add, review, comments, board), leads (filters, status, notes, history), dark mode on both platforms,
+setup checklist, every Settings page loads, all 91 automatic tests pass.
+
+---
+
+## B. Feature comparison (what's still missing)
+
+✅ have it · 🟡 partly · ❌ missing · ⛔ decided not to build
 
 ### Messaging
-
-| Feature | Slack | Cliq | Connect web/desktop | Connect phone |
-|---|---|---|---|---|
-| Channels (public/private), DMs | ✅ | ✅ | ✅ | 🟡 can't create, browse or join channels |
-| Group DMs | ✅ | ✅ | ✅ | 🟡 can only start 1:1 chats |
-| Threads + "also send to channel" | ✅ | ✅ | ✅ | ✅ |
-| Reactions | ✅ full picker + custom emoji | ✅ + custom | 🟡 30 fixed emoji | 🟡 same |
-| Edit / delete | ✅ | ✅ + edit history | ✅ | ✅ |
-| @here / @channel | ✅ | ✅ | ✅ | 🟡 not in the mention picker |
-| User groups (@sales-night) | ✅ | ✅ | ❌ (Teams exist but can't be @mentioned) | ❌ |
-| Formatting, code blocks | ✅ | ✅ | ✅ | 🟡 shows bold only; links can't be tapped |
-| Link previews | ✅ | ✅ | ✅ | ❌ |
-| Quote reply | ✅ | ✅ | ✅ | ❌ |
-| Forward / share a message | ✅ | ✅ | ❌ | ❌ |
-| Save for later / star / bookmarks | ✅ "Later" tab | ✅ star + folders | ❌ | ❌ |
-| Mark as unread | ✅ | ✅ | ❌ | ❌ |
-| Scheduled send | ✅ | ✅ | ❌ (waiting on Amit) | ❌ |
-| Remind me about a message | ✅ | ✅ | ✅ | ✅ |
-| Drafts list (synced across devices) | ✅ | ✅ | 🟡 per browser only | ❌ |
-| Polls | 🟡 via apps | ✅ built in | ❌ (waiting on Amit) | ❌ |
-| Voice notes / video clips | ✅ clips | ✅ | ❌ | ❌ |
-| Slash commands | ✅ many + app commands | ✅ many + custom | 🟡 `/task` only | ❌ |
-| Search with filters | ✅ | ✅ | ✅ | ❌ searches chat names only |
-| Mute a chat | ✅ | ✅ | ✅ | 🟡 no button |
-| Custom sidebar sections / folders | ✅ | ✅ | ❌ | ❌ |
-| Notes / canvases / lists | ✅ canvases + lists | 🟡 notes | ❌ (tasks fill most of this) | ❌ |
-| Huddles / calls | ✅ | ✅ | ⛔ no calls (R15) | ⛔ |
-| Shared channels with other companies | ✅ Slack Connect | ✅ | ❌ | ❌ |
-| Guests | ✅ | ✅ | 🟡 role exists, no invite flow | 🟡 |
-| AI: catch-up/thread summaries, writing help | ✅ Slackbot agent | ✅ Zia, 7.0 agents | ❌ | ❌ |
-| Translate a message | 🟡 apps | ✅ | ❌ | ❌ |
-
-### Work beyond chat
-
 | Feature | Slack | Cliq | Connect |
 |---|---|---|---|
-| Tasks with board/list/calendar, subtasks, recurrence, automations | 🟡 Lists (simpler) | ❌ (sends you to Zoho Projects) | ✅ **better than both** (web); phone has list + detail only |
-| Task from message, task cards in chat | 🟡 | 🟡 via extension | ✅ |
-| Lead intake from websites, round-robin, 15-min first-reply timer | ❌ (needs Salesforce) | ❌ (needs Zoho CRM) | ✅ **only Connect has this built in** |
-| Workflow builder (no-code automations across chat) | ✅ | ✅ | 🟡 task automations only |
-| Bots / app platform / marketplace | ✅ huge | ✅ Deluge bots, widgets | 🟡 webhooks + REST API; marketplace is "Coming soon" |
-| MCP server (connect AI agents like Claude) | ✅ | ✅ (Feb 2026) | ❌ |
-| Attendance / check-in for shifts | ❌ | ✅ remote work check-in | 🟡 lead "on shift" availability only |
+| Threads, reactions, edit/delete, mentions, @team, forward, save, mark unread, reminders, quote reply, link previews, pins, sections, synced drafts, full emoji | ✅ | ✅ | ✅ web + phone |
+| Edit history ("see what changed") | 🟡 | ✅ | ❌ |
+| Scheduled send | ✅ | ✅ | ❌ waiting on Amit |
+| Polls | apps only | apps only | ❌ waiting on Amit — **chance to beat both with a built-in one** |
+| Voice notes / video clips (with transcript) | ✅ | ✅ | ❌ |
+| GIFs | ✅ | ✅ | ❌ |
+| Custom emoji (company logo etc.) | ✅ | ✅ paid | ❌ |
+| Translate a message | 🟡 AI plans | ✅ 75 languages | ❌ |
+| Slash commands | ✅ | ✅ | 🟡 `/task` only |
+| Channel bookmarks / tabs (links pinned at the top) | ✅ | ✅ | 🟡 Messages / Tasks / Files / Pins tabs, no custom links |
+| Canvases / shared notes | ✅ | 🟡 sheets | ❌ (tasks cover most of it) |
+| Named group DMs | ✅ | ? | 🟡 groups show member names |
+| Hashtags | ❌ | ✅ new | ❌ |
+
+### Finding things and moving around
+| Feature | Slack | Cliq | Connect |
+|---|---|---|---|
+| Quick switcher shows matches as you type | ✅ | ✅ | ❌ shows only "See all results" |
+| Keyboard shortcuts | ✅ dozens + ⌘/ list | ✅ customisable | 🟡 4 (⌘K, ⌘⇧S, ⌘⇧P, T) — missing ↑ edit last, ⌥↑↓ switch chat, ⌘⇧A unreads, Esc mark read, ⌘/ list |
+| "All unreads" view | ✅ | ✅ | 🟡 Unread filter only |
+| Split view / pop out a chat | ✅ | ? | 🟡 desktop pop-out window |
+| Focus mode / hide sidebar | ✅ | 🟡 | ❌ |
+| Jump to a message from search on phone | ✅ | ✅ | ❌ opens chat at the newest message |
+
+### Status, profile, notifications
+| Feature | Slack | Cliq | Connect |
+|---|---|---|---|
+| Busy / Invisible | 🟡 | ✅ | ❌ waiting on Amit |
+| Out-of-office auto-reply | ? | ✅ new | ❌ |
+| Scheduled status | ✅ new | ? | ❌ |
+| Quiet hours set on the phone | ✅ | ✅ | ❌ website only |
+| VIP people / custom sounds | ✅ | ? | ❌ |
+| Shift check-in / check-out | ❌ | ✅ | 🟡 lead "on shift" only — **link check-in to lead round-robin to beat Cliq** |
+
+### Files
+| Feature | Slack | Cliq | Connect |
+|---|---|---|---|
+| File size | 1 GB | 1 GB | ⛔ 2 MB (D07, photos shrunk automatically) |
+| PDF / document preview inside the app | ✅ | ✅ (Cliq desktop ships a PDF viewer) | ❌ downloads instead |
+| Image editing / annotate before sending | 🟡 phone | 🟡 | ❌ |
+
+### AI (both competitors charge extra)
+| Feature | Slack | Cliq | Connect |
+|---|---|---|---|
+| Thread / channel / unread summaries | 🟡 Business+ | 🟡 Pro+ | 🟡 "Catch me up" exists if the AI key is set (it isn't on the server) |
+| Writing help, search answers, agents | 🟡 | 🟡 | ❌ |
+| MCP server (let Claude/ChatGPT use Connect) | ✅ | ✅ | ❌ |
 
 ### Admin and security
-
 | Feature | Slack | Cliq | Connect |
 |---|---|---|---|
-| Email code, Google, Microsoft sign-in, 2FA | ✅ | ✅ | ✅ |
-| SSO (SAML) | ✅ paid | ✅ | ❌ |
-| IP allow-list | ✅ enterprise | ✅ | ✅ (cheaper plan than Slack's) |
-| Audit log | ✅ enterprise | ✅ | ✅ |
-| Custom roles | ✅ | ✅ | ❌ fixed 5 roles |
-| Message retention rules | ✅ | ✅ | ⛔ keep forever (D07) |
-| Full workspace export | ✅ | ✅ | ❌ (leads/audit CSV only) |
-| File limits | 1 GB | ~1 GB | 🟡 2 MB by choice (D07); photos are shrunk automatically on phone and web |
+| SSO (SAML) | 🟡 paid | ✅ | ❌ |
+| Custom roles | 🟡 | 🟡 | ❌ fixed roles |
+| Full workspace export | ✅ | ✅ | ❌ |
+| Shared channels with clients / other companies | ✅ | 🟡 | ❌ (Client role waiting on Amit) |
+| Passkeys | ✅ new | ? | ❌ |
+| IP rules, audit log, 2FA, India-friendly billing | 🟡 Enterprise | 🟡 | ✅ **cheaper tier than both** |
 
-### Platform-specific
+### Phone
+| Feature | Slack | Cliq | Connect |
+|---|---|---|---|
+| Share into Connect from other apps (photo, PDF) | ✅ | ✅ | ❌ |
+| Home-screen widgets, Siri / Shortcuts | ? | ✅ | ❌ |
+| Biometric app lock | ? | ✅ | ✅ |
+| Opens offline (cached chats), sends when back online | ✅ | ✅ | ❌ |
+| Placeholder rows while loading | ✅ | ✅ | ❌ (bug 6) |
+| Apple Watch | ❌ | ✅ | ❌ |
 
-| Feature | Slack | Cliq | Connect web | Connect phone | Connect desktop |
-|---|---|---|---|---|---|
-| Push with reply from the notification | ✅ | ✅ | ✅ web push | ✅ | ✅ |
-| App-icon unread number | ✅ | ✅ | ✅ tab title | ❌ | ✅ |
-| Works offline (read cached chats, queue sends) | ✅ | ✅ | ❌ | ❌ nothing saved on the phone | ❌ |
-| Share from other apps into the app | ✅ | ✅ | – | ❌ | – |
-| Phone home-screen widgets / quick actions | 🟡 | ✅ | – | ❌ | – |
-| Keyboard doesn't cover the text box | ✅ | ✅ | – | ❌ **Android bug (section 0)** | – |
-| Quick switcher (⌘K) | ✅ | ✅ | ✅ | – | ✅ |
-| Several accounts/orgs signed in at once | ✅ | ✅ (Cliq desktop has a manage-accounts screen) | 🟡 org switcher | 🟡 | ❌ |
-| Auto-Away when the computer sits idle | ✅ | ✅ (Cliq reads system idle time) | ❌ | – | ❌ |
-| Start on login | ✅ | ✅ | – | – | ❌ |
-| Downloads list (pause/resume/show in folder) | 🟡 | ✅ | – | – | ❌ |
-| Find in page (⌘F) | ✅ | ✅ | browser's own | – | ❌ |
-| Spellcheck languages + "add to dictionary" | ✅ | ✅ | browser's own | phone's own | 🟡 on, no language choice |
-| Always-on-top "sticky" notification popup | ❌ | ✅ | – | – | 🟡 keep-on-top pop-out window |
-| Mac build | ✅ | ✅ | – | – | ❌ needs Apple Developer ID |
-| Signed Windows build (no SmartScreen warning) | ✅ | ✅ | – | – | ❌ unsigned |
-| Languages (Hindi etc.) | ✅ | ✅ 50+ | ❌ English only | ❌ | ❌ |
+### Desktop (REA on Cliq desktop vs our app)
+| Feature | Cliq desktop | Connect desktop |
+|---|---|---|
+| Auto-update | ✅ with an update window | 🟡 built in, but **server feed missing** (bug 1) |
+| Several accounts side by side (tabs, "manage accounts") | ✅ | ❌ org switcher only |
+| Right-click spelling fixes, "add to dictionary", choose spellcheck languages | ✅ | ❌ underlines only |
+| Offline / service-down screens | ✅ | ✅ |
+| Downloads manager, find in page, open at login, idle away, tray/dock badge | ✅ | ✅ |
+| Built-in PDF / file preview | ✅ | ❌ |
+| Always-on-top notification popup | ✅ | 🟡 keep-on-top window |
+| Mac build | ✅ | 🟡 for your Mac only (needs Apple Developer ID) |
+| Signed Windows build (no SmartScreen warning) | ✅ | ❌ |
 
----
-
-## 2. Where Connect already wins (keep these up front)
-
-1. **Leads built in.** Website form → round-robin to on-shift sales staff → 15-minute timer → reassign + alert. Slack and Cliq both need a paid CRM for this.
-2. **Real tasks inside chat.** Board/calendar views, reviewer step, recurring tasks, automations, manager dashboard. Slack Lists and Cliq can't match this without another product.
-3. **Built for an Indian night-shift team.** IST shifts, Razorpay/INR billing, IP rules without an enterprise plan.
-4. **Simpler.** No calls and no app clutter, so it's easier to train sales staff.
-
-## 3. Where Connect can be *better*, not just equal
-
-- **Lead-aware chat:** when a lead is assigned, open a lead thread automatically with the timer showing in chat. Nobody else has this.
-- **"Catch me up" for the night shift:** one screen at shift start showing unread mentions, leads waiting, and tasks due tonight. Slack's version needs AI credits; Connect can do it with plain rules first.
-- **Shift check-in tied to round-robin:** check in, and you start getting leads. Cliq has check-in but it isn't linked to leads.
-- **Fair-price AI summaries** (optional, later): thread and lead-conversation summaries using Claude.
+### Languages
+Slack 9, Cliq 36+ (translation 75). Connect: English only — Hindi is waiting on Amit.
 
 ---
 
-## 4. Suggested build order
-
-**Now: bugs and basics (mostly phone)**
-1. Android keyboard fix on every screen (section 0).
-2. Phone: create/browse/join channels, start group DMs, mute button, message search.
-3. Phone: tappable links, code blocks, link previews, quote reply.
-4. ~~Raise the 2 MB file limit~~ — Amit kept 2 MB (2026-11-25); the website now shrinks big photos before upload, like the phone.
-5. Phone app-icon unread number.
-
-**Next: everyday features people expect from Slack/Cliq**
-6. Forward message, Save for later / star, Mark as unread.
-7. User groups you can @mention (e.g. @night-sales).
-8. Custom sidebar sections.
-9. Drafts saved to the server, so they follow you across devices.
-10. Full emoji picker.
-11. Desktop: auto-Away when idle, start on login, ⌘F find, downloads list.
-12. Phone: share into Connect from other apps; keep recent chats on the phone so they open offline.
-
-**Needs Amit's decision first (already on the waiting list)**
-- Scheduled send, polls, Busy/Invisible status, Follow-up lead status, appearance options, languages (Hindi).
-
-**Later**
-- Bot/app platform + MCP server, workflow builder for chat, SSO, custom roles, full export, shared channels with clients, voice notes, signed Windows build + Mac build, AI summaries.
-
-**Not planned (decided earlier)**
-- Calls/huddles (R15), importing from Slack/Cliq (R05), message retention limits (D07).
+## C. Where Connect already wins (put these in sales material)
+1. **Leads built in** — website form → round-robin → 15-minute timer → reassign. Both others need a paid CRM.
+2. **Real tasks in chat** — board, calendar, reviewer step, automations, manager dashboard.
+3. **Night-shift aware** — "Needs you" that only shows unopened mentions, India billing, IP rules without an enterprise plan.
+4. **Simple** — no calls or app clutter; quicker to train sales staff.
 
 ---
 
-## 5. How this was checked, and limits
+## D. Suggested order (one step at a time, each published before the next)
 
-- **Connect:** every ✅/🟡/❌ for Connect comes from the code (routes, screens, database tables), not just the docs.
-- **Cliq desktop:** the installed app's code was read with REA without running it. That showed its desktop extras: manage-accounts screen, downloads list, spellcheck dictionary, idle detection, sticky notification window, dock badge and bounce, auto-update toggle. Most of Cliq's chat features load from Zoho's website inside the app, so those rows are based on Zoho's public pages, not code.
-- **Slack:** not installed here, and nothing was downloaded. Slack rows are based on Slack's public release notes and general product knowledge. Plan limits (free vs paid) are not checked row by row.
+**Step 1 — "Looks like a big brand" polish (no new features, 1–2 days)**
+Bugs 1–21 above: branded error/404/loading pages, our own pop-ups instead of browser ones, one toast for every
+action, 1024 px layout, phone placeholder rows and honest "couldn't load" states, friendly error text, settings
+clean-up, icons instead of emoji, consistent words, desktop update feed, right-click spelling fixes.
+
+**Step 2 — Speed and keyboard**
+Quick switcher with live results; Slack-style shortcuts + ⌘/ list; phone opens instantly from cache and works
+offline; fewer reloads per message; phone search/saved jump to the exact message.
+
+**Step 3 — Everyday features still missing**
+Edit history, GIFs, custom emoji, voice notes, PDF/file preview, channel bookmarks, share-into-Connect on phone,
+quiet hours on phone, out-of-office.
+
+**Step 4 — Needs Amit's decision (already on the waiting list)**
+Scheduled send, polls, Busy/Invisible, Client role / shared channels, Hindi, appearance options, AI key on the server.
+
+**Step 5 — Later**
+SSO, custom roles, full export, MCP server, multiple accounts on desktop, widgets, signed Windows + Mac store builds.
+
+**Not planned:** calls/huddles (R15), importing from Slack/Cliq (R05), retention limits / bigger files (D07).

@@ -103,7 +103,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       {tab === "installed" && (
       <section className={`${card} rounded-2xl p-[22px]`}>
         <h2 className="text-[16px] font-bold">Outgoing webhooks</h2>
-        <p className="text-[13px] text-text2">Connect sends signed JSON to your URL when something happens — for a CRM, a sheet or Zapier/Make. Retries for about 2 hours if your server is down. Format and signature check: docs/API.md.</p>
+        <p className="text-[13px] text-text2">Connect sends signed JSON to your URL when something happens — for a CRM, a sheet or Zapier/Make. Retries for about 2 hours if your server is down. Connect support can send your developer the message format and how to check the signature.</p>
         <div className="mt-4 flex flex-col gap-4">
           {outgoing.map((o) => (
             <div key={o.id} className="rounded-md border border-border p-4">

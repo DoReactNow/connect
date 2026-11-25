@@ -1,29 +1,36 @@
 "use client";
 
-import { useOptimistic, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { FeatureKey } from "@connect/db";
+import { Switch } from "@/components/switch";
 import { setFeature } from "../actions";
 
-export function FeatureToggle({ feature, on, locked }: { feature: FeatureKey; on: boolean; locked?: boolean }) {
-  const [optimistic, setOptimistic] = useOptimistic(on);
+/** Switches an organisation feature on or off. Shows the change at once and puts it back (with a note) if saving fails. */
+export function FeatureToggle({ feature, label, on, disabled }: { feature: FeatureKey; label: string; on: boolean; disabled?: boolean }) {
+  const [value, setValue] = useState(on);
+  const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  useEffect(() => setValue(on), [on]);
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={optimistic}
-      aria-label={`${feature} ${optimistic ? "on" : "off"}`}
-      disabled={locked || pending}
-      title={locked ? "Not available yet" : undefined}
-      onClick={() =>
-        start(async () => {
-          setOptimistic(!optimistic);
-          await setFeature(feature, !optimistic);
-        })
-      }
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${optimistic ? "bg-brand" : "bg-border2"}`}
-    >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${optimistic ? "left-[22px]" : "left-0.5"}`} />
-    </button>
+    <span className="inline-flex items-center gap-2">
+      {error && <span role="alert" className="text-[12px] text-danger">{error}</span>}
+      <Switch
+        checked={value}
+        label={label}
+        disabled={disabled || pending}
+        onChange={(next) => {
+          setValue(next);
+          setError(null);
+          start(async () => {
+            try {
+              await setFeature(feature, next);
+            } catch {
+              setValue(!next);
+              setError("Couldn’t save — please try again.");
+            }
+          });
+        }}
+      />
+    </span>
   );
 }

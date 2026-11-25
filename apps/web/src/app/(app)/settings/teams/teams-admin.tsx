@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { TIMEZONES, tzLabel } from "@connect/shared";
 import { btn, card, field, fieldBase } from "@/components/ui";
 import { deleteLocation, deleteTeam, saveLocation, saveMemberProfile, saveTeam } from "../org-actions";
+import { confirmDialog } from "@/components/dialog";
 
 type Person = { id: string; name: string; role: string };
 type Loc = { id: string; name: string; timezone: string };
@@ -46,7 +47,7 @@ export function TeamsAdmin({ people, locations, teams, profiles }: { people: Per
                 {t.members.some((m) => m.role === "manager") && ` · managed by ${t.members.filter((m) => m.role === "manager").map((m) => name(m.userId)).join(", ")}`}
               </span>
               <button type="button" onClick={() => setEditing(t)} className="ml-auto text-[13px] font-semibold text-brand-text">Edit</button>
-              <button type="button" disabled={pending} onClick={() => { if (confirm(`Delete the team “${t.name}”? Its projects become visible to the whole org.`)) run(() => deleteTeam(t.id)); }} className="text-[13px] font-semibold text-danger">Delete</button>
+              <button type="button" disabled={pending} onClick={async () => { if (await confirmDialog({ title: `Delete the team “${t.name}”?`, body: "Its projects become visible to the whole organisation.", confirmLabel: "Delete team", danger: true })) run(() => deleteTeam(t.id)); }} className="text-[13px] font-semibold text-danger">Delete</button>
             </li>
           ))}
         </ul>
@@ -56,7 +57,7 @@ export function TeamsAdmin({ people, locations, teams, profiles }: { people: Per
         <h2 className="text-[16px] font-bold">Locations</h2>
         <p className="mt-1 text-[13px] text-text2">Offices or sites. Office-network (IP) rules can be limited to one location in Settings → Access.</p>
         <ul className="mt-3 flex flex-col">
-          {locations.map((l) => <LocationRow key={l.id} loc={l} pending={pending} onSave={(fd) => run(() => saveLocation(fd))} onDelete={() => { if (confirm(`Delete the location “${l.name}”?`)) run(() => deleteLocation(l.id)); }} />)}
+          {locations.map((l) => <LocationRow key={l.id} loc={l} pending={pending} onSave={(fd) => run(() => saveLocation(fd))} onDelete={async () => { if (await confirmDialog({ title: `Delete the location “${l.name}”?`, confirmLabel: "Delete", danger: true })) run(() => deleteLocation(l.id)); }} />)}
         </ul>
         <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; run(() => saveLocation(new FormData(f)), () => f.reset()); }}>
           <input name="name" required placeholder="New location, e.g. Noida office" aria-label="Location name" className={`${fieldBase} h-9 w-[220px] text-[14px]`} />

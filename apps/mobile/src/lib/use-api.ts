@@ -2,6 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { onResync } from "./resync";
 
+/**
+ * Reloads of the same address that overlap share one request (the tab bar and the Chats screen both reload
+ * /api/chat/conversations after the same live event).
+ */
+const inFlight = new Map<string, Promise<unknown>>();
+function shared<T>(path: string): Promise<T> {
+  const running = inFlight.get(path);
+  if (running) return running as Promise<T>;
+  const p = api<T>(path).finally(() => inFlight.delete(path));
+  inFlight.set(path, p);
+  return p;
+}
+
 /** Load a GET endpoint; `reload` for pull-to-refresh. */
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
@@ -11,7 +24,7 @@ export function useApi<T>(path: string | null) {
   const fetchIt = useCallback(async () => {
     if (!path) return;
     try {
-      setData(await api<T>(path));
+      setData(await shared<T>(path));
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load");

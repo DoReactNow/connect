@@ -6,6 +6,7 @@ import { useState } from "react";
 import { recordTwoFactorChange } from "@/app/(app)/settings/people-actions";
 import { authClient } from "@/lib/auth-client";
 import { btn, field } from "./ui";
+import { confirmDialog } from "./dialog";
 
 type Step = { kind: "idle" } | { kind: "scan"; uri: string; secret: string; codes: string[] } | { kind: "codes"; codes: string[] };
 
@@ -78,7 +79,7 @@ export function TwoFactorSetup({ enabled, hasPassword, onEnabled }: { enabled: b
   async function turnOff() {
     setError(null);
     if (hasPassword && !password) return setError("Enter your password to turn it off.");
-    if (!window.confirm("Turn off two-step sign-in? Signing in will only need your password or email code.")) return;
+    if (!(await confirmDialog({ title: "Turn off two-step sign-in?", body: "Signing in will only need your password or email code.", confirmLabel: "Turn off", danger: true }))) return;
     setBusy(true);
     const { error } = await authClient.twoFactor.disable(pw as { password: string });
     if (error) return fail(error, "Couldn’t turn it off");

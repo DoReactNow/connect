@@ -44,7 +44,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   return (
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex flex-col bg-bg md:top-0 md:left-16 md:flex-row md:gap-3 md:py-3 md:pl-3">
       <SettingsNav groups={groups} />
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 md:pt-6 md:pb-10">
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-6 md:pt-6 md:pb-10 lg:px-8">
         <div className="max-w-[980px]">{children}</div>
       </main>
     </div>

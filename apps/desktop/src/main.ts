@@ -17,7 +17,7 @@ import path from "node:path";
 import { deepLinkToPath, PROTOCOL, safePath } from "./links";
 import { chatTarget, notificationButtons, taskKey, type NoteAction } from "./actions";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
-import { openAtLogin, openDownloads, openFind, setOpenAtLogin, setupDownloads, setupIdle, startedHidden } from "./extras";
+import { applySpellLanguages, attachContextMenu, openAtLogin, openDownloads, openFind, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden } from "./extras";
 
 const APP_URL = new URL(process.env.CONNECT_URL || argValue("--url") || "https://app.jdconnect.in");
 const ORIGIN = APP_URL.origin;
@@ -147,6 +147,7 @@ function guard(w: BrowserWindow) {
     popOut();
   });
   w.webContents.on("render-process-gone", (_e, d) => log(`page stopped: ${d.reason} (${d.exitCode})`));
+  attachContextMenu(w.webContents);
 }
 
 /** Board DPopout: 480 × 760, conversation only; the page draws a slim header with Keep on top + Return to main window. */
@@ -554,6 +555,22 @@ function createMenu() {
         { type: "separator" },
         // Find in page: a small bar over the top-right of the window (extras.ts → static/find.html)
         { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => openFind(BrowserWindow.getFocusedWindow() ?? win) },
+        // Spellcheck languages (Windows / Linux; a Mac uses its own System Settings → Keyboard → Spelling)
+        ...(!isMac
+          ? [{
+              label: "Spelling languages",
+              submenu: SPELL_CHOICES.map((l) => ({
+                label: l.label,
+                type: "checkbox" as const,
+                checked: spellLanguages().includes(l.code),
+                click: (item: Electron.MenuItem) => {
+                  const cur = spellLanguages().filter((c) => c !== l.code);
+                  setSpellLanguages(item.checked ? [...cur, l.code] : cur.length ? cur : ["en-US"]);
+                  createMenu();
+                },
+              })),
+            }]
+          : []),
         ...(!isMac ? [{ type: "separator" as const }, { label: "Open at login", type: "checkbox" as const, checked: openAtLogin(), click: (item: Electron.MenuItem) => { setOpenAtLogin(item.checked); refreshTray(); } }] : []),
       ],
     },
@@ -624,6 +641,7 @@ app.whenReady().then(() => {
   createTray();
   createWindow();
   setupUpdates();
+  applySpellLanguages();
   setupIdle(); // auto-away from the computer's idle time / screen lock
   setupDownloads(() => win);
   setInterval(() => {

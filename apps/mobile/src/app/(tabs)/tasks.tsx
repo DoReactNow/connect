@@ -7,8 +7,8 @@ import { Pressable } from "react-native-gesture-handler";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
-import { Fab, IconButton, PriorityBadge, ProjectChip, TopBar } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { Fab, FAB_CLEARANCE, IconButton, PriorityBadge, ProjectChip, TopBar } from "@/components/kit";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { Colors, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { dayKey, fmtDue, tomorrowLocal } from "@/lib/dates";
@@ -80,8 +80,8 @@ export default function Tasks() {
           sections={sections}
           keyExtractor={(x) => x.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
-          ListEmptyComponent={!loading ? <Empty title={error ? "Couldn't load tasks" : "Nothing here 🎉"} body={error ?? undefined} /> : undefined}
-          ListFooterComponent={sections.length ? <T size={12} tone="muted" style={{ textAlign: "center", paddingTop: Spacing.three, paddingBottom: 140 }}>Swipe right to complete · left to snooze till tomorrow</T> : undefined}
+          ListEmptyComponent={loading && !data ? <ListSkeleton rows={5} avatar={22} label="Loading tasks" /> : error && !data ? <Empty title="Couldn't load tasks" body={error} action={{ label: "Try again", onPress: () => void reload() }} /> : <Empty title={view === "overdue" ? "Nothing overdue" : "Nothing here"} body={view === "today" ? "No tasks due today." : undefined} />}
+          ListFooterComponent={sections.length ? <T size={12} tone="muted" style={{ textAlign: "center", paddingTop: Spacing.three, paddingBottom: FAB_CLEARANCE - 40 }}>Swipe right to complete · left to snooze till tomorrow</T> : undefined}
           renderSectionHeader={({ section }) => (
             <T size={12} weight="700" tone="text2" style={{ backgroundColor: c.bg, paddingHorizontal: Spacing.four, paddingTop: Spacing.four, paddingBottom: 6, letterSpacing: 0.6 }}>
               {section.title.toUpperCase()}

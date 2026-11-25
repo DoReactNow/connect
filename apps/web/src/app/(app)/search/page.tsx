@@ -284,7 +284,7 @@ function ChannelList({ channels, q, title }: { channels: { id: string; kind: str
       <ul className="flex flex-col gap-2">
         {channels.map((c) => (
           <li key={c.id} className="flex items-center justify-between gap-2 text-[13px]">
-            <Link href={`/chat/${c.id}`} className="flex min-w-0 items-center gap-1.5 truncate font-semibold hover:text-brand-text">{c.kind === "private" ? <span className="text-[11px]">🔒</span> : <Icon name="hash" size={14} strokeWidth={2} className="text-muted" />}<Hl text={c.name} q={q} /></Link>
+            <Link href={`/chat/${c.id}`} className="flex min-w-0 items-center gap-1.5 truncate font-semibold hover:text-brand-text">{c.kind === "private" ? <Icon name="lock" size={13} strokeWidth={2} className="text-text2" /> : <Icon name="hash" size={14} strokeWidth={2} className="text-muted" />}<Hl text={c.name} q={q} /></Link>
             <span className="shrink-0 text-[12px] text-muted">{c.members} members{c.is_member ? "" : " · not joined"}</span>
           </li>
         ))}

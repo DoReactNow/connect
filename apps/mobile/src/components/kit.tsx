@@ -7,20 +7,37 @@ import { useTheme } from "@/hooks/use-theme";
 
 export const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-/** Person avatar with initials (colour picked from the name, as on the web) and an optional presence dot. */
-export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | null; name?: string | null; size?: number; presence?: "online" | "away" | "busy" | "offline" | null; ring?: string }) {
+export type Presence = "online" | "away" | "busy" | "offline";
+/** Words for a presence state, for screen readers ("Karan Mehta, online"). */
+export const presenceWord = (p?: Presence | null) => (p === "online" ? "online" : p === "away" ? "away" : p === "busy" ? "busy" : p === "offline" ? "offline" : "");
+/** "Karan Mehta, online" (or just the name when presence isn't known). */
+export const withPresence = (name: string, p?: Presence | null) => (presenceWord(p) ? `${name}, ${presenceWord(p)}` : name);
+
+/**
+ * Person avatar with initials (colour picked from the name, as on the web) and an optional presence dot.
+ * The dot's shape also tells the state (not just its colour): online = filled, away = hollow ring, busy = dot with a dash.
+ */
+export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | null; name?: string | null; size?: number; presence?: Presence | null; ring?: string }) {
   const c = useTheme();
   // Same order as the web avatar (apps/web/src/components/chat/chat-shell.tsx → PALETTE), from the colour tokens
   const tones: [string, string][] = [[c.tint, c.brandText], [c.successTint, c.success], [c.warnTint, c.warning], [c.infoTint, c.info], [c.dangerTint, c.danger]];
   const key = (id ?? name ?? "?").split("").reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const [bg, fg] = tones[key % tones.length]!;
   const dot = presence === "online" ? c.online : presence === "away" ? c.away : presence === "busy" ? c.busy : presence === "offline" ? c.offline : null;
+  const ringColor = ring ?? c.surface;
+  const d = Math.max(8, size * 0.32);
+  const inner = d - 4; // inside the 2 px ring
   return (
-    <View style={{ width: size, height: size }}>
+    <View style={{ width: size, height: size }} accessible={!!dot} accessibilityLabel={dot ? withPresence(name || "Someone", presence) : undefined}>
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ color: fg, fontWeight: "700", fontSize: Math.max(9, size * 0.36) }}>{initials(name)}</Text>
       </View>
-      {dot && <View style={{ position: "absolute", right: -1, bottom: -1, width: Math.max(8, size * 0.32), height: Math.max(8, size * 0.32), borderRadius: size, backgroundColor: dot, borderWidth: 2, borderColor: ring ?? c.surface }} />}
+      {dot && (
+        <View style={{ position: "absolute", right: -1, bottom: -1, width: d, height: d, borderRadius: d / 2, backgroundColor: presence === "away" ? ringColor : dot, borderWidth: 2, borderColor: ringColor, alignItems: "center", justifyContent: "center" }}>
+          {presence === "away" ? <View style={{ width: inner, height: inner, borderRadius: inner / 2, borderWidth: Math.max(1.5, inner * 0.28), borderColor: dot }} /> : null}
+          {presence === "busy" ? <View style={{ width: Math.max(3, inner * 0.62), height: Math.max(1.5, inner * 0.22), borderRadius: 1, backgroundColor: ringColor }} /> : null}
+        </View>
+      )}
     </View>
   );
 }
@@ -40,7 +57,7 @@ export function CountBadge({ n, tone = "brand" }: { n: number; tone?: "brand" | 
 export function Chip({ label, on, onPress, count, icon }: { label: string; on: boolean; onPress: () => void; count?: number; icon?: IconName }) {
   const c = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={count ? `${label}, ${count}` : label} onPress={onPress} hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
       style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? c.tint : "transparent", borderWidth: on ? 0 : 1, borderColor: c.border }}>
       {icon ? <Icon name={icon} size={15} color={on ? c.brandText : c.text2} strokeWidth={2} /> : null}
       <Text style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }}>{label}</Text>
@@ -133,11 +150,14 @@ export function Btn({ label, onPress, kind = "s", icon, height = 40, size = 14, 
   const p = kind === "p";
   const fg = p ? c.onBrand : kind === "g" ? c.brandText : kind === "danger" ? c.danger : c.text;
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!disabled || !!busy }} disabled={disabled || busy} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled || !!busy, busy: !!busy }} disabled={disabled || busy} onPress={onPress}
+      hitSlop={height < 44 ? { top: Math.ceil((44 - height) / 2), bottom: Math.ceil((44 - height) / 2) } : undefined}
       style={({ pressed }) => ({ flex, height, paddingHorizontal: 14, borderRadius: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, opacity: disabled ? 0.55 : 1,
         backgroundColor: p ? (pressed ? c.brandHover : c.brand) : pressed ? c.hover : kind === "g" ? "transparent" : c.surface, borderWidth: p || kind === "g" ? 0 : 1, borderColor: c.border2 })}>
-      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={size + 3} color={fg} strokeWidth={2} /> : null}
-      {!busy && <Text style={{ color: fg, fontWeight: "700", fontSize: size }}>{label}</Text>}
+      {/* Busy: the label stays (invisible) so the button keeps its width; the spinner sits on top */}
+      {icon ? <View style={{ opacity: busy ? 0 : 1 }}><Icon name={icon} size={size + 3} color={fg} strokeWidth={2} /></View> : null}
+      <Text style={{ color: fg, fontWeight: "700", fontSize: size, opacity: busy ? 0 : 1 }}>{label}</Text>
+      {busy ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={fg} /></View> : null}
     </Pressable>
   );
 }
@@ -199,8 +219,11 @@ export function TopBar({ title, subtitle, org, right }: { title: string; subtitl
   );
 }
 
-/** Round "+" / compose button floating above the tab bar (design FAB); `extended` = Android "New chat" style. */
-export function Fab({ icon, label, onPress, extended, bottom = 104 }: { icon: IconName; label: string; onPress: () => void; extended?: boolean; bottom?: number }) {
+/** Round "+" / compose button floating above the tab bar (design FAB); `extended` = Android wide style with the label. */
+/** Where the floating button sits above the screen bottom, and how much bottom padding a list needs so its last row clears it. */
+export const FAB_BOTTOM = 104;
+export const FAB_CLEARANCE = FAB_BOTTOM + 56 + 32;
+export function Fab({ icon, label, onPress, extended, bottom = FAB_BOTTOM }: { icon: IconName; label: string; onPress: () => void; extended?: boolean; bottom?: number }) {
   const c = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}

@@ -6,6 +6,7 @@ import { getInviteLink, inviteStatus, isErasedEmail, listInvites, listMembers, m
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
 import { MembersAdmin } from "./members-admin";
+import { getUserTz } from "../user-tz";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,7 @@ export default async function MembersPage() {
   const { org, role, user } = await requireOrg();
   if (!can(role, "members.manage")) redirect("/settings/profile");
   const db = getDb();
+  const tz = await getUserTz(user.id);
   const [members, invites, teams, teamRows, billable, activity, titles, link] = await Promise.all([
     listMembers(db, org.id),
     listInvites(db, org.id),
@@ -34,6 +36,7 @@ export default async function MembersPage() {
   return (
     <MembersAdmin
       orgName={org.name}
+      tz={tz}
       meId={user.id}
       myRole={role}
       teams={teams}

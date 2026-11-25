@@ -5,7 +5,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native
 import { plainLine } from "@/components/chat/message-text";
 import { Icon } from "@/components/icon";
 import { Avatar } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { toggleSaved } from "@/lib/chat-extras";
 import { fmtDateTime } from "@/lib/dates";
@@ -57,7 +57,8 @@ export default function Saved() {
             </Pressable>
           );
         })}
-        {!loading && !items.length && <Empty title={error ? "Couldn't load saved messages" : "Nothing saved yet"} body={error ?? "Long-press a message → Save for later."} />}
+        {loading && !data ? <ListSkeleton rows={5} avatar={36} label="Loading saved messages" /> : null}
+        {!loading && !items.length && (error && !data ? <Empty title="Couldn't load saved messages" body={error} action={{ label: "Try again", onPress: () => void reload() }} /> : <Empty title="Nothing saved yet" body="Long-press a message → Save for later." />)}
       </ScrollView>
     </Screen>
   );

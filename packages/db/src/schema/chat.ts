@@ -280,3 +280,115 @@ export const messageDrafts = pgTable(
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId, t.target] })],
 );
+
+// ───────────── Round 2 (Steps 3–5, 2026-11-25) ─────────────
+
+/** Edit history: the text a message had before each edit (newest edit last). "Edited" → View edits. */
+export const messageEdits = pgTable(
+  "message_edits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    body: text("body").notNull(), // the text before this edit
+    editedBy: text("edited_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("message_edits_msg_idx").on(t.messageId, t.createdAt)],
+);
+
+/** Links pinned at the top of a channel (Slack "bookmarks", Cliq "chat tabs"). */
+export const channelBookmarks = pgTable(
+  "channel_bookmarks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    url: text("url").notNull(),
+    position: integer("position").notNull().default(0),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("channel_bookmarks_conv_idx").on(t.conversationId, t.position)],
+);
+
+/** The organisation's own emoji (company logo, inside jokes): used as :name: in messages and reactions. */
+export const customEmoji = pgTable(
+  "custom_emoji",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    name: text("name").notNull(), // lowercase a-z 0-9 _ - (shown as :name:)
+    fileKey: text("file_key").notNull(), // stored image (same storage as chat files)
+    contentType: text("content_type").notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("custom_emoji_org_name_uniq").on(t.organizationId, t.name)],
+);
+
+/** Messages waiting to be sent later ("Schedule send"). The worker sends them at send_at. */
+export const scheduledMessages = pgTable(
+  "scheduled_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    threadRootId: uuid("thread_root_id"),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    sendAt: ts("send_at").notNull(),
+    status: text("status").notNull().default("pending"), // pending | sent | cancelled | failed
+    sentMessageId: uuid("sent_message_id"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("scheduled_messages_due_idx").on(t.status, t.sendAt), index("scheduled_messages_author_idx").on(t.organizationId, t.authorId, t.status)],
+);
+
+/** A poll posted as a chat message (message kind "card" with data.poll = poll id). */
+export const polls = pgTable(
+  "polls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    options: jsonb("options").$type<{ id: string; text: string }[]>().notNull(),
+    multiple: boolean("multiple").notNull().default(false),
+    anonymous: boolean("anonymous").notNull().default(false),
+    closesAt: ts("closes_at"),
+    closedAt: ts("closed_at"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("polls_message_idx").on(t.messageId)],
+);
+
+export const pollVotes = pgTable(
+  "poll_votes",
+  {
+    organizationId: orgId(),
+    pollId: uuid("poll_id")
+      .notNull()
+      .references(() => polls.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    optionId: text("option_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.pollId, t.userId, t.optionId] })],
+);

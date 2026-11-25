@@ -6,6 +6,7 @@ import { RealtimeEvent, type NotificationPayload } from "@connect/shared";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
 import { useRealtime } from "./realtime-provider";
+import { toast as showToast } from "./toast";
 import { desktop, NOTIFICATIONS_CHANGED } from "./desktop/bridge"; // Connect desktop app bridge; undefined in a browser
 
 type Item = NotificationPayload & { read: boolean };
@@ -95,9 +96,13 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
   }, [open]);
 
   async function markAllRead() {
-    await fetch("/api/notifications", { method: "POST" });
     setItems((p) => p.map((i) => ({ ...i, read: true })));
     setUnread(0);
+    const r = await fetch("/api/notifications", { method: "POST" }).catch(() => null);
+    if (!r?.ok) {
+      void load(); // put the real count back
+      showToast("Couldn’t mark everything read — try again", { tone: "error" });
+    }
   }
 
   const toastEl = toast && (

@@ -12,6 +12,8 @@ import { ProjectTableHead, TaskGroup } from "./task-list";
 import { useFavouriteProjects } from "./tasks-nav";
 import { Icon, type IconName } from "../icons";
 import { Faces, MenuItem, PRIORITY, Popover, STATUS, STATUS_DOT, STATUS_ORDER, useTaskList, useTasks, type TProject } from "./task-ui";
+import { confirmDialog } from "@/components/dialog";
+import { toast } from "@/components/toast";
 
 type View = "list" | "board" | "calendar";
 
@@ -120,7 +122,7 @@ export function ProjectView({ project, memberIds, fields, canAdmin }: { project:
         {canAdmin && (
           <>
             <button type="button" onClick={() => setSettings(true)} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-text shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover"><Icon name="settings" size={15} />Settings</button>
-            <button type="button" onClick={() => { if (confirm(project.archived ? "Unarchive this project?" : "Archive this project? Its tasks stay, but it leaves the menu.")) start(async () => { await archiveProjectAction(project.id, !project.archived); router.refresh(); }); }} className="inline-flex h-9 items-center rounded-[10px] px-3 text-[13px] font-semibold text-text2 hover:bg-hover">{project.archived ? "Unarchive" : "Archive"}</button>
+            <button type="button" onClick={async () => { if (await confirmDialog(project.archived ? { title: "Unarchive this project?", confirmLabel: "Unarchive" } : { title: "Archive this project?", body: "Its tasks stay, but it leaves the menu.", confirmLabel: "Archive" })) start(async () => { const r = await archiveProjectAction(project.id, !project.archived); if (!r.ok) toast.error(r.error); router.refresh(); }); }} className="inline-flex h-9 items-center rounded-[10px] px-3 text-[13px] font-semibold text-text2 hover:bg-hover">{project.archived ? "Unarchive" : "Archive"}</button>
           </>
         )}
         {!project.archived && <NewTaskButton projectId={project.id} />}

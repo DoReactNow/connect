@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { btn } from "./ui";
+import { confirmDialog, splitQuestion } from "./dialog";
 
 /** A form that posts to a server action and shows its result. */
 export function ActionForm({ action, submitLabel, children, className }: { action: (f: FormData) => Promise<{ ok: boolean; message?: string; error?: string }>; submitLabel: string; children: React.ReactNode; className?: string }) {
@@ -45,8 +46,8 @@ export function ActionButton({ action, label, confirm, className }: { action: ()
         type="button"
         disabled={pending}
         className={className ?? `${btn.secondary} h-9 px-3 text-[13px]`}
-        onClick={() => {
-          if (confirm && !window.confirm(confirm)) return;
+        onClick={async () => {
+          if (confirm && !(await confirmDialog({ ...splitQuestion(confirm), confirmLabel: label }))) return;
           start(async () => {
             const r = await action();
             setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Done.") : (r.error ?? "Failed") });

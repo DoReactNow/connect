@@ -57,7 +57,7 @@ export default function NewChat() {
   );
   return (
     <Screen style={{ backgroundColor: c.surface }}>
-      <Stack.Screen options={{ headerShown: true, title: "New chat", headerBackTitle: "Chats" }} />
+      <Stack.Screen options={{ headerShown: true, title: "New message", headerBackTitle: "Chats" }} />
       <View style={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, height: 42, borderRadius: 12, backgroundColor: c.well, paddingHorizontal: 12 }}>
           <Icon name="search" size={18} color={c.muted} />

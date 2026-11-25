@@ -1,12 +1,12 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, Pressable, RefreshControl, ScrollView, TextInput, View, type TextInputInstance } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, Platform, Pressable, RefreshControl, SectionList, TextInput, View, type TextInputInstance } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { MessageHit } from "@/components/chat/message-hit";
 import { Icon } from "@/components/icon";
-import { Avatar, Chip, CountBadge, Fab, IconButton, OrgBadge, SectionLabel } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { Avatar, Chip, CountBadge, Fab, FAB_CLEARANCE, IconButton, OrgBadge, SectionLabel, withPresence } from "@/components/kit";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
@@ -14,25 +14,22 @@ import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
-import { fmtTime } from "@/lib/dates";
+import { fmtListWhen, parseTs } from "@/lib/dates";
+import { useDebounced } from "@/lib/debounce";
 
 type Section = { id: string; name: string; position: number };
 type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; section_id?: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
 const plain = (b: string | null, name: (id: string) => string) => (b ?? "").replace(/<@([^>]+)>/g, (_, id: string) => `@${name(id)}`).replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
 
-function when(iso: string | null) {
-  if (!iso) return "";
-  // Postgres sends "2026-11-24 11:26:00.123+00"; Hermes needs the ISO "T" form
-  const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00"));
-  if (Number.isNaN(d.getTime())) return "";
-  const now = new Date();
-  if (d.toDateString() === now.toDateString()) return fmtTime(d);
-  const y = new Date(now);
-  y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yest.";
-  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+/** Row stamp in the account's time zone: "8:06 AM", "Yesterday", "Mon", "24 Nov". */
+function when(iso: string | null, tz: string) {
+  const d = parseTs(iso);
+  return d ? fmtListWhen(d, tz) : "";
 }
+
+/** One line of the virtualised list: a chat, a message search hit, or the "Search with filters" row. */
+type Item = { type: "conv"; cv: Conv } | { type: "hit"; m: ChatMessagePayload } | { type: "search" };
+type ListSection = { key: string; title?: string; data: Item[] };
 
 type Filter = "all" | "unread" | "mentions";
 type Kind = "all" | "channels" | "dms";
@@ -41,7 +38,7 @@ const ANDROID = Platform.OS === "android";
 /**
  * Chats (design boards "Mobile · Chats" and "Mobile · Android Chats"): org badge, search, All / Unread / Mentions,
  * Channels + Direct messages, compose button. Android: 64 px header with Search and More (search opens on tap) and a
- * wide "New chat" button.
+ * wide "New message" button.
  */
 export default function Chats() {
   const c = useTheme();
@@ -49,9 +46,13 @@ export default function Chats() {
   const people = usePeople();
   const presenceOf = usePresence();
   const { data, loading, refreshing, reload, refresh, error } = useApi<{ conversations: Conv[]; pinned?: string[]; sections?: Section[] }>("/api/chat/conversations");
-  useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
-  useRealtime(RealtimeEvent.ChatConversation, () => void refresh());
-  useRealtime(RealtimeEvent.ChatRead, () => void refresh());
+  // A burst of live events (new message + read + conversation update) reloads the list once
+  const soon = useDebounced(refresh);
+  useRealtime(RealtimeEvent.ChatMessage, soon);
+  useRealtime(RealtimeEvent.ChatConversation, soon);
+  useRealtime(RealtimeEvent.ChatRead, soon);
+  const insets = useSafeAreaInsets();
+  const tz = me?.timezone ?? "Asia/Kolkata";
   const [filter, setFilter] = useState<Filter>("all");
   const [kind, setKind] = useState<Kind>("all");
   const [q, setQ] = useState("");
@@ -106,6 +107,17 @@ export default function Chats() {
   const unpinned = shown.filter((cv) => !pinnedIds.includes(cv.id) && !(cv.section_id && known.has(cv.section_id)));
   const channels = kind === "dms" ? [] : unpinned.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   const dms = kind === "channels" ? [] : unpinned.filter((cv) => cv.kind === "dm" || cv.kind === "group");
+  // Everything the list shows, in order: Pinned, my sections, Channels, Direct messages, message hits, Search row
+  const anyChat = pinned.length > 0 || bySection.some((x) => x.list.length > 0) || channels.length > 0 || dms.length > 0;
+  const conv = (list: Conv[]): Item[] => list.map((cv) => ({ type: "conv", cv }));
+  const listSections: ListSection[] = [
+    { key: "pinned", title: "Pinned", data: conv(pinned) },
+    ...bySection.map(({ sec, list }) => ({ key: `sec:${sec.id}`, title: sec.name, data: conv(list) })),
+    { key: "channels", title: "Channels", data: conv(channels) },
+    { key: "dms", title: "Direct messages", data: conv(dms) },
+    { key: "hits", title: "Messages", data: (hits ?? []).slice(0, 8).map((m): Item => ({ type: "hit", m })) },
+    { key: "search", data: q.trim() ? [{ type: "search" } as Item] : [] },
+  ].filter((x) => x.data.length > 0);
   const unreadN = all.filter((cv) => cv.unread > 0).length;
   const mentionN = all.reduce((n, cv) => n + (cv.mentions ?? 0), 0);
   const open = (cv: Conv) => {
@@ -131,7 +143,8 @@ export default function Chats() {
   const preview = (cv: Conv) => {
     const body = plain(cv.last_body, people.name);
     if (!body) return cv.last_kind === "card" ? "Task card" : "No messages yet"; // same wording as the website
-    const who = cv.last_author ? `${cv.last_author === uid ? "You" : people.name(cv.last_author).split(" ")[0]}: ` : "";
+    // 1-to-1: only my own messages get a prefix ("You: …"); groups and channels say who wrote it
+    const who = !cv.last_author ? "" : cv.last_author === uid ? "You: " : cv.kind === "dm" ? "" : `${people.name(cv.last_author).split(" ")[0]}: `;
     return `${who}${body}`;
   };
 
@@ -159,7 +172,8 @@ export default function Chats() {
     const bold = cv.unread > 0 && !cv.muted;
     const other = cv.kind === "dm" ? (cv.member_ids ?? []).find((x) => x !== uid) : null;
     return (
-      <Pressable key={cv.id} onPress={() => open(cv)} onLongPress={() => pinMenu(cv)} accessibilityRole="button" accessibilityHint="Long-press to pin or move to a section" accessibilityLabel={`${title(cv)}${cv.unread ? `, ${cv.unread} unread` : ""}`}
+      <Pressable key={cv.id} onPress={() => open(cv)} onLongPress={() => pinMenu(cv)} accessibilityRole="button" accessibilityHint="Long-press to pin or move to a section"
+        accessibilityLabel={`${withPresence(title(cv), other ? presenceOf(other) : null)}${cv.muted ? ", muted" : ""}${cv.mentions ? `, ${cv.mentions} mention${cv.mentions > 1 ? "s" : ""}` : ""}${cv.unread ? `, ${cv.unread} unread` : ""}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.hover : "transparent" })}>
         {isChannel ? (
           <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
@@ -169,9 +183,12 @@ export default function Chats() {
           <Avatar id={other ?? cv.id} name={title(cv)} size={46} presence={other ? presenceOf(other) : null} />
         )}
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-            <T weight={bold ? "700" : "600"} size={16} numberOfLines={1} style={{ flex: 1 }}>{title(cv)}{cv.muted ? " 🔕" : ""}</T>
-            <T size={12} tone={bold && !isChannel ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at)}</T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <T weight={bold ? "700" : "600"} size={16} numberOfLines={1} style={{ flexShrink: 1 }}>{title(cv)}</T>
+              {cv.muted ? <Icon name="belloff" size={14} color={c.muted} strokeWidth={2} /> : null}
+            </View>
+            <T size={12} tone={bold && !isChannel ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at, tz)}</T>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T size={14} tone={bold ? "text" : "text2"} numberOfLines={1} style={{ flex: 1 }}>{preview(cv)}</T>
@@ -221,36 +238,35 @@ export default function Chats() {
           <Chip label="Mentions" on={filter === "mentions"} onPress={() => setFilter("mentions")} count={mentionN} />
         </View>
         <View style={{ height: 1, backgroundColor: c.border }} />
-        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 180 }}>
-          {pinned.length > 0 && <SectionLabel>Pinned</SectionLabel>}
-          {pinned.map(row)}
-          {bySection.map(({ sec, list }) => (list.length ? (
-            <View key={sec.id}>
-              <SectionLabel>{sec.name}</SectionLabel>
-              {list.map(row)}
-            </View>
-          ) : null))}
-          {channels.length > 0 && <SectionLabel>Channels</SectionLabel>}
-          {channels.map(row)}
-          {dms.length > 0 && <SectionLabel>Direct messages</SectionLabel>}
-          {dms.map(row)}
-          {hits && hits.length > 0 && (
-            <View>
-              <SectionLabel>Messages</SectionLabel>
-              {hits.slice(0, 8).map((m) => <MessageHit key={m.id} m={m} q={q} chatName={hitChat(m.conversationId)} onPress={() => openHit(m)} />)}
-            </View>
-          )}
-          {q.trim() ? (
-            <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/search", params: { q: q.trim() } })}
-              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed ? c.hover : "transparent" })}>
-              <Icon name="search" size={18} color={c.brandText} />
-              <T size={15} tone="brandText" style={{ flex: 1 }} numberOfLines={1}>{hits && hits.length > 8 ? `See all ${hits.length >= 50 ? "50+" : hits.length} messages` : "Search with filters"} for “{q.trim()}”</T>
-              <Icon name="right" size={18} color={c.muted} />
-            </Pressable>
-          ) : null}
-          {!loading && !pinned.length && !channels.length && !dms.length && !(q.trim() && hits?.length) && <Empty title={error ? "Couldn't load chats" : filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} body={error ?? undefined} />}
-        </ScrollView>
-        <Fab icon="compose" label={ANDROID ? "New chat" : "New message"} extended={ANDROID} onPress={newDm} />
+        <SectionList
+          sections={listSections}
+          keyExtractor={(it) => (it.type === "conv" ? it.cv.id : it.type === "hit" ? `m:${it.m.id}` : "search")}
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />}
+          contentContainerStyle={{ paddingBottom: FAB_CLEARANCE + insets.bottom }}
+          initialNumToRender={14}
+          renderSectionHeader={({ section }) => (section.title ? <SectionLabel>{section.title}</SectionLabel> : null)}
+          renderItem={({ item }) =>
+            item.type === "conv" ? row(item.cv)
+            : item.type === "hit" ? <MessageHit m={item.m} q={q} chatName={hitChat(item.m.conversationId)} onPress={() => openHit(item.m)} />
+            : (
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/search", params: { q: q.trim() } })}
+                style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, backgroundColor: pressed ? c.hover : "transparent" })}>
+                <Icon name="search" size={18} color={c.brandText} />
+                <T size={15} tone="brandText" style={{ flex: 1 }} numberOfLines={1}>{hits && hits.length > 8 ? `See all ${hits.length >= 50 ? "50+" : hits.length} messages` : "Search with filters"} for “{q.trim()}”</T>
+                <Icon name="right" size={18} color={c.muted} />
+              </Pressable>
+            )}
+          ListFooterComponent={
+            loading && !data ? <ListSkeleton rows={6} avatar={46} label="Loading chats" />
+            : !anyChat && !(q.trim() && hits?.length) ? (
+              error && !data ? <Empty title="Couldn't load chats" body={error} action={{ label: "Try again", onPress: () => void reload() }} />
+              : <Empty title={filter === "all" && !q && kind === "all" ? "No conversations yet" : "Nothing here"} />
+            ) : undefined
+          }
+        />
+        <Fab icon="compose" label="New message" extended={ANDROID} onPress={newDm} />
       </SafeAreaView>
     </Screen>
   );

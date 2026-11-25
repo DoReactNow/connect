@@ -20,7 +20,7 @@ export function emojiPicked(e: string) {
 }
 
 const KEY = "connect.recentEmoji";
-const DEFAULT = ["👍", "🙏", "😂", "🎉", "❤️", "✅", "👀", "🔥"];
+const DEFAULT = ["👍", "❤️", "😂", "🎉", "👀", "🙏", "✅", "🔥"]; // same order as the quick reactions (web + phone)
 let cache: string[] | null = null;
 export async function recentEmoji(): Promise<string[]> {
   if (cache) return cache;

@@ -11,6 +11,8 @@ import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
 import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
 import { createSectionAction, deleteSectionAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
+import { confirmDialog, promptDialog } from "@/components/dialog";
+import { toast } from "@/components/toast";
 
 export interface Person {
   id: string;
@@ -208,7 +210,7 @@ export function ChatShell(props: {
       if (r.ok) setSaved(r.data);
       else {
         setSaved((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
-        alert(r.error);
+        toast.error(r.error, on ? "Couldn’t save the message — try again" : "Couldn’t remove it from Saved — try again");
       }
     });
   }, []);
@@ -218,7 +220,10 @@ export function ChatShell(props: {
     setPinnedConvs((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
     void setPinAction("conversation", id, on).then((r) => {
       if (r.ok) setPinnedConvs(r.data);
-      else setPinnedConvs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+      else {
+        setPinnedConvs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+        toast(on ? "Couldn’t pin — try again" : "Couldn’t unpin — try again", { tone: "error" });
+      }
     });
   }, []);
   const names = useMemo(() => new Map(people.map((p) => [p.id, p.name])), [people]);
@@ -329,12 +334,12 @@ export function ChatShell(props: {
   return (
     <Ctx.Provider value={value}>
       {/* Design frame: cards on the background with 12px gaps (design/generator/main.py → app_body) */}
-      <div className="grid h-full grid-cols-1 md:grid-cols-[280px_1fr] md:gap-3 md:p-3">
+      <div className="grid h-full grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] md:gap-3 md:p-3 lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[280px_minmax(0,1fr)]">
         <aside className={`min-h-0 overflow-hidden border-border bg-surface max-md:border-r md:rounded-2xl md:border ${params.id ? "hidden md:block" : ""}`}>
           <Sidebar activeId={params.id ?? null} onOpen={(id) => router.push(`/chat/${id}`)} />
         </aside>
         {/* The conversation draws its own cards (main + thread / details), so this column is transparent */}
-        <section className={`min-h-0 ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
+        <section className={`min-h-0 min-w-0 ${params.id ? "" : "hidden md:block"}`}>{props.children}</section>
       </div>
     </Ctx.Provider>
   );
@@ -573,7 +578,7 @@ function SectionMenu({ section, first, last, onChanged }: { section: ChatSection
   const run = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
     setOpen(false);
     const r = await fn();
-    if (!r.ok && r.error) alert(r.error);
+    if (!r.ok) toast.error(r.error);
     onChanged();
   };
   const item = (label: string, onClick: () => void, opts: { danger?: boolean; disabled?: boolean } = {}) => (
@@ -586,14 +591,20 @@ function SectionMenu({ section, first, last, onChanged }: { section: ChatSection
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-[180px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
-          {item("Rename…", () => { const n = prompt("Rename section", section.name); if (n && n.trim() && n.trim() !== section.name) void run(() => renameSectionAction(section.id, n)); else setOpen(false); })}
+          {item("Rename…", async () => { setOpen(false); const n = await promptDialog({ title: "Rename section", label: "Section name", initial: section.name, confirmLabel: "Rename" }); if (n && n.trim() && n.trim() !== section.name) void run(() => renameSectionAction(section.id, n)); })}
           {item("Move up", () => void run(() => moveSectionAction(section.id, -1)), { disabled: first })}
           {item("Move down", () => void run(() => moveSectionAction(section.id, 1)), { disabled: last })}
-          {item("Delete section", () => { if (confirm(`Delete “${section.name}”? Its chats go back to Channels and Direct messages.`)) void run(() => deleteSectionAction(section.id)); else setOpen(false); }, { danger: true })}
+          {item("Delete section", async () => { setOpen(false); if (await confirmDialog({ title: `Delete “${section.name}”?`, body: "Its chats go back to Channels and Direct messages.", confirmLabel: "Delete section", danger: true })) void run(() => deleteSectionAction(section.id)); }, { danger: true })}
         </div>
       )}
     </span>
   );
+}
+
+const NEW_CONVERSATION_EVENT = "connect:new-conversation";
+/** Opens the sidebar's "New message" (dm) or "New channel" dialog from anywhere inside the chat pages. */
+export function openNewConversation(mode: "channel" | "dm") {
+  window.dispatchEvent(new CustomEvent(NEW_CONVERSATION_EVENT, { detail: mode }));
 }
 
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
@@ -603,6 +614,29 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
   const [dialog, setDialog] = useState<null | "channel" | "dm">(null);
+  // Keyboard shortcuts (components/shortcuts.tsx): ⌘⇧A → Unread filter, ⌘⇧K → New message; ?filter=unread / ?new=1 too
+  useEffect(() => {
+    const f = (e: Event) => setFilter((e as CustomEvent<Filter>).detail);
+    const n = () => setDialog("dm");
+    window.addEventListener("connect:chat-filter", f);
+    window.addEventListener("connect:new-message", n);
+    const sp = new URLSearchParams(location.search);
+    if (sp.get("filter") === "unread") setFilter("unread");
+    if (sp.get("new") === "1") setDialog("dm");
+    return () => {
+      window.removeEventListener("connect:chat-filter", f);
+      window.removeEventListener("connect:new-message", n);
+    };
+  }, []);
+  useEffect(() => {
+    // "New message" / "Create a channel" buttons elsewhere on the chat pages (openNewConversation below)
+    const on = (e: Event) => {
+      const mode = (e as CustomEvent<"channel" | "dm">).detail;
+      setDialog(mode === "channel" && !canCreateChannels ? "dm" : mode);
+    };
+    window.addEventListener(NEW_CONVERSATION_EVENT, on);
+    return () => window.removeEventListener(NEW_CONVERSATION_EVENT, on);
+  }, [canCreateChannels]);
   const typingIn = useListTyping(conversations, me.id, activeId);
   const shown = conversations.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "mentions" ? c.mentions > 0 : true));
   const unreadTotal = conversations.filter((c) => c.unread > 0).length;
@@ -647,9 +681,9 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     const unread = c.unread > 0 && !c.muted;
     if (c.kind === "channel" || c.kind === "private")
       return (
-        <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+        <button key={c.id} type="button" data-conv-row={c.id} data-unread={unread || c.mentions > 0 ? "true" : undefined} onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
           className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
-          {c.kind === "private" ? <span aria-label="Private" className="w-4 text-center text-[12px]">🔒</span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
+          {c.kind === "private" ? <span role="img" aria-label="Private" className="flex w-4 justify-center"><Icon name="lock" size={14} strokeWidth={1.9} className={on ? "text-brand-text" : "text-muted"} /></span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
           <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
           {badge(c)}
         </button>
@@ -658,7 +692,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     const bold = unread || c.mentions > 0;
     const typing = typingIn[c.id];
     return (
-      <button key={c.id} type="button" onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
+      <button key={c.id} type="button" data-conv-row={c.id} data-unread={unread || c.mentions > 0 ? "true" : undefined} onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
         className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[7px] text-left ${on ? "bg-tint" : "hover:bg-hover"}`}>
         {other ? (
           <Avatar person={people.get(other)} size={32} presence={presenceOf(other)} />

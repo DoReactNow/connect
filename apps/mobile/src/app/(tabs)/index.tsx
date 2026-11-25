@@ -5,7 +5,7 @@ import { Alert, Platform, Pressable, RefreshControl, ScrollView, View } from "re
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, CountBadge, OrgBadge } from "@/components/kit";
-import { Screen, T } from "@/components/ui";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { onBadgesChanged } from "@/lib/badges";
 import { useMe } from "@/lib/me";
@@ -14,7 +14,8 @@ import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 import { openUrl } from "@/lib/open-url";
-import { fmtTime } from "@/lib/dates";
+import { fmtListWhen, fmtTime } from "@/lib/dates";
+import { useDebounced } from "@/lib/debounce";
 
 type Item = { kind: "mention" | "dm" | "review" | "lead"; key: string; at: string; actorId: string | null; actorName: string | null; action: string; context: string | null; body: string | null; url: string; late: boolean; taskId: string | null; leadId: string | null; conversationId: string | null };
 type Due = { id: string; key: string; title: string; dueAt: string | null; dueAllDay: boolean; completedAt: string | null; status: string };
@@ -24,15 +25,21 @@ type HomeData = { tz: string; inbox: Item[]; due: Due[]; channels: { id: string;
 export default function Home() {
   const c = useTheme();
   const { me } = useMe();
-  const { data, refreshing, reload, refresh } = useApi<HomeData>("/api/m/home");
+  const { data, loading, error, refreshing, reload: reloadHome, refresh: refreshHome } = useApi<HomeData>("/api/m/home");
   const counts = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
-  useRealtime(RealtimeEvent.ChatMessage, () => void refresh());
-  useRealtime(RealtimeEvent.NotificationNew, () => { void refresh(); void counts.refresh(); });
-  // Opening a chat (here or on another device) clears its @mentions from Needs you
-  useRealtime(RealtimeEvent.ChatRead, () => void refresh());
+  // "Now" for Overdue labels: taken when the page (re)loads, not on every render
+  const [now, setNow] = useState(() => Date.now());
+  const refresh = useCallback(() => refreshHome().then(() => setNow(Date.now())), [refreshHome]);
+  const reload = () => reloadHome().then(() => setNow(Date.now()));
   const refreshCounts = counts.refresh;
-  useRealtime(RealtimeEvent.ChatRead, () => void refreshCounts());
-  useRealtime(RealtimeEvent.NotificationRead, () => void refreshCounts());
+  // Live updates: a burst of events (new message + notification + read) reloads each part once
+  const soonHome = useDebounced(refresh);
+  const soonCounts = useDebounced(refreshCounts);
+  useRealtime(RealtimeEvent.ChatMessage, soonHome);
+  useRealtime(RealtimeEvent.NotificationNew, () => { soonHome(); soonCounts(); });
+  // Opening a chat (here or on another device) clears its @mentions from Needs you
+  useRealtime(RealtimeEvent.ChatRead, () => { soonHome(); soonCounts(); });
+  useRealtime(RealtimeEvent.NotificationRead, soonCounts);
   // Bell number: reload when coming back to Home and whenever something is read elsewhere in the app
   useFocusEffect(useCallback(() => { void refresh(); void refreshCounts(); }, [refresh, refreshCounts]));
   useEffect(() => onBadgesChanged(() => void refreshCounts()), [refreshCounts]);
@@ -45,6 +52,11 @@ export default function Home() {
   const due = (data?.due ?? []).filter((t) => !t.completedAt && !done.has(t.id));
   const today = new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(new Date());
   const timeOf = (iso: string) => fmtTime(iso, tz);
+  // Needs you: "8:06 AM" for today, "24 Nov at 8:06 AM" for older items
+  const stampOf = (iso: string) => fmtListWhen(iso, tz); // "8:06 AM" today, "Yesterday", "24 Nov" — short so the buttons stay on one row
+  const firstLoad = loading && !data;
+  const failed = !!error && !data;
+  const retry = () => { void reload(); void counts.refresh(); };
   const badge: Record<Item["kind"], { icon: IconName; color: string }> = { mention: { icon: "at", color: c.brand }, dm: { icon: "chat", color: c.success }, review: { icon: "check", color: c.warning }, lead: { icon: "target", color: c.danger } };
 
   const snoozeFailed = (e: unknown) => Alert.alert("Couldn't snooze", e instanceof Error ? e.message : "Try again");
@@ -90,7 +102,7 @@ export default function Home() {
       <T size={19} weight="700">{title}</T>
       <CountBadge n={n} />
       <View style={{ flex: 1 }} />
-      {link && <Pressable onPress={link} hitSlop={8}><T size={15} weight="700" tone="brandText">See all</T></Pressable>}
+      {link && <Pressable onPress={link} hitSlop={12} accessibilityRole="button" accessibilityLabel={`See all ${title}`}><T size={15} weight="700" tone="brandText">See all</T></Pressable>}
     </View>
   );
 
@@ -101,16 +113,18 @@ export default function Home() {
           <OrgBadge name={me?.org.name} />
           <View style={{ flex: 1 }}>
             <T size={24} weight="700" numberOfLines={1}>{greeting}{first ? `, ${first}` : ""}</T>
-            <T size={13} tone="text2">{today} · {inbox.length} need you</T>
+            <T size={13} tone="text2">{data ? `${today} · ${inbox.length} need you` : today}</T>
           </View>
           <Pressable onPress={() => router.push("/notifications" as never)} accessibilityRole="button" accessibilityLabel={`Activity${counts.data?.counts.all ? `, ${counts.data.counts.all} unread` : ""}`} hitSlop={8} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
             <Icon name="bell" size={24} color={c.text2} />
             {(counts.data?.counts.all ?? 0) > 0 && <View style={{ position: "absolute", top: 2, right: 0 }}><CountBadge n={counts.data!.counts.all} tone="danger" /></View>}
           </Pressable>
         </View>
-        <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void reload(); void counts.refresh(); }} />} contentContainerStyle={{ paddingTop: 14, paddingBottom: 32 }}>
+        <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />} contentContainerStyle={{ paddingTop: 14, paddingBottom: 32 }}>
           <View style={card}>
             {head("Needs you", inbox.length, () => router.push("/notifications" as never))}
+            {firstLoad ? <ListSkeleton rows={3} avatar={40} label="Loading what needs you" /> : null}
+            {failed ? <Empty title="Couldn't load" body={error ?? undefined} action={{ label: "Try again", onPress: retry }} /> : null}
             {inbox.map((it, i) => (
               <View key={it.key} style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border, backgroundColor: it.late ? c.dangerTint : "transparent" }}>
                 <View style={{ alignSelf: "flex-start" }}>
@@ -133,10 +147,10 @@ export default function Home() {
                     {btn("Snooze", () => snooze(it.key))}
                   </View>
                 </View>
-                <T size={12} tone="muted">{timeOf(it.at)}</T>
+                <T size={12} tone="muted">{stampOf(it.at)}</T>
               </View>
             ))}
-            {!inbox.length && <T tone="muted" style={{ textAlign: "center", paddingVertical: 20 }}>Nothing needs you right now 🎉</T>}
+            {data && !inbox.length && <T tone="muted" style={{ textAlign: "center", paddingVertical: 20 }}>Nothing needs you right now</T>}
             <View style={{ height: 6 }} />
           </View>
 
@@ -144,10 +158,10 @@ export default function Home() {
             <View style={card}>
               {head("Due today", due.length, () => router.push("/tasks"))}
               {due.map((t, i) => {
-                const late = t.dueAt && new Date(t.dueAt).getTime() < Date.now();
+                const late = t.dueAt && new Date(t.dueAt).getTime() < now;
                 const label = late ? "Overdue" : t.dueAt && !t.dueAllDay ? timeOf(t.dueAt) : "Today";
                 return (
-                  <Pressable key={t.id} onPress={() => router.push({ pathname: "/task/[key]", params: { key: t.key } })} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                  <Pressable key={t.id} onPress={() => router.push({ pathname: "/task/[key]", params: { key: t.key } })} accessibilityRole="button" accessibilityLabel={`${t.title}, ${late ? "overdue" : `due ${label === "Today" ? "today" : label}`}`} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
                     <Pressable accessibilityRole="checkbox" accessibilityLabel={`Complete ${t.title}`} onPress={() => void complete(t.id)} hitSlop={10} style={{ width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: c.border2 }} />
                     <T size={16} weight="600" numberOfLines={1} style={{ flex: 1 }}>{t.title}</T>
                     <View style={{ borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: late ? c.dangerTint : c.warnTint }}>
@@ -156,7 +170,9 @@ export default function Home() {
                   </Pressable>
                 );
               })}
-              {!due.length && <T tone="muted" style={{ textAlign: "center", paddingVertical: 20 }}>Nothing due today.</T>}
+              {firstLoad ? <ListSkeleton rows={3} avatar={22} label="Loading tasks due today" /> : null}
+              {failed ? <Empty title="Couldn't load" action={{ label: "Try again", onPress: retry }} /> : null}
+              {data && !due.length && <T tone="muted" style={{ textAlign: "center", paddingVertical: 20 }}>Nothing due today.</T>}
               <View style={{ height: 6 }} />
             </View>
           )}
@@ -165,7 +181,7 @@ export default function Home() {
             <View style={card}>
               {head("Catch up", 0)}
               {data!.channels.map((ch, i) => (
-                <Pressable key={ch.id} onPress={() => router.push({ pathname: "/chat/[id]", params: { id: ch.id, title: `# ${ch.name}` } })} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                <Pressable key={ch.id} onPress={() => router.push({ pathname: "/chat/[id]", params: { id: ch.id, title: `# ${ch.name}` } })} accessibilityRole="button" accessibilityLabel={`${ch.name}, ${ch.unread} new${ch.mentions ? `, ${ch.mentions} mention${ch.mentions > 1 ? "s" : ""}` : ""}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
                   <Icon name="hash" size={18} color={c.text2} strokeWidth={2} />
                   <T size={16} weight="600" style={{ flex: 1 }} numberOfLines={1}>{ch.name}</T>
                   <T size={13} tone="text2">{ch.unread} new</T>

@@ -148,7 +148,7 @@ export default async function Home() {
                 {data.channels.map((c) => (
                   <div key={c.id} className="flex flex-col gap-2 rounded-xl border border-border bg-well p-3.5">
                     <div className="flex items-center gap-1.5">
-                      {c.kind === "private" ? <span className="text-[12px]">🔒</span> : <Icon name="hash" size={15} strokeWidth={2} className="text-text2" />}
+                      {c.kind === "private" ? <Icon name="lock" size={14} strokeWidth={2} className="text-text2" /> : <Icon name="hash" size={15} strokeWidth={2} className="text-text2" />}
                       <strong className="min-w-0 truncate text-[14px]">{c.name}</strong>
                       <span className="tnum shrink-0 text-[12px] text-text2">{c.unread} new</span>
                       {c.mentions > 0 && <Count n={c.mentions} />}
@@ -263,7 +263,7 @@ function NeedsYou({ items, tz, now, clock }: { items: InboxItem[]; tz: string; n
             </div>
           </li>
         ))}
-        {!items.length && <li className="px-3 py-8 text-center text-[13px] text-muted">Nothing needs you right now. 🎉</li>}
+        {!items.length && <li className="px-3 py-8 text-center text-[13px] text-muted">Nothing needs you right now.</li>}
       </ul>
     </section>
   );

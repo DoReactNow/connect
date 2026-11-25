@@ -15,6 +15,7 @@ import { dueChip } from "../tasks/task-card";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
+import { toast } from "@/components/toast";
 
 type Profile = { role: string; deactivated: boolean; title: string | null; teams: string[]; location: string | null; timezone: string | null; sharedChannels: { id: string; name: string | null; kind: string }[] };
 
@@ -87,7 +88,7 @@ export function ProfilePanel({ userId, onClose }: { userId: string; onClose: () 
   const sorted = (tasks ?? []).slice().sort((a, b) => (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999"));
 
   return (
-    <aside className="flex w-full max-w-[340px] min-w-[280px] flex-col overflow-y-auto bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Profile details">
+    <aside className="flex w-full max-w-[340px] min-w-[280px] flex-col overflow-y-auto bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label="Profile details">
       <div className="flex items-center py-3 pr-3 pl-5">
         <h2 className="flex-1 text-[15px] font-bold">Profile</h2>
         <button type="button" onClick={onClose} aria-label="Close details" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
@@ -130,7 +131,7 @@ export function ProfilePanel({ userId, onClose }: { userId: string; onClose: () 
             const d = dueChip(t.dueAt, false);
             return (
               <div key={t.id} className="flex items-center gap-2.5 py-[7px]">
-                <button type="button" aria-label={`Mark ${t.key} done`} title="Mark done" onClick={() => start(async () => { await setStatusAction(t.id, "done"); setTick((x) => x + 1); })}
+                <button type="button" aria-label={`Mark ${t.key} done`} title="Mark done" onClick={() => start(async () => { const r = await setStatusAction(t.id, "done"); if (!r.ok) toast.error(r.error, `Couldn’t complete ${t.key} — try again`); setTick((x) => x + 1); })}
                   className="h-[18px] w-[18px] flex-none rounded-full shadow-[inset_0_0_0_1.5px_var(--c-border2)] hover:shadow-[inset_0_0_0_1.5px_var(--c-success)]" />
                 <Link href={`/tasks?t=${t.key}`} className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[13px] font-semibold text-text hover:text-brand-text">{t.title}</span>
@@ -148,7 +149,7 @@ export function ProfilePanel({ userId, onClose }: { userId: string; onClose: () 
           <div className="flex flex-wrap gap-1.5">
             {profile.sharedChannels.map((c) => (
               <Link key={c.id} href={`/chat/${c.id}`} className="inline-flex h-7 items-center rounded-full px-2.5 text-[12px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text">
-                {c.kind === "private" ? "🔒 " : "#"}{c.name}
+                {c.kind === "private" ? <Icon name="lock" size={11} strokeWidth={2.2} className="mr-1" /> : "#"}{c.name}
               </Link>
             ))}
           </div>

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
+import { confirmDialog, splitQuestion } from "./dialog";
 
 type Result = { ok: boolean; message?: string; error?: string };
 
@@ -41,9 +42,9 @@ export function SaveSwitch({ on, action, label, disabled, title, confirmOn, conf
         label={label}
         title={title}
         disabled={disabled || pending}
-        onChange={(next) => {
+        onChange={async (next) => {
           const ask = next ? confirmOn : confirmOff;
-          if (ask && !window.confirm(ask)) return;
+          if (ask && !(await confirmDialog({ ...splitQuestion(ask), confirmLabel: next ? "Turn on" : "Turn off" }))) return;
           setValue(next);
           setError(null);
           start(async () => {

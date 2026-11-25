@@ -6,6 +6,8 @@ import type { AutomationRule } from "@connect/db/schema";
 import { deleteAutomationAction, saveAutomationAction } from "@/app/(app)/tasks/actions";
 import { btn, fieldBase } from "../ui";
 import { PRIORITY, STATUS, STATUS_ORDER, useTasks } from "./task-ui";
+import { confirmDialog } from "@/components/dialog";
+import { toast } from "@/components/toast";
 
 type Rule = { id: string; name: string; projectId: string | null; rule: AutomationRule; enabled: boolean; runs: number };
 
@@ -61,8 +63,8 @@ export function AutomationsView({ rules }: { rules: Rule[] }) {
                 <div className="font-semibold">{r.name} {!r.enabled && <span className="text-[12px] text-muted">(paused)</span>}</div>
                 <div className="text-[13px] text-text2">{describe(r.rule, nameOf)} {r.projectId ? `Only in ${projects.find((p) => p.id === r.projectId)?.name ?? "a project"}.` : "All projects."} · ran {r.runs}×</div>
               </div>
-              <button type="button" disabled={pending} onClick={() => start(async () => { await saveAutomationAction({ id: r.id, name: r.name, projectId: r.projectId, rule: r.rule, enabled: !r.enabled }); router.refresh(); })} className="text-[13px] font-semibold text-brand-text">{r.enabled ? "Pause" : "Resume"}</button>
-              <button type="button" disabled={pending} onClick={() => { if (confirm(`Delete “${r.name}”?`)) start(async () => { await deleteAutomationAction(r.id); router.refresh(); }); }} className="text-[13px] font-semibold text-danger">Delete</button>
+              <button type="button" disabled={pending} onClick={() => start(async () => { const res = await saveAutomationAction({ id: r.id, name: r.name, projectId: r.projectId, rule: r.rule, enabled: !r.enabled }); if (!res.ok) toast.error(res.error); router.refresh(); })} className="text-[13px] font-semibold text-brand-text">{r.enabled ? "Pause" : "Resume"}</button>
+              <button type="button" disabled={pending} onClick={async () => { if (await confirmDialog({ title: `Delete “${r.name}”?`, body: "This automation stops running straight away.", danger: true })) start(async () => { const res = await deleteAutomationAction(r.id); if (!res.ok) toast.error(res.error); router.refresh(); }); }} className="text-[13px] font-semibold text-danger">Delete</button>
             </li>
           ))}
           {!rules.length && <li className="px-4 py-6 text-center text-[13px] text-muted">No automations yet. A good first one: when a task becomes overdue, notify the team managers.</li>}

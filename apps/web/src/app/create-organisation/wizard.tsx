@@ -212,7 +212,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
         {step === 3 && created && (
           <section>
             <h1 className="text-[22px] leading-7 font-bold">Get Connect everywhere</h1>
-            <p className="mt-0.5 text-[13px] text-text2">The web app works today. Phone and desktop apps are on the way.</p>
+            <p className="mt-0.5 text-[13px] text-text2">The web app works today. Windows and Linux apps are in beta; the phone apps are coming to the stores.</p>
             <div className="mt-5 flex flex-col gap-5 md:flex-row">
               <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="flex flex-col justify-center gap-1.5 rounded-[14px] bg-tint p-4">
@@ -221,7 +221,8 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
                 </div>
                 <AppCard name="Android" sub="Google Play" icon="phone" note="Coming to stores soon" />
                 <AppCard name="iPhone" sub="App Store" icon="phone" note="Coming to stores soon" />
-                <AppCard name="Windows" sub="Windows 10 and later" icon="monitor" note="Coming soon" />
+                <AppCard name="Windows" sub="Windows 10 and later · ask Connect support for the installer" icon="monitor" note="Beta" tone="info" />
+                <AppCard name="Linux" sub="Ubuntu and Debian · ask Connect support for the installer" icon="monitor" note="Beta" tone="info" />
                 <AppCard name="macOS" sub="Apple silicon & Intel" icon="monitor" note="Coming soon" />
               </div>
               <div className="flex flex-none flex-col items-center gap-2.5 rounded-[14px] border border-border p-[18px] text-center md:w-[200px]">
@@ -243,7 +244,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
   );
 }
 
-function AppCard({ name, sub, icon, note }: { name: string; sub: string; icon: IconName; note: string }) {
+function AppCard({ name, sub, icon, note, tone }: { name: string; sub: string; icon: IconName; note: string; tone?: "info" }) {
   return (
     <div className="flex flex-col gap-2.5 rounded-[14px] border border-border p-4">
       <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-hover text-text2"><Icon name={icon} size={18} /></span>
@@ -251,7 +252,7 @@ function AppCard({ name, sub, icon, note }: { name: string; sub: string; icon: I
         <strong className="block text-[14px]">{name}</strong>
         <span className="text-[12px] text-text2">{sub}</span>
       </div>
-      <Pill small className="self-start">{note}</Pill>
+      <Pill small tone={tone} className="self-start">{note}</Pill>
     </div>
   );
 }

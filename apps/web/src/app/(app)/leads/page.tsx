@@ -122,7 +122,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
     // Design board "Leads inbox": a 500px list card + the lead card, full height beside the rail (like Chat)
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
       {/* List */}
-      <section aria-label="Leads" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:w-[500px] md:flex-none md:rounded-2xl md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
+      <section aria-label="Leads" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[420px] lg:flex-none xl:w-[500px] md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[18px] leading-6 font-bold">Leads</h1>

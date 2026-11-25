@@ -16,6 +16,7 @@ import { InviteLinkPanel } from "./invite-link";
 import { InviteForm } from "./invite-form";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtDateTime, type Clock } from "@/lib/time-format";
+import { confirmDialog } from "@/components/dialog";
 
 type Member = {
   userId: string; name: string; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
@@ -37,8 +38,8 @@ export function ago(iso: string | null) {
   return d === 1 ? "Yesterday" : `${d} days ago`;
 }
 const daysSince = (iso: string | null) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 864e5) : null);
-const dateIN = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-const dateTimeIN = (iso: string, clock: Clock) => fmtDateTime(iso, clock, { day: "numeric", month: "short" }, "Asia/Kolkata");
+const dateIN = (iso: string, tz: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: tz });
+const dateTimeIN = (iso: string, clock: Clock, tz: string) => fmtDateTime(iso, clock, { day: "numeric", month: "short" }, tz);
 const roleLabel = (r: string) => ROLE_LABELS[r as Role] ?? r;
 const ROLE_TONE: Record<string, Tone> = { owner: "brand", admin: "brand", manager: "info", member: "neutral", guest: "warning" };
 const INACTIVE_DAYS = 7;
@@ -91,7 +92,7 @@ function MenuChip({ label, value, options, onPick, variant = "chip", disabled }:
   );
 }
 
-export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, activeThisMonth, inviteLink }: { orgName: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number; inviteLink: InviteLinkState }) {
+export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invites, activeThisMonth, inviteLink }: { orgName: string; tz: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number; inviteLink: InviteLinkState }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [q, setQ] = useState("");
@@ -104,8 +105,8 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, a
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const open = members.find((m) => m.userId === openId) ?? null;
 
-  const run = (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+  const run = async (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => {
+    if (confirmText && !(await confirmDialog({ title: confirmText, confirmLabel: "Continue", danger: true }))) return;
     start(async () => {
       const r = await fn();
       setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Done.") : (r.error ?? "Failed") });
@@ -247,7 +248,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, a
                     </td>
                     <td className={td}><Pill tone={ROLE_TONE[i.role] ?? "neutral"}>{roleLabel(i.role)}</Pill></td>
                     <td className={`${td} whitespace-nowrap`}>
-                      {i.status === "expired" ? <span className="text-danger">Expired</span> : <span className="text-text2">{dateIN(i.expiresAt)}</span>}
+                      {i.status === "expired" ? <span className="text-danger">Expired</span> : <span className="text-text2">{dateIN(i.expiresAt, tz)}</span>}
                     </td>
                     <td className={`${td} whitespace-nowrap text-right`}>
                       <button type="button" className={`${btn.ghost} h-8 px-2 text-[13px]`} onClick={() => { void navigator.clipboard?.writeText(i.url); setMsg({ ok: true, text: `Invite link for ${i.email} copied.` }); }}>Copy link</button>
@@ -262,7 +263,7 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, a
         )}
       </section>
 
-      {open && <MemberDrawer key={open.userId} m={open} meId={meId} orgName={orgName} canTouch={canTouch(open)} assignable={assignable} pending={pending} run={run} onClose={() => setOpenId(null)} />}
+      {open && <MemberDrawer key={open.userId} m={open} tz={tz} meId={meId} orgName={orgName} canTouch={canTouch(open)} assignable={assignable} pending={pending} run={run} onClose={() => setOpenId(null)} />}
 
       {modal === "invite" && (
         <Modal title="Invite people" onClose={() => setModal(null)}>
@@ -282,8 +283,8 @@ export function MembersAdmin({ orgName, meId, myRole, teams, members, invites, a
 }
 
 /** Board SetMembers → right-side "Member details" drawer with status pills, role, activity and security. */
-function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, onClose }: {
-  m: Member; meId: string; orgName: string; canTouch: boolean; assignable: readonly Role[]; pending: boolean;
+function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, pending, run, onClose }: {
+  m: Member; tz: string; meId: string; orgName: string; canTouch: boolean; assignable: readonly Role[]; pending: boolean;
   run: (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => void; onClose: () => void;
 }) {
   const [role, setRole] = useState(m.role);
@@ -334,8 +335,8 @@ function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, on
           <div className="mt-1 text-[13px] text-text2">{m.teams.join(", ") || "Not in a team"} <span className="text-muted">· change in Teams &amp; locations</span></div>
 
           <Eyebrow className="mt-[18px] mb-2">Activity</Eyebrow>
-          {row("Joined", dateIN(m.joinedAt))}
-          {row("Last active", m.lastActiveAt ? dateTimeIN(m.lastActiveAt, clock) : "—")}
+          {row("Joined", dateIN(m.joinedAt, tz))}
+          {row("Last active", m.lastActiveAt ? dateTimeIN(m.lastActiveAt, clock, tz) : "—")}
           {row("Devices", m.devices.join(", ") || "—")}
           {row("Channels", m.channels)}
           {row("Open tasks", m.openTasks)}

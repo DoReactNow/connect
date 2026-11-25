@@ -87,6 +87,24 @@ export function CommandPalette({ meId }: { meId: string }) {
   }, [open]);
 
   const names = useMemo(() => new Map(data.people.map((p) => [p.id, p.name])), [data.people]);
+  // Live results while typing (messages, tasks, leads), like Slack's quick switcher
+  type Live = { messages: { id: string; conversationId: string; threadRootId: string | null; author: string; text: string }[]; tasks: { id: string; key: string; title: string; status: string }[]; leads: { id: string; label: string; summary: string; url: string }[] };
+  const [live, setLive] = useState<{ q: string; r: Live } | null>(null);
+  useEffect(() => {
+    const term = q.trim();
+    if (!open || term.length < 2 || term.startsWith(">")) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      void fetch(`/api/search/quick?q=${encodeURIComponent(term)}`, { signal: ctl.signal, cache: "no-store" })
+        .then((r) => (r.ok ? (r.json() as Promise<Live>) : null))
+        .then((r) => r && setLive({ q: term, r }))
+        .catch(() => {});
+    }, 180);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q, open]);
   const mod = isMac() ? "⌘" : "Ctrl";
   type Item = { key: string; label: string; hint: string; section: string; icon: IconName | "person" | "channel"; personId?: string; keys?: string[]; right?: string; command?: boolean; go: () => void | Promise<void> };
   const recent = (): string[] => { try { return JSON.parse(localStorage.getItem("connect.recentSearches") ?? "[]") as string[]; } catch { return []; } };
@@ -120,7 +138,8 @@ export function CommandPalette({ meId }: { meId: string }) {
     const actions: Item[] = [
       { key: "a-task", label: "Create task", icon: "newtask", hint: "", section: "Actions", command: true, go: () => router.push("/tasks?new=1") },
       { key: "a-msg", label: "New message", icon: "compose", hint: "", section: "Actions", command: true, go: () => router.push("/chat") },
-      { key: "a-status", label: "Set status", icon: "smile", hint: "", section: "Actions", command: true, keys: [mod, "⇧", "S"], go: () => router.push("/settings/profile") },
+      { key: "a-status", label: "Set status", icon: "smile", hint: "", section: "Actions", command: true, keys: [mod, "⇧", "S"], go: () => router.push("/settings/profile#status") },
+      { key: "a-keys", label: "Keyboard shortcuts", icon: "info", hint: "", section: "Actions", command: true, keys: [mod, "/"], go: () => void window.dispatchEvent(new CustomEvent("connect:shortcuts")) },
       { key: "a-pause", label: paused ? "Resume notifications" : "Pause notifications", icon: "pause", hint: paused ? "you’re on Do not disturb" : "sets Do not disturb", section: "Actions", command: true, keys: [mod, "⇧", "P"], go: () => togglePause() },
     ];
     const matches = (i: Item) => !ql || i.label.toLowerCase().includes(ql) || i.hint.toLowerCase().includes(ql);
@@ -136,10 +155,17 @@ export function CommandPalette({ meId }: { meId: string }) {
     out.push(...(query ? jump.slice(0, 8) : jump.sort(byUnread).slice(0, 5)));
     out.push(...pages.filter(matches).slice(0, query ? 4 : 0));
     out.push(...actions.filter(matches));
+    const lr = live && live.q === query ? live.r : null;
+    if (lr) {
+      for (const m of lr.messages)
+        out.push({ key: `m-${m.id}`, section: "Messages", icon: "chat", label: m.author, hint: m.text, go: () => router.push(`/chat/${m.conversationId}?m=${m.id}`) });
+      for (const t of lr.tasks) out.push({ key: `t-${t.id}`, section: "Tasks", icon: "tasks", label: t.title, hint: t.key, go: () => router.push(`/tasks?t=${t.key}`) });
+      for (const l of lr.leads) out.push({ key: `l-${l.id}`, section: "Leads", icon: "target", label: l.label, hint: l.summary, go: () => router.push(l.url) });
+    }
     if (query) out.push({ key: "search", section: "Search", icon: "search", label: `See all results for “${query}”`, hint: "messages, people, tasks…", go: () => search(query) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, data, names, meId, router, myStatus]);
+  }, [q, data, names, meId, router, myStatus, live]);
 
   if (!open) return toast ? <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-text px-4 py-2.5 text-[13px] font-semibold text-surface shadow-overlay">{toast}</div> : null;
   const pick = (i: number) => {

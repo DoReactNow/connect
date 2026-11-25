@@ -149,7 +149,7 @@ export default async function TaskDashboard({ searchParams }: { searchParams: Pr
                   ))}
                 </tbody>
               </table>
-              {!d.people.some((l) => l.overdue) && <p className="px-3 py-3 text-[13px] text-muted">Nobody is late 🎉</p>}
+              {!d.people.some((l) => l.overdue) && <p className="px-3 py-3 text-[13px] text-muted">Nobody is late.</p>}
             </div>
           </section>
         </div>

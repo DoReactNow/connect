@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
 import { Fab, Pill } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
 import { useApi } from "@/lib/use-api";
@@ -43,7 +43,8 @@ export default function BrowseChannels() {
             {ch.joined ? <Pill label="Joined" tone="success" /> : null}
           </Pressable>
         ))}
-        {!loading && !shown.length && <Empty title={error ? "Couldn't load channels" : q ? "No channels match" : "No public channels yet"} body={error ?? undefined} />}
+        {loading && !data ? <ListSkeleton rows={6} avatar={42} label="Loading channels" /> : null}
+        {!loading && !shown.length && (error && !data ? <Empty title="Couldn't load channels" body={error} action={{ label: "Try again", onPress: () => void reload() }} /> : <Empty title={q ? "No channels match" : "No public channels yet"} />)}
       </ScrollView>
       {me?.role !== "guest" && <Fab icon="plus" label="New channel" extended bottom={32} onPress={() => router.push("/new-channel")} />}
     </Screen>

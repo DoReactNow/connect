@@ -194,10 +194,13 @@ export const memberStatus = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    status: text("status").notNull().default("available"), // "available" | "away" | "dnd" (set by the person)
+    status: text("status").notNull().default("available"), // "available" | "away" | "busy" | "dnd" | "invisible" (set by the person)
     statusText: text("status_text"), // custom status, e.g. "In a meeting"
     statusEmoji: text("status_emoji"),
     statusExpiresAt: ts("status_expires_at"),
+    // Out of office (Step 3): auto-reply to direct messages while away
+    oooUntil: ts("ooo_until"),
+    oooMessage: text("ooo_message"),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],

@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { deleteTemplateAction } from "@/app/(app)/tasks/actions";
+import { confirmDialog } from "@/components/dialog";
+import { toast } from "@/components/toast";
 
 export function TemplatesView({ templates }: { templates: { id: string; name: string; project: string | null; checklist: number; review: boolean }[] }) {
   const router = useRouter();
@@ -17,7 +19,7 @@ export function TemplatesView({ templates }: { templates: { id: string; name: st
           <li key={t.id} className="flex flex-wrap items-center gap-2 border-t border-border py-2.5 text-[14px]">
             <span className="font-semibold">{t.name}</span>
             <span className="text-[12px] text-muted">{[t.project ? `in ${t.project}` : "any project", t.checklist ? `${t.checklist} checklist items` : null, t.review ? "needs review" : null].filter(Boolean).join(" · ")}</span>
-            <button type="button" disabled={pending} onClick={() => { if (confirm(`Delete the template “${t.name}”? Tasks made from it stay.`)) start(async () => { await deleteTemplateAction(t.id); router.refresh(); }); }} className="ml-auto text-[13px] font-semibold text-danger">Delete</button>
+            <button type="button" disabled={pending} onClick={async () => { if (await confirmDialog({ title: `Delete the template “${t.name}”?`, body: "Tasks made from it stay.", danger: true })) start(async () => { const r = await deleteTemplateAction(t.id); if (!r.ok) toast.error(r.error); router.refresh(); }); }} className="ml-auto text-[13px] font-semibold text-danger">Delete</button>
           </li>
         ))}
       </ul>

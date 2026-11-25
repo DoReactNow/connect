@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps, type ViewProps } from "react-native";
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps, type ViewProps } from "react-native";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -48,6 +49,64 @@ export function Empty({ title, body, action }: { title: string; body?: string; a
         </Pressable>
       ) : null}
     </View>
+  );
+}
+
+/** Gentle opacity pulse shared by the loading placeholders. */
+function usePulse() {
+  const [v] = useState(() => new Animated.Value(0.55));
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: true }), Animated.timing(v, { toValue: 0.55, duration: 700, useNativeDriver: true })]));
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return v;
+}
+
+/** Grey rounded bar used inside the skeletons. */
+function Bar({ w, h = 12, r = 6, color }: { w: number | `${number}%`; h?: number; r?: number; color: string }) {
+  return <View style={{ width: w, height: h, borderRadius: r, backgroundColor: color }} />;
+}
+
+/** Placeholder rows while a list loads for the first time: avatar circle + two lines, softly pulsing. */
+export function ListSkeleton({ rows = 6, avatar = 44, label = "Loading" }: { rows?: number; avatar?: number; label?: string }) {
+  const c = useTheme();
+  const pulse = usePulse();
+  const widths: `${number}%`[] = ["62%", "48%", "70%", "54%", "66%", "44%"];
+  return (
+    <Animated.View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={{ opacity: pulse, paddingTop: Spacing.two }}>
+      {Array.from({ length: Math.max(3, Math.min(6, rows)) }, (_, i) => (
+        <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+          <View style={{ width: avatar, height: avatar, borderRadius: avatar / 2, backgroundColor: c.well }} />
+          <View style={{ flex: 1, gap: 8 }}>
+            <Bar w={widths[i % widths.length]!} h={13} color={c.well} />
+            <Bar w="86%" h={11} color={c.hover} />
+          </View>
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
+
+/** Placeholder for a detail screen (task, lead) while it loads: title, two pills, a few label/value rows and a block. */
+export function DetailSkeleton({ label = "Loading" }: { label?: string }) {
+  const c = useTheme();
+  const pulse = usePulse();
+  return (
+    <Animated.View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={{ opacity: pulse, padding: Spacing.four, gap: 14 }}>
+      <Bar w="78%" h={22} r={8} color={c.well} />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Bar w={84} h={24} r={12} color={c.well} />
+        <Bar w={110} h={24} r={12} color={c.hover} />
+      </View>
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 16, paddingVertical: 6 }}>
+          <Bar w={80} h={12} color={c.hover} />
+          <Bar w={i % 2 ? "40%" : "55%"} h={12} color={c.well} />
+        </View>
+      ))}
+      <View style={{ height: 90, borderRadius: 12, backgroundColor: c.hover, marginTop: 6 }} />
+    </Animated.View>
   );
 }
 

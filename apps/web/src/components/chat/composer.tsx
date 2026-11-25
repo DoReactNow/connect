@@ -11,6 +11,7 @@ import { toComposer, toStorage } from "./message-text";
 import { EmojiPicker } from "./emoji-picker";
 import { plainLine, QUOTE_EVENT, type QuoteDetail } from "./message-item";
 import { shrinkImage } from "@/lib/shrink-image";
+import { promptDialog } from "../dialog";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 export const EMOJI = ["👍", "🙏", "😊", "😂", "🎉", "❤️", "✅", "👀", "🔥", "💯", "🤝", "👏", "😅", "🤔", "😮", "😢", "🚀", "⭐", "📞", "📦", "🚚", "💰", "📝", "⏰", "☕", "🙌", "👌", "❗", "❓", "➕"];
@@ -250,10 +251,10 @@ export function Composer({
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + before.length, b + before.length); });
   }
   /** Link: asks for the address and puts it after the selected words (links show as links when sent). */
-  function addLink() {
+  async function addLink() {
     const el = ta.current;
     const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
-    const raw = window.prompt("Paste the link (https://…)")?.trim();
+    const raw = (await promptDialog({ title: "Add a link", label: "Link address", placeholder: "https://…", confirmLabel: "Add link" }))?.trim();
     if (!raw) return;
     const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     const sel = text.slice(a, b);
@@ -364,6 +365,16 @@ export function Composer({
             if (e.key === "Escape") return setMention(null);
           }
           if (e.key === "Escape" && quote) return setQuote(null);
+          // ↑ in an empty box: edit my last message here (like Slack)
+          if (e.key === "ArrowUp" && !text && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            const own = document.querySelectorAll<HTMLElement>(`[data-own-msg="${conversationId}:${threadRootId ?? "main"}"]`);
+            const last = own[own.length - 1];
+            if (last) {
+              e.preventDefault();
+              window.dispatchEvent(new CustomEvent("connect:edit-message", { detail: last.id.replace(/^m-/, "") }));
+              return;
+            }
+          }
           if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
             // Shift+Enter on a bullet line starts the next bullet
             const el = e.currentTarget;

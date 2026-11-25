@@ -62,10 +62,11 @@ const P: Record<string, string> = {
   "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"></rect><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"></path>",
   "globe": "<circle cx=\"12\" cy=\"12\" r=\"10\"></circle><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"></path><path d=\"M2 12h20\"></path>",
   "upload": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path><polyline points=\"17 8 12 3 7 8\"></polyline><line x1=\"12\" x2=\"12\" y1=\"3\" y2=\"15\"></line>",
-  "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"></path>"
+  "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"></rect><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"></path>",
+  "belloff": "<path d=\"M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5\"></path><path d=\"M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7\"></path><path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"></path><path d=\"m2 2 20 20\"></path>"
 };
 
-export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap" | "copy" | "globe" | "upload" | "lock";
+export type IconName = "alert" | "apps" | "at" | "bell" | "bold" | "building" | "calendar" | "chat" | "check" | "checks" | "circle" | "circlecheck" | "clock" | "code" | "compose" | "down" | "download" | "edit" | "file" | "flag" | "hash" | "help" | "home" | "image" | "inbox" | "info" | "italic" | "link" | "list" | "loader" | "mail" | "monitor" | "moon" | "more" | "newtask" | "panel" | "pause" | "phone" | "pin" | "play" | "plus" | "reply" | "right" | "search" | "send" | "settings" | "slash" | "smile" | "star" | "strike" | "target" | "tasks" | "thread" | "userplus" | "users" | "x" | "zap" | "copy" | "globe" | "upload" | "lock" | "belloff";
 
 /** Line icon from the Connect design system (24×24, stroke 1.6, round caps). */
 export function Icon({ name, size = 18, strokeWidth = 1.6, ...rest }: { name: IconName; size?: number; strokeWidth?: number } & SVGProps<SVGSVGElement>) {

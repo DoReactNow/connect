@@ -108,8 +108,8 @@ export function MyTasks({ scope }: { scope: keyof typeof TITLES }) {
           <TaskTableHead />
           {group === "due" ? (
             <div>
-              {(tab === "today" || tab === "overdue") && <TaskGroup title="Overdue" tasks={groups.overdue} tone="text-danger" empty={tab === "overdue" ? "Nothing overdue 🎉" : undefined} />}
-              {tab === "today" && <TaskGroup title={`Due today · ${todayLabel}`} tasks={groups.today} empty={scope === "my" && !groups.overdue.length ? "Nothing due today 🎉" : undefined} />}
+              {(tab === "today" || tab === "overdue") && <TaskGroup title="Overdue" tasks={groups.overdue} tone="text-danger" empty={tab === "overdue" ? "Nothing overdue" : undefined} />}
+              {tab === "today" && <TaskGroup title={`Due today · ${todayLabel}`} tasks={groups.today} empty={scope === "my" && !groups.overdue.length ? "Nothing due today" : undefined} />}
               {(tab === "today" || tab === "upcoming") && <TaskGroup title={tab === "today" ? "Coming up" : "Next 7 days"} tasks={groups.soon} empty={tab === "upcoming" && !groups.later.length && !groups.nodate.length ? "Nothing coming up." : undefined} />}
               {tab === "upcoming" && <TaskGroup title="Later" tasks={groups.later} />}
               {tab === "upcoming" && <TaskGroup title="No date" tasks={groups.nodate} />}

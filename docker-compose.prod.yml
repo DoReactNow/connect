@@ -59,6 +59,7 @@ services:
     container_name: connect-app-web
     volumes:
       - files:/data/files          # chat uploads (decision D07: on the VPS for now)
+      - ${DEPLOY_PATH:-/opt/connect-app}/desktop-updates:/data/desktop-updates:ro   # desktop auto-update files (desktop.yml uploads them)
     # default CMD: migrate → seed (base only) → start
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

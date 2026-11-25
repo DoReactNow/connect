@@ -6,7 +6,7 @@
  *  - Downloads: saved straight to the Downloads folder (never overwriting), a Downloads window
  *    (static/downloads.html, ⌘⇧J / Ctrl+Shift+J) with Open / Show in folder / Cancel, and a "Downloaded" notice.
  */
-import { app, BrowserWindow, ipcMain, Notification, powerMonitor, session, shell, WebContentsView, type DownloadItem, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, Notification, powerMonitor, session, shell, WebContentsView, type DownloadItem, type MenuItemConstructorOptions, type WebContents } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,7 +17,7 @@ const toolPrefs = () => ({ preload: path.join(__dirname, "tools-preload.js"), co
 
 // ---------- settings (userData/settings.json) ----------
 
-type Settings = { openAtLogin?: boolean };
+type Settings = { openAtLogin?: boolean; spellLanguages?: string[] };
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 function readSettings(): Settings {
   try {
@@ -30,6 +30,69 @@ function writeSettings(s: Settings) {
   try {
     fs.writeFileSync(settingsFile(), JSON.stringify(s));
   } catch {}
+}
+
+// ---------- spelling (right-click menu + languages) ----------
+
+/** Languages Windows/Linux spellcheck in (macOS uses the system's own spellchecker and its language settings). */
+export const SPELL_CHOICES: { code: string; label: string }[] = [
+  { code: "en-US", label: "English (US)" },
+  { code: "en-GB", label: "English (UK)" },
+  { code: "en-IN", label: "English (India)" },
+  { code: "hi", label: "Hindi" },
+];
+export function spellLanguages(): string[] {
+  const saved = readSettings().spellLanguages;
+  return saved?.length ? saved : ["en-US"];
+}
+export function setSpellLanguages(codes: string[]) {
+  writeSettings({ ...readSettings(), spellLanguages: codes });
+  applySpellLanguages();
+}
+export function applySpellLanguages() {
+  if (process.platform === "darwin") return;
+  const available = new Set(session.defaultSession.availableSpellCheckerLanguages);
+  const pick = spellLanguages().filter((c) => available.has(c));
+  try {
+    session.defaultSession.setSpellCheckerLanguages(pick.length ? pick : ["en-US"]);
+  } catch {}
+}
+
+/**
+ * Right-click menu like Slack / Cliq: spelling suggestions, "Add to dictionary", cut/copy/paste, copy link / image.
+ * Electron shows no menu at all on its own.
+ */
+export function attachContextMenu(wc: WebContents, extra?: () => MenuItemConstructorOptions[]) {
+  wc.on("context-menu", (_e, p) => {
+    const items: MenuItemConstructorOptions[] = [];
+    if (p.misspelledWord) {
+      for (const s of p.dictionarySuggestions.slice(0, 5)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
+      if (!p.dictionarySuggestions.length) items.push({ label: "No suggestions", enabled: false });
+      items.push({ label: "Add to dictionary", click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) });
+      items.push({ type: "separator" });
+    }
+    if (p.linkURL && /^https?:/i.test(p.linkURL)) {
+      items.push({ label: "Open link in browser", click: () => void shell.openExternal(p.linkURL) });
+      items.push({ label: "Copy link", click: () => clipboard.writeText(p.linkURL) });
+      items.push({ type: "separator" });
+    }
+    if (p.mediaType === "image" && p.srcURL) {
+      items.push({ label: "Copy image", click: () => wc.copyImageAt(p.x, p.y) });
+      items.push({ label: "Save image as…", click: () => wc.downloadURL(p.srcURL) });
+      items.push({ type: "separator" });
+    }
+    if (p.isEditable) {
+      items.push({ role: "undo", enabled: p.editFlags.canUndo }, { role: "redo", enabled: p.editFlags.canRedo }, { type: "separator" });
+      items.push({ role: "cut", enabled: p.editFlags.canCut }, { role: "copy", enabled: p.editFlags.canCopy }, { role: "paste", enabled: p.editFlags.canPaste }, { role: "selectAll" });
+    } else if (p.selectionText.trim()) {
+      items.push({ role: "copy" });
+      if (process.platform === "darwin") items.push({ label: `Look up “${p.selectionText.trim().slice(0, 24)}”`, click: () => wc.showDefinitionForSelection() });
+    }
+    const more = extra?.() ?? [];
+    if (more.length) items.push({ type: "separator" }, ...more);
+    while (items.length && items[items.length - 1]!.type === "separator") items.pop();
+    if (items.length) Menu.buildFromTemplate(items).popup();
+  });
 }
 
 // ---------- auto-away ----------

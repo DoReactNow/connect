@@ -8,6 +8,7 @@ import { NewProjectDialog } from "./project-dialog";
 import { NewTaskButton } from "./new-task-button";
 import { Icon, type IconName } from "../icons";
 import { useTaskList, useTasks } from "./task-ui";
+import { toast } from "@/components/toast";
 
 // ★ Favourite projects: saved to the person's account (user_pins) and listed first in the Tasks menu.
 // Older versions kept them in this browser — moved up once on first load (if the account has none), then cleared.
@@ -44,7 +45,10 @@ function FavouritesProvider({ initial, children }: { initial: string[]; children
     setFavs((list) => (on ? [...list.filter((x) => x !== id), id] : list.filter((x) => x !== id)));
     void setPinAction("project", id, on).then((r) => {
       if (r.ok) setFavs(r.data);
-      else setFavs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+      else {
+        setFavs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
+        toast(on ? "Couldn’t add to favourites — try again" : "Couldn’t remove from favourites — try again", { tone: "error" });
+      }
     });
   }, []);
   const value = useMemo(() => ({ favs, toggle }), [favs, toggle]);
@@ -105,7 +109,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
               <span className="flex-1 truncate">{p.name}</span>
               {favs.includes(p.id) && <Icon name="star" size={12} strokeWidth={2} className="text-warning" aria-label="Favourite" />}
-              {p.visibility === "private" && <span title="Private" className="text-[11px]">🔒</span>}
+              {p.visibility === "private" && <span title="Private" role="img" aria-label="Private" className="text-muted"><Icon name="lock" size={12} strokeWidth={2} /></span>}
               {p.visibility === "team" && <Icon name="users" size={13} className="text-muted" />}
             </Link>
           );

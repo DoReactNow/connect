@@ -4,14 +4,15 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Switch } from "@/components/switch";
 import { remindTwoFactorAction, setRequire2fa, setSessionTimeout } from "../people-actions";
+import { confirmDialog } from "@/components/dialog";
 
 export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; missing: number; meReady: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const toggle = () => {
+  const toggle = async () => {
     const next = !on;
-    if (next && !window.confirm(`Require two-step sign-in for everyone? ${missing} ${missing === 1 ? "person hasn’t" : "people haven’t"} set it up yet — they’ll be asked to before they can continue.`)) return;
+    if (next && !(await confirmDialog({ title: "Require two-step sign-in for everyone?", body: `${missing} ${missing === 1 ? "person hasn’t" : "people haven’t"} set it up yet — they’ll be asked to before they can continue.`, confirmLabel: "Require it" }))) return;
     start(async () => {
       const r = await setRequire2fa(next);
       setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Saved.") : r.error });
@@ -29,8 +30,8 @@ export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; 
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => {
-                  if (!window.confirm(`Send a reminder to the ${missing} ${missing === 1 ? "person" : "people"} without two-step sign-in? They get it in Connect and by email.`)) return;
+                onClick={async () => {
+                  if (!(await confirmDialog({ title: "Send a reminder?", body: `To the ${missing} ${missing === 1 ? "person" : "people"} without two-step sign-in. They get it in Connect and by email.`, confirmLabel: "Send reminder" }))) return;
                   start(async () => {
                     const r = await remindTwoFactorAction();
                     setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Sent.") : r.error });

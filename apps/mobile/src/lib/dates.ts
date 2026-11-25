@@ -44,3 +44,29 @@ export const fmtTime = (d: Date | string | number, tz?: string) => fmtDateTime(d
 
 /** How many days a weekday (0 = Monday … 6 = Sunday) is after the start of the person's week. */
 export const daysIntoWeek = (monFirst: number) => (prefs.weekStart === "sun" ? (monFirst + 1) % 7 : monFirst);
+
+/** Postgres sends "2026-11-24 11:26:00.123+00"; Hermes needs the ISO "T" form. Returns null for empty / bad input. */
+export function parseTs(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const d = new Date(iso.includes("T") ? iso : iso.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00"));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** "8:06 AM" for today; "24 Nov at 8:06 AM" for any other day (so old items don't look new). In the person's zone. */
+export function fmtStamp(d: Date | string | number, tz: string) {
+  const x = new Date(d);
+  if (dayKey(x, tz) === dayKey(new Date(), tz)) return fmtTime(x, tz);
+  const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short" }).format(x);
+  return `${day} at ${fmtTime(x, tz)}`;
+}
+
+/** Short stamp for a list row (Chats): "8:06 AM" today, "Yesterday", "Mon" this week, else "24 Nov". */
+export function fmtListWhen(d: Date | string | number, tz: string) {
+  const x = new Date(d);
+  const k = dayKey(x, tz);
+  const now = Date.now();
+  if (k === dayKey(new Date(now), tz)) return fmtTime(x, tz);
+  if (k === dayKey(new Date(now - 86400_000), tz)) return "Yesterday";
+  if (now - x.getTime() < 6 * 86400_000) return new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short" }).format(x);
+  return new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short" }).format(x);
+}

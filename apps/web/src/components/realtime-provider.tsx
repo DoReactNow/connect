@@ -3,6 +3,9 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { RealtimeEvent, type PresenceState } from "@connect/shared";
+import { DialogHost } from "./dialog";
+import { ToastHost } from "./toast";
+import { Shortcuts } from "./shortcuts";
 
 type Status = "connecting" | "connected" | "offline";
 interface Ctx {
@@ -81,5 +84,13 @@ export function RealtimeProvider({ url, children }: { url: string; children: Rea
     };
   }, [url]);
 
-  return <RealtimeCtx.Provider value={{ socket, status, presence }}>{children}</RealtimeCtx.Provider>;
+  return (
+    <RealtimeCtx.Provider value={{ socket, status, presence }}>
+      {children}
+      {/* App-wide in-app dialogs (confirmDialog / promptDialog) and toasts — components/dialog.tsx, components/toast.tsx */}
+      <DialogHost />
+      <ToastHost />
+      <Shortcuts />
+    </RealtimeCtx.Provider>
+  );
 }

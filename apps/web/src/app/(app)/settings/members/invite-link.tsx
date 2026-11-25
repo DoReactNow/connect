@@ -5,6 +5,7 @@ import { Icon } from "@/components/icons";
 import { Switch } from "@/components/switch";
 import { btn, field } from "@/components/ui";
 import { inviteLinkAction, type InviteLinkState } from "../people-actions";
+import { confirmDialog } from "@/components/dialog";
 
 /**
  * Reusable invite link (/join/<token>). Off until an admin turns it on. `compact` = the create-organisation wizard
@@ -70,7 +71,7 @@ export function InviteLinkPanel({ initial, compact }: { initial: InviteLinkState
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => window.confirm("Make a new link? The current link stops working straight away.") && run("reset")}
+                  onClick={async () => { if (await confirmDialog({ title: "Make a new invite link?", body: "The current link stops working straight away.", confirmLabel: "Make new link", danger: true })) run("reset"); }}
                   className={`${btn.secondary} h-9 px-3 text-[13px]`}
                 >
                   Reset link

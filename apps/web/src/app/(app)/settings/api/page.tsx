@@ -12,6 +12,7 @@ import { requireOrg } from "@/lib/session";
 import { IntegrationTabs } from "../integrations/tabs";
 import { createIncomingWebhook, regenerateWebhook, revealWebhookUrl, revokeKey, revokeWebhook, sendTestWebhookMessage } from "../integration-actions";
 import { CreateKey } from "./create-key";
+import { getUserTz } from "../user-tz";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +24,12 @@ function ago(d: Date | null) {
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
   return `${Math.round(m / 1440)} days ago`;
 }
-const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const day = (d: Date, tz: string) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: tz });
 
 export default async function ApiWebhooksPage() {
-  const { org, role } = await requireOrg();
+  const { org, role, user } = await requireOrg();
   if (!isAdminRole(role)) redirect("/settings/profile");
+  const tz = await getUserTz(user.id);
   const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
   const sample = `curl -X POST <webhook URL> \\\n  -H "Content-Type: application/json" \\\n  -d '{"text":"Deploy #482 finished ✅"}'`;
   const leadsOn = await isFeatureOn(getDb(), org.id, "leads");
@@ -90,7 +92,7 @@ export default async function ApiWebhooksPage() {
             <label className="flex flex-col gap-1 text-[13px] font-semibold">
               Post to channel
               <select name="conversationId" required className={`${field} h-9 text-[14px] font-normal`}>
-                {channels.map((c) => <option key={c.id} value={c.id}>{c.kind === "private" ? "🔒 " : "#"}{c.name}</option>)}
+                {channels.map((c) => <option key={c.id} value={c.id}>{c.kind === "private" ? `${c.name} (private)` : `#${c.name}`}</option>)}
               </select>
             </label>
           </div>
@@ -111,7 +113,7 @@ export default async function ApiWebhooksPage() {
                   <tr key={k.id} className="border-t border-border align-top">
                     <td className="py-2"><div className="font-semibold">{k.name}</div><code className="font-mono text-[12px] text-muted">{k.prefix}…</code></td>
                     <td className="py-2"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <Pill key={s} small tone={s.endsWith(":write") ? "info" : "neutral"}>{s}</Pill>)}</div></td>
-                    <td className="py-2 text-text2">{day(k.createdAt)} · {people.get(k.createdBy ?? "") ?? "—"}</td>
+                    <td className="py-2 text-text2">{day(k.createdAt, tz)} · {people.get(k.createdBy ?? "") ?? "—"}</td>
                     <td className={`py-2 ${stale ? "font-semibold text-warning" : "text-text2"}`}>{ago(k.lastUsedAt)}{stale ? " · unused 90+ days" : ""}</td>
                     <td className="py-2 text-right"><ActionButton action={revokeKey.bind(null, k.id)} label="Revoke" confirm={`Revoke “${k.name}”? Anything using it stops working straight away.`} className="text-[13px] font-semibold text-danger" /></td>
                   </tr>

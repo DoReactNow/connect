@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DEPLOY_PATH: /opt/connect-app
+
 jobs:
   windows:
     name: Build Windows installer
@@ -35,7 +38,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Connect-Windows-${{ github.sha }}
-          path: apps/desktop/release/*.exe
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.exe.blockmap
+            apps/desktop/release/latest.yml
           retention-days: 30
           if-no-files-found: error
 
@@ -60,5 +66,39 @@ jobs:
           name: Connect-Linux-${{ github.sha }}
           path: |
             apps/desktop/release/*.deb
+            apps/desktop/release/latest-linux.yml
           retention-days: 30
           if-no-files-found: error
+
+  # Put the new installers on the server so installed apps update themselves
+  # (https://app.jdconnect.in/desktop/updates/latest.yml → web container → /opt/connect-app/desktop-updates).
+  # Only from main, and only when the VPS secrets exist (same ones the website deploy uses).
+  publish-updates:
+    name: Publish to the update server
+    needs: [windows, linux]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: updates
+          merge-multiple: true
+      - name: List files
+        run: ls -la updates
+      - name: Copy to the VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "updates/*"
+          target: ${{ env.DEPLOY_PATH }}/desktop-updates
+          strip_components: 1
+      - name: Keep only the 3 newest Windows installers
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd ${{ env.DEPLOY_PATH }}/desktop-updates && ls -1t Connect-Setup-*.exe 2>/dev/null | tail -n +4 | while read f; do rm -f "$f" "$f.blockmap"; done; ls -la

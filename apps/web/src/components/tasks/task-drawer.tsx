@@ -25,6 +25,7 @@ import { REQUEST_TYPES, SendBackDialog } from "./send-back-dialog";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtDateTime } from "@/lib/time-format";
 import { shrinkImage } from "@/lib/shrink-image";
+import { confirmDialog } from "@/components/dialog";
 
 const ACTIVITY: Record<string, (d: Record<string, unknown>, n: (id: string) => string) => string> = {
   created: () => "created the task",
@@ -214,7 +215,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
               <MenuItem onClick={() => { close(); copy(t.key); }}><Icon name="tasks" size={15} />Copy task number</MenuItem>
               {d.source && <Link href={`/chat/${d.source.conversationId}?m=${d.source.messageId}`} className="flex min-h-8 items-center gap-2 rounded-lg px-2 text-[13px] hover:bg-hover"><Icon name="chat" size={15} />View source message</Link>}
               {(t.creatorId === me.id || isAdmin) && (
-                <MenuItem danger onClick={() => { close(); if (confirm(`Delete ${t.key}?`)) run(async () => { const r = await deleteTaskAction(t.id); if (r.ok) openTask(null); return r; }); }}><Icon name="x" size={15} />Delete task</MenuItem>
+                <MenuItem danger onClick={async () => { close(); if (await confirmDialog({ title: `Delete ${t.key}?`, body: "This can’t be undone.", confirmLabel: "Delete task", danger: true })) run(async () => { const r = await deleteTaskAction(t.id); if (r.ok) openTask(null); return r; }); }}><Icon name="x" size={15} />Delete task</MenuItem>
               )}
             </>
           )}

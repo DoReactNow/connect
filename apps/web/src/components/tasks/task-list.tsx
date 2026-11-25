@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { TaskRow } from "@connect/db/tasks";
 import { setStatusAction, updateTaskAction } from "@/app/(app)/tasks/actions";
 import { Icon } from "../icons";
+import { toast } from "../toast";
 import { Faces, Face, LabelChip, MenuItem, PRIORITY, PersonCell, Popover, STATUS_ORDER, StatusPill, fmtDue, toLocalInput, useTasks } from "./task-ui";
 import { useTimePrefs } from "@/components/time-prefs";
 
@@ -16,13 +17,27 @@ import { useTimePrefs } from "@/components/time-prefs";
 function DoneCheck({ t }: { t: TaskRow }) {
   const { refresh } = useTasks();
   const [pending, start] = useTransition();
-  const done = t.status === "done";
+  // Ticks straight away; goes back (with a toast) if the server says no.
+  const [optimistic, setOptimistic] = useState<boolean | null>(null);
+  useEffect(() => setOptimistic(null), [t.status]);
+  const done = optimistic ?? t.status === "done";
   return (
     <button
       type="button"
       aria-label={done ? `Reopen ${t.key}` : `Complete ${t.key}`}
       disabled={pending}
-      onClick={() => start(async () => { await setStatusAction(t.id, done ? "todo" : "done"); refresh(); })}
+      onClick={() => {
+        const next = !done;
+        setOptimistic(next);
+        start(async () => {
+          const r = await setStatusAction(t.id, next ? "done" : "todo");
+          if (!r.ok) {
+            setOptimistic(null);
+            toast.error(r.error, `Couldn’t ${next ? "complete" : "reopen"} ${t.key} — try again`);
+          }
+          refresh();
+        });
+      }}
       className={`flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full ${done ? "bg-success text-white" : t.status === "in_review" ? "shadow-[inset_0_0_0_1.5px_var(--c-warning)]" : "shadow-[inset_0_0_0_1.5px_var(--c-border2)] hover:shadow-[inset_0_0_0_1.5px_var(--c-brand)]"}`}
     >
       {done && <Icon name="check" size={12} strokeWidth={3} />}

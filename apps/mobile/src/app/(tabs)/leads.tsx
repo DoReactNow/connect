@@ -5,7 +5,7 @@ import { FlatList, Pressable, RefreshControl, ScrollView, View } from "react-nat
 import { SafeAreaView } from "react-native-safe-area-context";
 import { OrgBadge, SiteBadge } from "@/components/kit";
 import { LeadTimer } from "@/components/lead-timer";
-import { Empty, Screen, T } from "@/components/ui";
+import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
@@ -53,7 +53,7 @@ export default function Leads() {
           data={data?.leads ?? []}
           keyExtractor={(x) => x.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void reload().then(() => setNow(Date.now()))} />}
-          ListEmptyComponent={!loading ? <Empty title={error ? "Couldn't load leads" : "No leads here"} body={error ?? undefined} /> : undefined}
+          ListEmptyComponent={loading && !data ? <ListSkeleton rows={5} avatar={30} label="Loading leads" /> : error && !data ? <Empty title="Couldn't load leads" body={error} action={{ label: "Try again", onPress: () => void reload() }} /> : <Empty title="No leads here" />}
           ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: c.border, marginLeft: Spacing.four }} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : "transparent" })}>

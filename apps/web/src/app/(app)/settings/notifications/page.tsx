@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema, withOrg } from "@connect/db";
+import { tzLabel } from "@connect/shared";
 import { DEFAULT_PUSH_OFF, isPushOptIn, type NotifyType } from "@connect/db/people";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { Icon, type IconName } from "@/components/icons";
@@ -112,7 +113,7 @@ export default async function NotificationSettings() {
       </Section>
 
       <div className="flex flex-col gap-4 lg:flex-row">
-        <Section className="flex-1" title="Do not disturb schedule" desc={`During these hours desktop and phone notifications are paused (${p?.timezone ?? "Asia/Kolkata"}). Messages still arrive in Connect.`}>
+        <Section className="flex-1" title="Do not disturb schedule" desc={`During these hours desktop and phone notifications are paused (${tzLabel(p?.timezone ?? "Asia/Kolkata")}). Messages still arrive in Connect.`}>
           <SRow label="Pause notifications on a schedule">
             <SaveSwitch on={s.dndEnabled} action={setNotifyFlag.bind(null, "dndEnabled")} label="Pause notifications on a schedule" />
           </SRow>

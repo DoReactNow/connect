@@ -12,8 +12,11 @@ import { TaskCard } from "../tasks/task-card";
 import { CreateTaskModal } from "../tasks/create-task-modal";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
+import { confirmDialog } from "../dialog";
+import { toast } from "../toast";
+import { QUICK_REACTIONS } from "@connect/shared/reactions";
 
-const QUICK = ["👍", "✅", "😂", "🙏"];
+const QUICK = QUICK_REACTIONS.slice(0, 4); // shared with the phone: packages/shared/src/reactions.ts
 
 /** The message under the mouse / keyboard focus — the conversation's **T** shortcut creates a task from it. */
 export const hoveredMessage: { current: ChatMessagePayload | null } = { current: null };
@@ -99,6 +102,16 @@ export function MessageItem({
   const presenceOf = usePresenceOf();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  // ↑ in an empty message box edits your last message (composer.tsx dispatches connect:edit-message)
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== m.id || m.authorId !== me.id || m.kind !== "text" || m.deletedAt) return;
+      setDraft(toComposer(m.body, names).text);
+      setEditing(true);
+    };
+    window.addEventListener("connect:edit-message", on);
+    return () => window.removeEventListener("connect:edit-message", on);
+  }, [m, me.id, names]);
   const [picker, setPicker] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
   const [more, setMore] = useState(false);
@@ -327,6 +340,7 @@ export function MessageItem({
   return (
     <div
       id={`m-${m.id}`}
+      data-own-msg={m.authorId === me.id && m.kind === "text" && !m.deletedAt ? `${m.conversationId}:${inThread ? (m.threadRootId ?? m.id) : "main"}` : undefined}
       onMouseEnter={() => (hoveredMessage.current = m)}
       onMouseLeave={() => { if (hoveredMessage.current?.id === m.id) hoveredMessage.current = null; }}
       onFocus={() => (hoveredMessage.current = m)}
@@ -438,11 +452,11 @@ export function MessageItem({
                 {myReminder && <span className="truncate text-[11px] font-medium text-text2">set for {myReminder.label}</span>}
                 <Icon name="right" size={14} className="text-muted" />
               </button>
-              {menuItem(m.pinned ? "Unpin from conversation" : "Pin to conversation", () => start(async () => { await pinAction(m.id, !m.pinned); }))}
-              {menuItem("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`))}
+              {menuItem(m.pinned ? "Unpin from conversation" : "Pin to conversation", () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? "Couldn’t unpin — try again" : "Couldn’t pin — try again"); }))}
+              {menuItem("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast("Link copied", { tone: "success" }), () => toast("Couldn’t copy the link", { tone: "error" })))}
               {m.kind === "text" && m.body && menuItem("Copy text", () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
               {mine && m.kind === "text" && menuItem("Edit message", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
-              {(mine || isOrgAdmin) && menuItem("Delete message", () => { if (confirm("Delete this message for everyone?")) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+              {(mine || isOrgAdmin) && menuItem("Delete message", async () => { if (await confirmDialog({ title: "Delete this message?", body: "It’s removed for everyone. This can’t be undone.", confirmLabel: "Delete", danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
               </>
               )}
             </div>

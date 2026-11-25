@@ -117,3 +117,43 @@ export const ipRules = pgTable(
   },
   (t) => [index("ip_rules_org_idx").on(t.organizationId)],
 );
+
+// ───────────── Custom roles (Step 5, 2026-11-25) ─────────────
+
+/**
+ * An organisation's own role on top of the built-in ones (owner/admin/manager/member/guest/client), e.g.
+ * "Sales lead": starts from a built-in role and adds or removes named permissions (packages/db/src/people/permissions.ts).
+ */
+export const orgRoles = pgTable(
+  "org_roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    baseRole: text("base_role").notNull().default("member"),
+    grants: text("grants").array().notNull().default(sql`'{}'::text[]`),
+    revokes: text("revokes").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("org_roles_org_name_uniq").on(t.organizationId, t.name)],
+);
+
+/** Which custom role a person has in an organisation (at most one; none = just their built-in role). */
+export const memberCustomRoles = pgTable(
+  "member_custom_roles",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => orgRoles.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+);

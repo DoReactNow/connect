@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import type { ChatMessagePayload } from "@connect/shared";
 import { forwardMessageAction } from "@/app/(app)/chat/actions";
+import { Icon } from "../icons";
 import { Modal } from "../modal";
 import { convTitle, useChat } from "./chat-shell";
 
@@ -36,7 +37,7 @@ export function ForwardModal({ m, onClose, onDone }: { m: ChatMessagePayload; on
             return (
               <li key={c.id}>
                 <button type="button" onClick={() => toggle(c.id)} aria-pressed={on} className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-hover ${on ? "bg-tint" : ""}`}>
-                  <span className="w-4 text-center text-muted">{c.kind === "channel" ? "#" : c.kind === "private" ? "🔒" : "@"}</span>
+                  <span className="flex w-4 justify-center text-muted">{c.kind === "private" ? <Icon name="lock" size={13} strokeWidth={2} /> : c.kind === "channel" ? "#" : "@"}</span>
                   <span className="flex-1 truncate">{title}</span>
                   {on && <span className="text-brand-text">✓</span>}
                 </button>

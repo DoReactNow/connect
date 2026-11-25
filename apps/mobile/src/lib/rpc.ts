@@ -4,6 +4,6 @@ import { api } from "./api";
 export async function rpc<T = unknown>(action: string, ...args: unknown[]): Promise<T> {
   const r = await api<{ result: unknown }>("/api/m/rpc", { method: "POST", body: JSON.stringify({ action, args }) });
   const res = r.result as { ok?: boolean; error?: string; data?: unknown } | undefined;
-  if (res && res.ok === false) throw new Error(res.error ?? "Failed");
+  if (res && res.ok === false) throw new Error(res.error?.trim() ? res.error : "Something went wrong. Try again.");
   return (res && "data" in res ? res.data : res) as T;
 }

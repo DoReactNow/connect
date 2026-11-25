@@ -44,7 +44,7 @@ export default function Thread() {
       setReplies(r.replies);
       setFollowing(r.following ?? null);
       setLoadError(null);
-    }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found/i.test(e.message) ? e.message : "This thread was deleted, or you no longer have access to it."));
+    }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : "This thread was deleted, or you no longer have access to it."));
   }, [id, attempt]);
   // Opened from a notification: look up the channel name for the subtitle.
   useEffect(() => {

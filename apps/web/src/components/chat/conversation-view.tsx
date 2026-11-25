@@ -21,6 +21,8 @@ import { TaskRowView } from "../tasks/task-list";
 import { TaskDrawer } from "../tasks/task-drawer";
 import { CreateTaskModal } from "../tasks/create-task-modal";
 import { useTaskList, useTasks } from "../tasks/task-ui";
+import { confirmDialog, promptDialog } from "../dialog";
+import { toast } from "../toast";
 
 export interface ConversationInfo {
   id: string;
@@ -320,7 +322,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
 
   return (
     // Design: the conversation is one card; thread / details open as their own cards beside it (12px gap)
-    <div className="flex h-full min-h-0 md:gap-3">
+    <div className="relative flex h-full min-h-0 min-w-0 md:gap-3">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border">
         <header className="border-b border-border bg-surface px-5 pt-3.5">
           <div className="flex items-center gap-3">
@@ -328,10 +330,10 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             {dmOther && <button type="button" onClick={() => openProfile(dmOther)} aria-label="Profile" className="rounded-full"><Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} /></button>}
             <div className="min-w-0 flex-1">
               <h1 className="flex items-center gap-1.5 text-[18px] leading-6 font-bold">
-                {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span aria-label="Private" className="text-[15px]">🔒</span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
+                {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span role="img" aria-label="Private" className="text-text2"><Icon name="lock" size={17} strokeWidth={2} /></span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
                 {dmOther ? <button type="button" onClick={() => openProfile(dmOther)} className="truncate hover:underline">{title}</button> : <span className="truncate">{title}</span>}
                 {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
-                {conv?.muted && <span className="text-[12px] font-normal text-muted" title="Muted">🔕</span>}
+                {conv?.muted && <span role="img" aria-label="Muted" title="Muted" className="text-muted"><Icon name="belloff" size={15} strokeWidth={2} /></span>}
                 <ConversationOptions info={info} open={options} setOpen={setOptions} muted={conv?.muted ?? info.muted} onDetails={toggleDetails} />
               </h1>
               {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
@@ -466,15 +468,15 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
           )}
           {info.isMember && sectionPick && (
             <div className="mb-1 ml-2 border-l border-border pl-1">
-              {sections.map((sec) => <span key={sec.id}>{item(`${mySection === sec.id ? "✓ " : ""}${sec.name}`, () => start(async () => { await setConversationSectionAction(info.id, mySection === sec.id ? null : sec.id); void refresh(); }))}</span>)}
-              {mySection && item("Back to the usual list", () => start(async () => { await setConversationSectionAction(info.id, null); void refresh(); }))}
-              {item("New section…", () => { const n = prompt("New section name (e.g. Night shift)"); if (n?.trim()) start(async () => { const r = await createSectionAction(n); if (r.ok) await setConversationSectionAction(info.id, r.data.id); else alert(r.error); void refresh(); }); })}
+              {sections.map((sec) => <span key={sec.id}>{item(`${mySection === sec.id ? "✓ " : ""}${sec.name}`, () => start(async () => { const r = await setConversationSectionAction(info.id, mySection === sec.id ? null : sec.id); if (!r.ok) toast.error(r.error, "Couldn’t move it — try again"); void refresh(); }))}</span>)}
+              {mySection && item("Back to the usual list", () => start(async () => { const r = await setConversationSectionAction(info.id, null); if (!r.ok) toast.error(r.error, "Couldn’t move it — try again"); void refresh(); }))}
+              {item("New section…", async () => { const n = await promptDialog({ title: "New section", label: "Section name", placeholder: "e.g. Night shift", confirmLabel: "Create" }); if (n?.trim()) start(async () => { const r = await createSectionAction(n); if (r.ok) await setConversationSectionAction(info.id, r.data.id); else toast.error(r.error); void refresh(); }); })}
             </div>
           )}
-          {info.isMember && item(muted ? "Unmute" : "Mute (only @mentions notify)", () => start(async () => { await muteAction(info.id, !muted); void refresh(); }))}
-          {item("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`))}
+          {info.isMember && item(muted ? "Unmute" : "Mute (only @mentions notify)", () => start(async () => { const r = await muteAction(info.id, !muted); if (!r.ok) toast.error(r.error, muted ? "Couldn’t unmute — try again" : "Couldn’t mute — try again"); void refresh(); }))}
+          {item("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`).then(() => toast("Link copied", { tone: "success" }), () => toast("Couldn’t copy the link", { tone: "error" })))}
           {item("Search in this conversation", () => router.push(`/search?in=${info.id}`))}
-          {info.isMember && info.kind !== "dm" && !info.isDefault && item("Leave", () => { if (confirm("Leave this conversation?")) start(async () => { const r = await leaveAction(info.id); if (r.ok) { void refresh(); router.push("/chat"); } }); }, true)}
+          {info.isMember && info.kind !== "dm" && !info.isDefault && item("Leave", async () => { if (await confirmDialog({ title: "Leave this conversation?", body: "You can join again later if it’s a public channel.", confirmLabel: "Leave", danger: true })) start(async () => { const r = await leaveAction(info.id); if (r.ok) { void refresh(); router.push("/chat"); } else toast.error(r.error); }); }, true)}
         </div>
       )}
     </span>
@@ -587,7 +589,7 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
   }, [replies.length]);
   return (
     // Design p2.py → thread_panel: title + #channel, Following toggle, parent on the well, "N replies" rule, compact reply box
-    <aside className="flex w-full max-w-[380px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Thread">
+    <aside className="flex w-full max-w-[380px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label="Thread">
       <div className="flex items-center gap-2 border-b border-border py-3 pr-3 pl-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-[15px] font-bold">Thread</h2>
@@ -688,7 +690,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
       }
     });
   return (
-    <aside className="w-full max-w-[340px] min-w-[280px] overflow-y-auto bg-surface p-5 pt-3 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border" aria-label="Details">
+    <aside className="w-full max-w-[340px] min-w-[280px] overflow-y-auto bg-surface p-5 pt-3 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label="Details">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-[15px] font-bold">{info.kind === "dm" ? "Profile" : "Details"}</h2>
         <button type="button" onClick={onClose} aria-label="Close details" className="-mr-2 inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
@@ -761,7 +763,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
       {info.isMember && (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
           <button type="button" onClick={() => run(() => muteAction(info.id, !muted))} className={`${btn.secondary} h-9 text-[13px]`}>{muted ? "Unmute" : "Mute (only @mentions notify)"}</button>
-          {info.kind !== "dm" && !info.isDefault && <button type="button" onClick={() => { if (confirm("Leave this conversation?")) run(() => leaveAction(info.id), () => router.push("/chat")); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>Leave</button>}
+          {info.kind !== "dm" && !info.isDefault && <button type="button" onClick={async () => { if (await confirmDialog({ title: "Leave this conversation?", body: "You can join again later if it’s a public channel.", confirmLabel: "Leave", danger: true })) run(() => leaveAction(info.id), () => router.push("/chat")); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>Leave</button>}
         </div>
       )}
       {canAdmin && info.kind !== "group" && (
@@ -772,7 +774,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
               Default channel (everyone joins automatically)
             </label>
           )}
-          <button type="button" onClick={() => { if (confirm(info.archived ? "Unarchive this channel?" : "Archive this channel? People can still read it, but nobody can post.")) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
+          <button type="button" onClick={async () => { if (await confirmDialog(info.archived ? { title: "Unarchive this channel?", confirmLabel: "Unarchive" } : { title: "Archive this channel?", body: "People can still read it, but nobody can post.", confirmLabel: "Archive", danger: true })) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
             {info.archived ? "Unarchive channel" : "Archive channel"}
           </button>
         </div>
@@ -840,7 +842,7 @@ function ConversationTasks({ conversationId, where }: { conversationId: string; 
         <div className="flex flex-col items-center rounded-xl border border-border bg-surface px-6 py-10 text-center">
           <span className="inline-flex h-16 w-16 items-center justify-center rounded-[20px] bg-tint text-brand-text"><Icon name="circlecheck" size={28} /></span>
           <h2 className="mt-[18px] mb-1.5 text-[18px] font-bold">
-            {chip === "open" ? (all.length ? "You’re all caught up 🎉" : "No tasks here yet") : chip === "mine" ? "Nothing assigned to you here" : chip === "overdue" ? "Nothing overdue" : "Nothing done in the last 30 days"}
+            {chip === "open" ? (all.length ? "You’re all caught up" : "No tasks here yet") : chip === "mine" ? "Nothing assigned to you here" : chip === "overdue" ? "Nothing overdue" : "Nothing done in the last 30 days"}
           </h2>
           <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">Hover a message and press <strong className="font-semibold text-text">T</strong>, or type <strong className="font-semibold text-text">/task</strong> in the message box. Tasks made here post a card in {where}.</p>
           <div className="mt-[18px] flex flex-wrap justify-center gap-2">
