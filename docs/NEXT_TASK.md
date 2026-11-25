@@ -1,0 +1,26 @@
+# Next task (recorded 2026-11-25, Amit)
+
+## Desktop notifications must appear like any other Mac / Windows app
+
+**What Amit saw (Mac app, screenshot):** "Send test notification" shows the notification as a small box inside the
+Connect window (bottom right). It should appear as a real system notification in the top-right corner of the Mac
+(Notification Centre banner) — and the Windows equivalent (bottom-right Action Center toast) — like Slack, Cliq,
+WhatsApp etc.
+
+**Likely cause (found, not fixed yet):**
+- `apps/desktop/src/main.ts:862` — the desktop app skips the native notification when the Connect window is focused
+  and visible ("the in-app toast already shows it"). Slack shows the system banner anyway for new messages unless you
+  are looking at that exact conversation. Change the rule: always send the native notification, except when the
+  notification is for the chat currently open on screen; never skip "Test notification".
+- The website card on Home still says "Desktop notifications are off on this device" with "Turn on desktop
+  notifications" inside the desktop app — that's the browser-permission card; in the desktop app it should say that
+  native notifications are on and point to macOS/Windows settings if the OS has them blocked.
+- Mac: the unsigned build may need notification permission in System Settings → Notifications → Connect (check that
+  the app appears there; unsigned/ad-hoc apps sometimes don't get banners). A signed build (Apple Developer ID) is
+  the long-term fix.
+- Windows: native toasts need the app's AppUserModelID set (`app.setAppUserModelId("in.jdconnect.desktop")`) — check
+  it's set in main.ts, otherwise toasts don't show from the installed app.
+
+**Done when:** on the Mac app and the Windows app, a test notification and a new DM / @mention appear as a system
+banner (top-right on Mac) even while Connect is open, clicking it opens the right chat, and the in-app box doesn't
+double up. Rebuild the Mac copy for Amit (`builds/`), and the Windows installer updates itself via the update feed.
