@@ -33,6 +33,15 @@ input[type="checkbox"]:hover:not(:disabled) { border-color: var(--c-brand); }
 input[type="checkbox"]:checked { background-color: var(--c-brand); border-color: var(--c-brand); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E"); }
 input[type="checkbox"]:indeterminate { background-color: var(--c-brand); border-color: var(--c-brand); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cline x1='6' y1='12' x2='18' y2='12'/%3E%3C/svg%3E"); }
 input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+/* Radio buttons the same way (QA 26 Nov: the browser's own unselected radio looked like a filled, selected one in
+   the desktop app): hollow ring when off, brand ring with a dot when on. */
+input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border-radius: 9999px; border: 1.5px solid var(--c-border2); background: var(--c-surface); cursor: pointer; vertical-align: middle; display: inline-grid; place-content: center; }
+input[type="radio"]::before { content: ""; width: 8px; height: 8px; border-radius: 9999px; background: var(--c-brand); transform: scale(0); transition: transform .1s; }
+input[type="radio"]:checked { border-color: var(--c-brand); }
+input[type="radio"]:checked::before { transform: scale(1); }
+input[type="radio"]:hover:not(:disabled) { border-color: var(--c-brand); }
+input[type="radio"]:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+input[type="radio"]:disabled { opacity: .5; cursor: default; }
 
 /* ───── Appearance (R2-10: Settings → Appearance; <html data-density data-text-size data-accent>) ───── */
 /* Compact: tighter sidebar rows and messages. Unlayered, so it wins over the Tailwind utilities on those elements. */
