@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, assignLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
+import { addEvent, assignLead, canSeeLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -18,6 +18,7 @@ async function withLead(leadId: string, needManage: boolean, fn: (args: { fx: Ef
     const result = await withOrg(ctx.org.id, async (tx) => {
       const lead = await getLeadForUpdate(tx, leadId);
       if (!lead || lead.deletedAt) return { ok: false as const, error: "Lead not found" };
+      if (!canSeeLead(ctx.scope, lead)) return { ok: false as const, error: "Lead not found" }; // Lead access
       const mine = lead.assignedTo === ctx.user.id;
       if (needManage ? !ctx.canManage : !(ctx.canManage || mine)) return { ok: false as const, error: "Only the assigned person or a manager can change this lead" };
       await fn({ fx, lead, ctx, tx });
@@ -37,7 +38,9 @@ export async function assignLeadAction(leadId: string, userId: string | null): P
   return withLead(leadId, true, async ({ fx, lead, ctx, tx }) => {
     if (userId) {
       const m = await tx.query.members.findFirst({ where: and(eq(schema.members.organizationId, ctx.org.id), eq(schema.members.userId, userId)) });
-      if (!m || m.role === "guest") throw new Error("not assignable");
+      if (!m || m.role === "guest" || m.deactivatedAt) throw new Error("not assignable");
+      // Lead access: a manager limited to their team(s) can only hand leads to people in them
+      if (ctx.scope.userIds !== null && !ctx.scope.userIds.includes(userId)) throw new Error("not assignable");
     }
     await assignLead(tx, fx, lead, userId, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email, reason: "manual" });
   });

@@ -9,8 +9,19 @@ import { authClient } from "@/lib/auth-client";
 
 const RESEND_AFTER = 45;
 
-export function VerifyForm({ email, next = "/" }: { email: string; next?: string }) {
+export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next?: string }) {
   const router = useRouter();
+  const [email, setEmail] = useState(fromUrl);
+  useEffect(() => {
+    if (fromUrl) {
+      try { sessionStorage.setItem("connect.signin.email", fromUrl); window.history.replaceState(null, "", window.location.pathname + (next !== "/" ? `?next=${encodeURIComponent(next)}` : "")); } catch { /* keep it in the address */ }
+      return;
+    }
+    let saved: string | null = null;
+    try { saved = sessionStorage.getItem("connect.signin.email"); } catch { /* blocked */ }
+    if (saved) setEmail(saved);
+    else router.replace("/sign-in");
+  }, [fromUrl, next, router]);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

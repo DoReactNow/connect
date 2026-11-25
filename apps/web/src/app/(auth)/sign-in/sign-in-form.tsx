@@ -44,7 +44,13 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     const { error } = await authClient.emailOtp.sendVerificationOtp({ email: clean, type: "sign-in" });
     setBusy(false);
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : (error.message ?? "Could not send the code."));
-    router.push(`/sign-in/verify?email=${encodeURIComponent(clean)}${next !== "/" ? `&next=${encodeURIComponent(next)}` : ""}`);
+    // QA round 3 (bug 11): the email stays out of the address bar (browser history, server logs); this tab remembers it
+    let stored = false;
+    try { sessionStorage.setItem("connect.signin.email", clean); stored = true; } catch { /* storage blocked: fall back to the address */ }
+    const q = new URLSearchParams();
+    if (!stored) q.set("email", clean);
+    if (next !== "/") q.set("next", next);
+    router.push(`/sign-in/verify${q.size ? `?${q}` : ""}`);
   }
 
   async function social(provider: "google" | "microsoft") {

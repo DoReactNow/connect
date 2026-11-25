@@ -30,6 +30,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
             { href: "/settings/chat", label: t("settings.items.chat"), icon: "chat" },
             { href: "/settings/tasks", label: t("settings.items.tasks"), icon: "checks" },
             ...(leads ? [{ href: "/settings/leads", label: t("settings.items.leads"), icon: "target" as const }] : []),
+            ...(leads ? [{ href: "/settings/lead-access", label: t("settings.items.leadAccess"), icon: "lock" as const }] : []),
             { href: "/settings/export", label: t("settings.items.export"), icon: "download" },
           ] },
         ] as SettingsGroup[]

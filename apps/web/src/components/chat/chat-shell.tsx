@@ -15,6 +15,7 @@ import { confirmDialog, promptDialog } from "@/components/dialog";
 import { toast } from "@/components/toast";
 import { ScheduledFilter, useScheduledCount } from "./scheduled-filter";
 import { tNow, useT } from "@/lib/i18n/client";
+import { setTitleBadge, setTitleBase } from "@/components/doc-title";
 
 export interface Person {
   id: string;
@@ -22,6 +23,7 @@ export interface Person {
   email: string;
   image: string | null;
   role: string;
+  deactivated?: boolean;
 }
 export interface CustomStatus {
   status: string;
@@ -353,8 +355,14 @@ export function ChatShell(props: {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     if (badge) void nav.setAppBadge?.(badge).catch(() => {});
     else void nav.clearAppBadge?.().catch(() => {});
-    document.title = badge ? `(${badge}) Connect` : "Connect";
+    setTitleBadge(badge);
   }, [badge]);
+  // Tab title: the open conversation ("#sales · Connect", "Karan Mehta · Connect")
+  const openConv = params.id ? conversations.find((c) => c.id === params.id) : undefined;
+  const openTitle = openConv ? `${openConv.kind === "channel" || openConv.kind === "private" ? "#" : ""}${convTitle(openConv, props.me.id, names)}` : "Chat";
+  useEffect(() => {
+    setTitleBase(openTitle);
+  }, [openTitle]);
 
   const value: ChatCtx = {
     me: props.me,

@@ -107,13 +107,16 @@ function QuietHours() {
   const [days, setDays] = useState<number[]>(a?.dndDays ?? [1, 2, 3, 4, 5, 6, 7]);
   const [on, setOn] = useState(!!a?.dndEnabled);
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    if (!a) return;
+  // When the saved settings change (e.g. on the website), show them — adjusted during render, not in an effect
+  const savedKey = a ? `${a.dndStart}|${a.dndEnd}|${a.dndDays.join(",")}|${a.dndEnabled}` : "";
+  const [seenKey, setSeenKey] = useState(savedKey);
+  if (a && savedKey !== seenKey) {
+    setSeenKey(savedKey);
     setStart(a.dndStart);
     setEnd(a.dndEnd);
     setDays(a.dndDays);
     setOn(a.dndEnabled);
-  }, [a?.dndStart, a?.dndEnd, a?.dndDays?.join(","), a?.dndEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
   if (!a) return null;
   const h12 = me?.clock !== "24h";
   const show = (hhmm: string) => {

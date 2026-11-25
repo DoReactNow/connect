@@ -25,7 +25,7 @@ export const PERMISSION_INFO: Record<PermissionKey, { group: "Chat" | "Work" | "
   delete_any_message: { group: "Chat", label: "Delete anyone’s message", desc: "Remove other people’s messages, not just their own." },
   manage_projects: { group: "Work", label: "Create and manage projects", desc: "Create task projects and change their settings." },
   view_dashboard: { group: "Work", label: "See the manager dashboard", desc: "Open Tasks → Manager dashboard for their teams." },
-  see_all_leads: { group: "Leads", label: "See all leads", desc: "See every lead, not only the ones assigned to them." },
+  see_all_leads: { group: "Leads", label: "See others’ leads", desc: "See more than their own leads. Managers see their team’s; Settings → Lead access sets exactly who sees what." },
   assign_leads: { group: "Leads", label: "Assign leads", desc: "Give leads to people and take them back." },
   invite_people: { group: "Organisation", label: "Invite people", desc: "Send invites from Members (as Member or Guest)." },
   export_data: { group: "Organisation", label: "Export all data", desc: "Download a full copy of the workspace (Settings → Export)." },

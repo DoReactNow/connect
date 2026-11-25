@@ -12,7 +12,7 @@ export function PeoplePicker({ selected, onChange, exclude = [] }: { selected: s
   const { people } = useChat();
   const [q, setQ] = useState("");
   const t = useT();
-  const list = [...people.values()].filter((p) => !exclude.includes(p.id) && (p.name + p.email).toLowerCase().includes(q.toLowerCase()));
+  const list = [...people.values()].filter((p) => !exclude.includes(p.id) && !p.deactivated && (p.name + p.email).toLowerCase().includes(q.toLowerCase()));
   return (
     <div>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("chat.newConv.searchPeople")} className={`${field} h-9 text-[14px]`} aria-label={t("chat.newConv.searchPeople")} />

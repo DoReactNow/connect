@@ -205,3 +205,38 @@ export const memberStatus = pgTable(
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
 );
+
+// ───────────── Lead access (2026-11-26, Amit: "complete control on who sees which leads") ─────────────
+
+export const LEAD_ACCESS_LEVELS = ["none", "own", "team", "location", "custom", "all"] as const;
+export type LeadAccessLevel = (typeof LEAD_ACCESS_LEVELS)[number];
+
+/**
+ * Who sees which leads (Settings → Lead access). One row per subject:
+ *  - subject_kind "role": subject_id = built-in role (admin | manager | member) — the default for that role
+ *  - subject_kind "custom_role": subject_id = org_roles.id
+ *  - subject_kind "user": subject_id = users.id — one person, beats their role
+ * No row = built-in default (owners: all; admins: all; managers: their teams; members: own; guests: none).
+ * team_ids / location_ids / user_ids widen "team" / "location" / "custom"; source_ids limits any level except
+ * "own" to those websites ([] = every website). Owners always see everything.
+ */
+export const leadAccessRules = pgTable(
+  "lead_access_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    subjectKind: text("subject_kind").$type<"role" | "custom_role" | "user">().notNull(),
+    subjectId: text("subject_id").notNull(),
+    level: text("level").$type<LeadAccessLevel>().notNull(),
+    teamIds: text("team_ids").array().notNull().default(sql`'{}'::text[]`),
+    locationIds: text("location_ids").array().notNull().default(sql`'{}'::text[]`),
+    userIds: text("user_ids").array().notNull().default(sql`'{}'::text[]`),
+    sourceIds: text("source_ids").array().notNull().default(sql`'{}'::text[]`),
+    seeUnassigned: boolean("see_unassigned"), // null = only people who can assign leads
+    maskContact: boolean("mask_contact").notNull().default(false), // hide phone/email until the lead is theirs
+    canExport: boolean("can_export"), // null = admins only
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("lead_access_subject_uniq").on(t.organizationId, t.subjectKind, t.subjectId)],
+);

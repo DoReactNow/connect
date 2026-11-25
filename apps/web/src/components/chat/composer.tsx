@@ -163,7 +163,7 @@ export function Composer({
   const candidates = mention
     ? [
         ...[...people.values()]
-          .filter((p) => p.id !== me.id && p.name.toLowerCase().includes(mention.q.toLowerCase()))
+          .filter((p) => p.id !== me.id && !p.deactivated && p.name.toLowerCase().includes(mention.q.toLowerCase()))
           .sort((a, b) => Number(memberIds.includes(b.id)) - Number(memberIds.includes(a.id)))
           .slice(0, 6)
           .map((p) => ({ id: p.id, label: p.name, person: p })),

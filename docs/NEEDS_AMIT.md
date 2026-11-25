@@ -1,5 +1,13 @@
 # What's waiting on Amit
 
+## Round 3 (built 2026-11-26 — lead access, QA fixes, platform dashboard) — NOT deployed yet
+- **Go-ahead to deploy** to app.jdconnect.in (database change 0027 adds the lead access table; take the usual backup first).
+- **Managers now see only their team's leads** (your answer). A manager in **no team** sees only their own leads + unassigned ones — on the demo data that's Fatima. Put each manager in their team (Settings → Teams & locations) or give them their own rule in Settings → Lead access.
+- **Offices**: set each team's office and each person's office (profile) so "Location leads" and the Office filter work.
+- **Platform dashboard** `/platform`: opens for the `SEED_OWNER_EMAIL` account already. To add someone else, set GitHub variable `PLATFORM_ADMIN_EMAILS` (comma-separated). Turn on two-step sign-in for that account.
+- **Desktop 0.3.1** (security switches on): Mac copy in `builds/Connect-0.3.1-arm64.dmg` (unsigned, for your Mac). Windows / Linux get it when the desktop workflow runs after the push.
+- **Phone**: no store update needed for this round (JS-only change pushed with `ota.sh` after the website deploy). The duplicate-package warning from expo-doctor gets fixed with phone build 1.1.0.
+
 ## Round 2 (built 2026-11-25 — Steps 1–5 of docs/COMPARE_SLACK_CLIQ.md)
 Built and tested locally; see docs/DECISIONS.md R2-1…R2-11 for the defaults chosen (change any).
 - **Keys (GitHub → Settings → Secrets):** `GIPHY_API_KEY` (GIF button stays hidden without it — free key at developers.giphy.com), `ANTHROPIC_API_KEY` (Translate + AI catch-up stay hidden without it).

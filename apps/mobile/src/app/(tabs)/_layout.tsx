@@ -31,17 +31,19 @@ export default function Tabs() {
   useRealtime(RealtimeEvent.ChatRead, soonConvs);
   useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : soonConvs()));
   useRealtime(RealtimeEvent.NotificationNew, soonActivity);
-  useEffect(() => onBadgesChanged(() => void activity.refresh()), [activity.refresh]);
+  const refreshActivity = activity.refresh;
+  useEffect(() => onBadgesChanged(() => void refreshActivity()), [refreshActivity]);
   // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app
   const orgs = useApi<{ orgs: { unread: number }[] }>("/api/chat/orgs");
   const soonOrgs = useDebounced(orgs.refresh);
   useRealtime(RealtimeEvent.NotificationRead, () => { soonActivity(); soonConvs(); soonOrgs(); }); // read here, on the website or desktop
   useRealtime(RealtimeEvent.ChatMessage, soonOrgs);
   useRealtime(RealtimeEvent.ChatRead, soonOrgs);
+  const refreshOrgs = orgs.refresh;
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (st) => st === "active" && void orgs.refresh());
+    const sub = AppState.addEventListener("change", (st) => st === "active" && void refreshOrgs());
     return () => sub.remove();
-  }, [orgs.refresh]);
+  }, [refreshOrgs]);
   useEffect(() => {
     void loadChatExtras(); // @group teams + saved messages
   }, []);

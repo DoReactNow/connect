@@ -8,6 +8,7 @@ import * as schema from "../schema/index";
 import type { Db } from "../index";
 import { isOnShift } from "./shift";
 import { takesLeads } from "../people/status";
+import { filterCanSee } from "./access";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DbLike = Db | Tx;
@@ -219,8 +220,9 @@ export async function missRecipients(db: DbLike, settings: LeadSettings, lead: L
   const rows = await db
     .select({ userId: schema.members.userId })
     .from(schema.members)
-    .where(and(eq(schema.members.organizationId, lead.organizationId), inArray(schema.members.userId, [...ids])));
-  return rows.map((r) => r.userId);
+    .where(and(eq(schema.members.organizationId, lead.organizationId), inArray(schema.members.userId, [...ids]), isNull(schema.members.deactivatedAt)));
+  // Lead access (2026-11-26): only people allowed to see this lead get the alert
+  return filterCanSee(db, lead.organizationId, rows.map((r) => r.userId), lead);
 }
 
 export const sqlNow = sql`now()`;

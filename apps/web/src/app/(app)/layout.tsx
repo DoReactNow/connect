@@ -20,6 +20,9 @@ import { getTimePrefs } from "@/lib/time-prefs";
 import { I18nProvider } from "@/lib/i18n/client";
 import { getLang, getT } from "@/lib/i18n/server";
 
+import { leadScopeOf } from "@connect/db/leads";
+import { DocTitle } from "@/components/doc-title";
+
 export const dynamic = "force-dynamic";
 
 /** Rail badges: your open tasks due by the end of today (or overdue), and your leads still waiting for a first reply. */
@@ -46,7 +49,8 @@ async function railBadges(orgId: string, userId: string, leadsOn: boolean) {
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, role } = await requireOrg();
-  const leadsOn = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads"));
+  // Lead access "No access" hides the Leads tab
+  const leadsOn = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads")) && (await leadScopeOf(getDb(), org.id, user.id)).level !== "none";
   // My own status as I see it (expired → Available; Invisible stays Invisible; out of office while it runs)
   const status = await withOrg(org.id, (tx) => myStatus(tx, org.id, user.id));
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
@@ -58,6 +62,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const t = await getT();
   return (
     <I18nProvider lang={lang}>
+      <DocTitle />
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
       <ThemeSync saved={theme} />
       <TimePrefsProvider value={timePrefs}>

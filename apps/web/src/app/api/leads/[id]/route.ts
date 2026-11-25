@@ -9,13 +9,14 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (a instanceof Response) return a;
   const { id } = await ctx.params;
   const data = await withOrg(a.orgId, async (tx) => {
-    const d = await getLeadDetail(tx, id, a.onlyUserId);
-    return d && { ...d, members: a.canManage ? await assignableMembers(tx, a.orgId) : [] };
+    const d = await getLeadDetail(tx, id, a.scope);
+    return d && { ...d, members: a.canManage ? (await assignableMembers(tx, a.orgId)).filter((m) => a.scope.userIds === null || a.scope.userIds.includes(m.userId)) : [] };
   });
   if (!data) return Response.json({ error: "Lead not found" }, { status: 404 });
   const { lead, source, events, related, members } = data;
   return Response.json({
-    lead: { ...lead, rawPayload: undefined },
+    // Lead access "hide contact details": the phone app gets no number/email (so no Call / Text buttons)
+    lead: { ...lead, rawPayload: undefined, ...("masked" in lead && lead.masked ? { phone: null, email: null, adminUrl: null } : {}) },
     source: { id: source.id, name: source.name, short: source.short },
     events,
     related,

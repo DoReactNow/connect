@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
-import { handleSiteEvent, leadLabel } from "@connect/db/leads";
+import { handleSiteEvent, leadLabel, leadScopeOf, leadScopeWhere, maskLead } from "@connect/db/leads";
 import { LEAD_KINDS, LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { ChatError } from "@connect/db/chat";
 import { runEffects } from "@/lib/effects";
@@ -9,12 +9,18 @@ import { apiError, jsonBody, str, v1 } from "@/lib/api-v1";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/v1/leads?status=new,contacted&since=ISO&limit=50 (scope leads:read; only when Leads is on). */
+/**
+ * GET /api/v1/leads?status=new,contacted&since=ISO&limit=50 (scope leads:read; only when Leads is on).
+ * Lead access (QA round 3, bug 3): a key returns only the leads the person who made it may see, with contact
+ * details hidden the same way. A key whose maker left returns nothing.
+ */
 export async function GET(req: Request) {
   return v1(
     req,
     "leads:read",
-    async ({ tx, orgId }) => {
+    async ({ tx, orgId, key }) => {
+      const scope = key.createdBy ? await leadScopeOf(tx, orgId, key.createdBy) : null;
+      if (!scope || scope.level === "none") return { leads: [] };
       const u = new URL(req.url);
       const statuses = (u.searchParams.get("status") ?? "").split(",").filter((s): s is LeadStatus => (LEAD_STATUSES as readonly string[]).includes(s));
       const since = u.searchParams.get("since") ? new Date(u.searchParams.get("since")!) : null;
@@ -27,6 +33,7 @@ export async function GET(req: Request) {
             eq(schema.leads.organizationId, orgId),
             isNull(schema.leads.deletedAt),
             eq(schema.leads.test, false),
+            leadScopeWhere(scope),
             statuses.length ? inArray(schema.leads.status, statuses) : undefined,
             since && !Number.isNaN(since.getTime()) ? gte(schema.leads.receivedAt, since) : undefined,
           ),
@@ -34,7 +41,7 @@ export async function GET(req: Request) {
         .orderBy(desc(schema.leads.receivedAt))
         .limit(limit);
       return {
-        leads: rows.map((l) => ({
+        leads: rows.map((r) => maskLead(scope, r)).map((l) => ({
           id: l.id, label: leadLabel(l), sourceId: l.sourceId, kind: l.kind, status: l.status, name: l.name, phone: l.phone, email: l.email,
           partType: l.partType, vehicle: l.vehicle, state: l.state, assignedTo: l.assignedTo, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt,
         })),

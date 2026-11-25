@@ -1,6 +1,6 @@
 import { RealtimeEvent } from "@connect/shared";
 import { Stack, router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, SectionList, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
 import { Avatar, Btn, Chip, SectionLabel, TopBar } from "@/components/kit";
@@ -43,15 +43,21 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   // Opening a chat marks its notifications read on the server: reload so the list and counts match
   useRealtime(RealtimeEvent.ChatRead, soon);
   useRealtime(RealtimeEvent.NotificationRead, soon);
-  useFocusEffect(useCallback(() => void refresh(), [refresh]));
+  // "Today" / "Yesterday" follow the clock: re-checked when the screen opens and every minute (QA round 3)
+  const [now, setNow] = useState(() => Date.now());
+  useFocusEffect(useCallback(() => { setNow(Date.now()); void refresh(); }, [refresh]));
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   // Shown as read straight away when tapped (the server catches up a moment later)
   const [readNow, setReadNow] = useState<Set<string>>(new Set());
   const tz = me?.timezone ?? "Asia/Kolkata";
   const kind = (k: string): { icon: IconName; color: string } =>
     k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k === "chat.reminder" ? { icon: "bell", color: c.brand } : k === "chat.reaction" ? { icon: "smile", color: c.info } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
   const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
-  const todayK = dayKey(new Date().toISOString());
-  const yestK = dayKey(new Date(Date.now() - 86400000).toISOString());
+  const todayK = dayKey(new Date(now).toISOString());
+  const yestK = dayKey(new Date(now - 86400000).toISOString());
   const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? t("time.today") : k === yestK ? t("time.yesterday") : fmtDate(iso, { weekday: "long", day: "numeric", month: "short" }, tz); };
   const items = (data?.items ?? []).map((n) => (readNow.has(n.id) ? { ...n, read: true } : n));
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");

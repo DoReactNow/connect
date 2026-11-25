@@ -7,6 +7,7 @@ import * as schema from "../schema/index";
 import type { Db } from "../index";
 import type { Tx } from "../leads/core";
 import { leadLabel, leadSummary, leadUrl } from "../leads/core";
+import { leadScopeOf, leadScopeWhere } from "../leads/access";
 import { conversationUrl, listMyConversations, searchFiles, searchMessages } from "../chat/core";
 import { clipText, MENTION_RE, plainText } from "../chat/text";
 import { listTasks, taskUrl, taskPrefix, type TaskRow, type Viewer } from "../tasks/core";
@@ -484,7 +485,7 @@ export async function searchEverything(tx: Tx, organizationId: string, v: Viewer
         and(
           eq(schema.leads.organizationId, organizationId),
           isNull(schema.leads.deletedAt),
-          ["owner", "admin", "manager"].includes(v.role) ? undefined : eq(schema.leads.assignedTo, me),
+          leadScopeWhere(await leadScopeOf(tx, organizationId, me)),
           or(
             ilike(schema.leads.name, like(q)),
             ilike(schema.leads.phone, like(q)),

@@ -1,6 +1,7 @@
 /** Worker jobs: reply-limit checks, follow-up reminders, and the payload for syncing a lead back to its site. */
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, notInArray, or } from "drizzle-orm";
 import * as schema from "../schema/index";
+import { filterCanSee } from "./access";
 import type { Db } from "../index";
 import {
   addEvent,
@@ -172,7 +173,7 @@ export async function processFollowUps(db: Db, now = new Date()): Promise<Effect
       .for("update", { skipLocked: true })) as Lead[];
     for (const lead of due) {
       await tx.update(schema.leads).set({ followUpNotifiedAt: now }).where(eq(schema.leads.id, lead.id));
-      const to = lead.assignedTo ? [lead.assignedTo] : await adminIds(tx, lead.organizationId);
+      const to = lead.assignedTo ? [lead.assignedTo] : await filterCanSee(tx, lead.organizationId, await adminIds(tx, lead.organizationId), lead);
       for (const uid of to)
         fx.notifications.push(
           await createNotification(tx, {

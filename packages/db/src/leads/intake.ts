@@ -7,6 +7,7 @@ import * as schema from "../schema/index";
 import { LEAD_KINDS, LEAD_STATUSES } from "../schema/leads";
 import type { Db } from "../index";
 import { queueOutgoing } from "../integrations/outbox";
+import { filterCanSee } from "./access";
 import {
   addEvent,
   adminIds,
@@ -165,7 +166,7 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   if (assignee) current = await assignLead(tx, fx, current, assignee, { label: reason === "round_robin" ? "Round-robin" : "system", reason });
 
   if (settings.notifyAdminsOnNew && !opts.test) {
-    for (const uid of await adminIds(tx, source.organizationId)) {
+    for (const uid of await filterCanSee(tx, source.organizationId, await adminIds(tx, source.organizationId), current)) {
       if (uid === assignee) continue;
       fx.notifications.push(
         await createNotification(tx, {

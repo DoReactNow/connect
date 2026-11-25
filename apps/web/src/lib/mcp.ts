@@ -7,6 +7,7 @@ import { leadLabel } from "@connect/db/leads";
 import { memberAccess } from "@connect/db/people";
 import { TASK_PRIORITIES, TASK_STATUSES, type ApiScope, type TaskPriority, type TaskStatus } from "@connect/db/schema";
 import { createTask, findTask, getTaskForUpdate, listTasks, newTaskEffects, setStatus, taskPrefix, viewerFor, type Viewer } from "@connect/db/tasks";
+import { leadScopeOf, leadScopeWhere, maskLead, type LeadScope } from "@connect/db/leads";
 
 /**
  * Connect's MCP tools (R2-9) — what an AI assistant (Claude, ChatGPT…) can do with an organisation API key.
@@ -22,7 +23,7 @@ export type McpCtx = {
   key: ApiKey;
   orgId: string;
   tx: Tx;
-  owner: { userId: string; role: string; external: boolean; seeAllLeads: boolean; viewer: Viewer };
+  owner: { userId: string; role: string; external: boolean; leadScope: LeadScope; viewer: Viewer };
   after: (f: () => Promise<void>) => void;
 };
 export type McpEffects = { chat: ReturnType<typeof newChatEffects>[]; tasks: ReturnType<typeof newTaskEffects>[] };
@@ -72,7 +73,8 @@ async function leadsAllowed(c: McpCtx) {
   if (restricted(c)) throw new ToolError("Leads aren’t available for this key’s owner.");
   if (!(await isFeatureOn(c.tx as never, c.orgId, "leads"))) throw new ToolError("Leads are switched off for this organisation.");
 }
-const leadVisible = (c: McpCtx) => (c.owner.seeAllLeads ? undefined : eq(schema.leads.assignedTo, c.owner.userId));
+/** Lead access: a key sees exactly the leads its owner may see (Settings → Lead access). */
+const leadVisible = (c: McpCtx) => leadScopeWhere(c.owner.leadScope);
 
 export const TOOLS: Tool[] = [
   {
@@ -316,9 +318,10 @@ export const TOOLS: Tool[] = [
       if (!l) throw new ToolError("Lead not found, or the key's owner can't see it.");
       const events = await c.tx.select().from(schema.leadEvents).where(eq(schema.leadEvents.leadId, l.id)).orderBy(desc(schema.leadEvents.createdAt)).limit(20);
       const nm = await names(c, [l.assignedTo, ...events.map((e) => e.actorUserId ?? null)]);
+      const m = maskLead(c.owner.leadScope, l);
       return {
         lead: {
-          id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: l.name, phone: l.phone, email: l.email, part: l.partType, vehicle: l.vehicle, vin: l.vin,
+          id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: l.name, phone: m.phone, email: m.email, part: l.partType, vehicle: l.vehicle, vin: l.vin,
           zip: l.zip, city: l.city, state: l.state, message: l.message, assignedTo: l.assignedTo ? nm.get(l.assignedTo) ?? null : null, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt,
         },
         history: events.map((e) => ({ type: e.type, by: e.actorUserId ? nm.get(e.actorUserId) ?? e.actorLabel : e.actorLabel, at: e.createdAt })),
@@ -332,6 +335,6 @@ export async function mcpOwner(tx: Tx, key: ApiKey) {
   if (!key.createdBy) return null;
   const acc = await memberAccess(tx, key.organizationId, key.createdBy);
   if (!acc) return null;
-  return { userId: key.createdBy, role: acc.role, external: acc.external, seeAllLeads: acc.permissions.has("see_all_leads"), viewer: await viewerFor(tx, key.organizationId, key.createdBy, acc.role) };
+  return { userId: key.createdBy, role: acc.role, external: acc.external, leadScope: await leadScopeOf(tx, key.organizationId, key.createdBy), viewer: await viewerFor(tx, key.organizationId, key.createdBy, acc.role) };
 }
 

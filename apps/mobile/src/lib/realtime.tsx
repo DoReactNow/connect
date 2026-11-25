@@ -67,12 +67,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [live, setLive] = useState<Record<string, PresenceState>>({});
   const [own, setOwn] = useState<Record<string, string>>({});
   const [ooo, setOoo] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (me?.statuses) setOwn({ ...me.statuses, ...(me.user?.id ? { [me.user.id]: me.status.status } : {}) });
-  }, [me?.statuses, me?.user?.id, me?.status.status]);
-  useEffect(() => {
-    if (me?.ooo) setOoo(me.ooo);
-  }, [me?.ooo]);
+  // New statuses from the server replace ours — adjusted during render (React's "derive from props" pattern)
+  const [seenMe, setSeenMe] = useState<{ statuses?: unknown; id?: string; status?: string; ooo?: unknown }>({});
+  if (me && (seenMe.statuses !== me.statuses || seenMe.id !== me.user?.id || seenMe.status !== me.status.status || seenMe.ooo !== me.ooo)) {
+    setSeenMe({ statuses: me.statuses, id: me.user?.id, status: me.status.status, ooo: me.ooo });
+    if (me.statuses) setOwn({ ...me.statuses, ...(me.user?.id ? { [me.user.id]: me.status.status } : {}) });
+    if (me.ooo) setOoo(me.ooo);
+  }
   const meId = me?.user?.id;
   useEffect(() => {
     const load = () => s.emit(RealtimeEvent.PresenceList, null, (p: Record<string, PresenceState>) => setLive(p ?? {}));

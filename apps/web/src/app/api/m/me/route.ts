@@ -4,6 +4,7 @@ import { apiAuth } from "@/lib/access";
 import { statusesOf } from "@/lib/chat";
 import { userTimezone } from "@/lib/tasks";
 import { myStatus } from "@connect/db/people";
+import { leadScopeOf } from "@connect/db/leads";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ export async function GET() {
     // expiresAt (additive): when the custom status text clears — the phone's "Pause notifications" uses it too.
     // Effective status: an expired one is back to Available. ooo* (additive): my out of office, if it's running.
     status: { status: data.status.status, text: data.status.text, emoji: data.status.emoji, expiresAt: data.status.expiresAt, oooUntil: data.status.oooUntil, oooLabel: data.status.oooLabel, oooMessage: data.status.oooMessage },
-    features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) },
+    features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) && (await leadScopeOf(db, a.orgId, a.s.user.id)).level !== "none" },
     appLock: data.settings?.appLock ?? "allowed",
     alerts: {
       // Phone switches = "on this phone": the type is on and not switched off for mobile (Settings → Notifications grid)

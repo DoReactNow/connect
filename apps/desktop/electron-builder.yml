@@ -10,6 +10,19 @@ files:
   - dist/**
   - static/**
   - package.json
+# Electron security switches ("fuses"), QA round 3 bug 1 (found with REA on Connect-0.3.0-arm64.dmg). Same as
+# Slack / Teams: the app can't be started as a plain Node script runner, ignores NODE_OPTIONS / --inspect, keeps
+# sign-in cookies encrypted with the OS keychain, and refuses to run if its app files were changed.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
+  resetAdHocDarwinSignature: true # unsigned Mac test builds: re-sign ad hoc after flipping fuses so macOS still opens it
 protocols:
   - name: Connect
     schemes: [connect]

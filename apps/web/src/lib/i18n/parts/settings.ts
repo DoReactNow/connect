@@ -8,7 +8,7 @@ export const settingsEn = {
   groups: { account: "My account", org: "Organisation", security: "Security", integrations: "Integrations", billing: "Billing" },
   items: {
     profile: "Profile", notifications: "Notifications", appearance: "Appearance", invite: "Invite people", export: "Export data",
-    general: "General", members: "Members", roles: "Roles & permissions", teams: "Teams & locations", chat: "Chat", tasks: "Tasks", leads: "Leads",
+    general: "General", members: "Members", roles: "Roles & permissions", teams: "Teams & locations", chat: "Chat", tasks: "Tasks", leads: "Leads", leadAccess: "Lead access",
     security: "Security & 2FA", sso: "Single sign-on", access: "Access (IP)", audit: "Audit log",
     integrations: "Apps & integrations", leadSources: "Lead sources", api: "API & webhooks", billing: "Plan & billing",
   },
@@ -235,7 +235,7 @@ export const settingsHi: Shape<typeof settingsEn> = {
   groups: { account: "मेरा अकाउंट", org: "संगठन", security: "सुरक्षा", integrations: "इंटीग्रेशन", billing: "बिलिंग" },
   items: {
     profile: "प्रोफ़ाइल", notifications: "सूचनाएँ", appearance: "रूप-रंग", invite: "लोगों को बुलाएँ", export: "डेटा एक्सपोर्ट",
-    general: "सामान्य", members: "सदस्य", roles: "रोल और अनुमतियाँ", teams: "टीमें और लोकेशन", chat: "चैट", tasks: "टास्क", leads: "लीड",
+    general: "सामान्य", members: "सदस्य", roles: "रोल और अनुमतियाँ", teams: "टीमें और लोकेशन", chat: "चैट", tasks: "टास्क", leads: "लीड", leadAccess: "लीड कौन देखे",
     security: "सुरक्षा और 2FA", sso: "सिंगल साइन-ऑन", access: "एक्सेस (IP)", audit: "ऑडिट लॉग",
     integrations: "ऐप्स और इंटीग्रेशन", leadSources: "लीड सोर्स", api: "API और वेबहुक", billing: "प्लान और बिलिंग",
   },

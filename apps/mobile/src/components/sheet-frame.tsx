@@ -39,6 +39,8 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   const frameRef = useRef<ViewInstance>(null);
   const androidLift = useAndroidKeyboardLift(frameRef, { insetInside: true, enabled: !!keyboard });
   const [y] = useState(() => new Animated.Value(0));
+  // closeRef is read when the finger lifts (an event), never during render
+  // eslint-disable-next-line react-hooks/refs
   const [pan] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx),

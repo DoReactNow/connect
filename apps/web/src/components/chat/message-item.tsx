@@ -226,7 +226,7 @@ export function MessageItem({
   );
   const body = isCard ? (
     <>
-      <p className="mb-1 text-[13px] text-text2">{t("message.createdTask")}</p>
+      <p className="mb-1 text-[13px] text-text2">{t(mine ? "message.youCreatedTask" : "message.createdTask")}</p>
       <TaskCard taskId={String(m.data!.taskId)} taskKey={String(m.data!.key ?? "")} names={names} />
     </>
   ) : isPoll ? (

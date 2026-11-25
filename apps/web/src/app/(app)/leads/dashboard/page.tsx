@@ -6,8 +6,8 @@ import { btn } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { Avatar } from "@/components/settings-ui";
 import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
-import { SiteSelect } from "@/components/leads/site-select";
-import { fmtTime, requireLeads } from "@/lib/leads";
+import { filterOptions, filtersFrom, fmtTime, requireLeads } from "@/lib/leads";
+import { LeadFilterBar } from "@/components/leads/lead-filters";
 import { fmtDuration, leadStats, RANGES, type Range } from "@/lib/lead-stats";
 import { getTimePrefs } from "@/lib/time-prefs";
 
@@ -23,21 +23,25 @@ function health(s: { lastReceivedAt: Date | null; syncEnabled: boolean; lastSync
   return { ok: true, text: `Receiving${s.syncEnabled ? " · sync OK" : ""}` };
 }
 
-export default async function LeadDashboard({ searchParams }: { searchParams: Promise<{ range?: string; source?: string }> }) {
+export default async function LeadDashboard({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const { org, user, canManage } = await requireLeads();
+  const { org, user, scope } = await requireLeads();
   const { clock } = await getTimePrefs(user.id);
-  if (!canManage) redirect("/leads");
+  // Lead access: the dashboard is for anyone who sees more than their own leads; numbers only cover what they see
+  if (scope.level === "own") redirect("/leads");
+  const canManage = true;
   const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
-  const { stats, limit } = await withOrg(org.id, async (tx) => {
+  const filters = { ...filtersFrom(sp), q: undefined, status: undefined };
+  const { stats, limit, options } = await withOrg(org.id, async (tx) => {
     const settings = await getLeadSettings(tx, org.id);
-    return { stats: await leadStats(tx, range, settings, sp.source), limit: settings.replyLimitMinutes };
+    return { stats: await leadStats(tx, range, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, org.id, scope) };
   });
+  const fq = (["source", "team", "loc", "agent", "st", "from", "to"] as const).map((k) => (sp[k] ? `&${k}=${encodeURIComponent(sp[k]!)}` : "")).join("");
   const t = stats.totals;
   const period = range === "shift" ? "tonight" : range === "week" ? "this week" : "this month";
   const th = "px-3 py-2 text-left text-[12px] font-semibold text-text2";
   const td = "border-t border-border px-3 py-2.5 tnum";
-  const exportHref = `/leads/export?range=${range}${sp.source ? `&source=${sp.source}` : ""}`;
+  const exportHref = `/leads/export?range=${range}${fq}`;
   const cardCls = "rounded-2xl border border-border bg-surface";
   const seg = (on: boolean) => `inline-flex h-8 items-center rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`;
   const subPill = (tone: "neutral" | "danger" | "success", text: string) =>
@@ -56,12 +60,12 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
         <LeadsTabs active="dashboard" canManage={canManage} />
         <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
           {(Object.keys(RANGES) as Range[]).map((r) => (
-            <Link key={r} href={`/leads/dashboard?range=${r}${sp.source ? `&source=${sp.source}` : ""}`} aria-current={range === r ? "true" : undefined} className={seg(range === r)}>{RANGES[r]}</Link>
+            <Link key={r} href={`/leads/dashboard?range=${r}${fq}`} aria-current={range === r ? "true" : undefined} className={seg(range === r)}>{RANGES[r]}</Link>
           ))}
         </div>
-        <SiteSelect range={range} value={sp.source} sources={stats.sources.map((x) => ({ id: x.id, name: x.name }))} />
-        <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>
+        {scope.canExport && <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>}
       </div>
+      <LeadFilterBar path="/leads/dashboard" keep={{ range: sp.range }} showStatus={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st, from: sp.from, to: sp.to }} options={options} />
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {([
@@ -133,8 +137,8 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
                 <li key={l.id} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-hover">
                   <SiteBadge short={l.short} size={28} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">{l.name || "Customer"} · {[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ")}</div>
-                    <div className="text-[12px] text-text2">{l.assignee ? `With ${l.assignee}` : "Unassigned"}</div>
+                    <div className="truncate font-semibold" title={l.name || "Customer"}>{l.name || "Customer"}</div>
+                    <div className="truncate text-[12px] text-text2">LD-{l.number}{[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).length ? ` · ${[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ")}` : ""} · {l.assignee ? `With ${l.assignee}` : "Unassigned"}</div>
                   </div>
                   <span className="tnum inline-flex h-[22px] flex-none items-center gap-1 rounded-full bg-danger-tint px-2 text-[12px] font-semibold text-danger"><Icon name="clock" size={12} strokeWidth={2} />{late(l.replyDueAt!)}</span>
                   <Link href={`/leads?id=${l.id}`} className={`${btn.secondary} h-[30px] flex-none px-2.5 text-[12px]`}>Assign</Link>

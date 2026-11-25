@@ -24,7 +24,7 @@ export function MessageText({ body, names, me }: { body: string; names: Map<stri
   );
 }
 
-const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)|(:[a-z0-9_-]{2,32}:)/g;
+const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)|(:[a-z0-9_-]{2,32}:)|(\bLD-\d{1,7}\b)/g;
 
 function inline(text: string, names: Map<string, string>, me: string, emoji: Map<string, string>): ReactNode[] {
   // A message that is only custom emoji shows them bigger (like a message of just 😀)
@@ -57,6 +57,9 @@ function inline(text: string, names: Map<string, string>, me: string, emoji: Map
       const url = emoji.get(t.slice(1, -1));
       if (url) out.push(<CustomEmojiImg key={k++} name={t.slice(1, -1)} url={url} size={big ? 32 : 20} />);
       else out.push(t); // not one of ours (e.g. "10:30:45"): plain text
+    } else if (m[9]) {
+      // Lead number (QA round 3): opens the lead search — Lead access decides whether the reader finds it
+      out.push(<a key={k++} href={`/leads?view=all&q=${encodeURIComponent(t)}`} className="font-semibold text-brand-text underline-offset-2 hover:underline">{t}</a>);
     }
     last = idx + t.length;
   }

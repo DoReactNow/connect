@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "@connect/db";
-import { currentOrLastShift, type LeadSettings } from "@connect/db/leads";
+import { currentOrLastShift, leadScopeWhere, type LeadScope, type LeadSettings } from "@connect/db/leads";
+import { filterWhere, type LeadFilters } from "./leads";
 
 export const RANGES = { shift: "Tonight’s shift", week: "Last 7 days", month: "Last 30 days" } as const;
 export type Range = keyof typeof RANGES;
@@ -15,15 +16,17 @@ const replySecs = sql<number>`extract(epoch from (${schema.leads.firstReplyAt} -
 const median = sql<number | null>`percentile_cont(0.5) within group (order by ${replySecs}) filter (where ${schema.leads.timed} and ${schema.leads.firstReplyAt} is not null)`.mapWith((v) => (v == null ? null : Number(v)));
 const cnt = (cond: ReturnType<typeof sql>) => sql<number>`count(*) filter (where ${cond})`.mapWith(Number);
 
-export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sourceId?: string) {
+/** Dashboard numbers — only leads this person may see (Lead access), with the dashboard filters. */
+export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, scope: LeadScope, filters: LeadFilters = {}) {
   const now = new Date();
   const w = rangeWindow(range, settings, now);
+  const scoped = and(leadScopeWhere(scope), ...filterWhere(filters, settings.timezone || "Asia/Kolkata"));
   const inRange = and(
+    scoped,
     gte(schema.leads.receivedAt, w.start),
     lte(schema.leads.receivedAt, range === "shift" ? w.end : now),
     eq(schema.leads.test, false),
     isNull(schema.leads.deletedAt),
-    sourceId ? eq(schema.leads.sourceId, sourceId) : undefined,
   );
   const [totals] = await tx
     .select({
@@ -91,12 +94,13 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, so
         lt(schema.leads.replyDueAt, now),
         notInArray(schema.leads.status, ["won", "lost"]),
         eq(schema.leads.test, false),
+        scoped,
       ),
     )
     .orderBy(asc(schema.leads.replyDueAt))
     .limit(20);
 
-  const sources = await tx.select().from(schema.leadSources).orderBy(asc(schema.leadSources.name));
+  const sources = (await tx.select().from(schema.leadSources).orderBy(asc(schema.leadSources.name))).filter((x) => !scope.sourceIds || scope.sourceIds.includes(x.id));
   return { window: w, totals: totals!, bySource, byPerson, pastLimit, sources };
 }
 
