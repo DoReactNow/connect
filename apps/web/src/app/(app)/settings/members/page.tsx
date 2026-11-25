@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { can, getDb, schema, withOrg } from "@connect/db";
 import { activeUserIds, billingMonth } from "@connect/db/billing";
-import { getInviteLink, inviteStatus, listInvites, listMembers, memberActivity } from "@connect/db/people";
+import { getInviteLink, inviteStatus, isErasedEmail, listInvites, listMembers, memberActivity } from "@connect/db/people";
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
 import { MembersAdmin } from "./members-admin";
@@ -23,6 +23,12 @@ export default async function MembersPage() {
     withOrg(org.id, (tx) => tx.select({ userId: schema.memberProfiles.userId, title: schema.memberProfiles.title }).from(schema.memberProfiles).where(eq(schema.memberProfiles.organizationId, org.id))),
     getInviteLink(db, org.id),
   ]);
+  // "Delete my account" requests in this organisation (audit log), so admins can finish them
+  const asked = new Set(
+    members.length
+      ? (await getDb().select({ id: schema.auditLog.targetId }).from(schema.auditLog).where(and(eq(schema.auditLog.organizationId, org.id), eq(schema.auditLog.action, "account.deletion_requested"), inArray(schema.auditLog.targetId, members.map((m) => m.userId))))).map((r) => r.id)
+      : [],
+  );
   const billed = new Set(billable);
   const teamName = new Map(teams.map((t) => [t.id, t.name]));
   return (
@@ -41,6 +47,7 @@ export default async function MembersPage() {
         joinedAt: m.joinedAt.toISOString(),
         lastActiveAt: (m.lastActiveAt ?? m.lastSession)?.toISOString() ?? null,
         deactivated: Boolean(m.deactivatedAt),
+        deletion: isErasedEmail(m.email) ? "erased" : asked.has(m.userId) ? "requested" : null,
         twoFactor: Boolean(m.twoFactor),
         teams: teamRows.filter((t) => t.userId === m.userId).map((t) => teamName.get(t.teamId) ?? "").filter(Boolean),
         title: titles.find((t) => t.userId === m.userId)?.title ?? null,

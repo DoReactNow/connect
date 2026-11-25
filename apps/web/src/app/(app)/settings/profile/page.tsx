@@ -5,6 +5,7 @@ import { TIMEZONES } from "@connect/shared";
 import { ActionForm } from "@/components/action-form";
 import { card, field } from "@/components/ui";
 import { ProfilePassword } from "@/components/profile-password";
+import { DeleteAccount } from "@/components/delete-account";
 import { requireOrg } from "@/lib/session";
 import { saveProfile } from "../../../profile-actions";
 import { savePersonal } from "../org-actions";
@@ -46,6 +47,11 @@ export default async function ProfilePage() {
         <label htmlFor="title" className="text-[13px] font-semibold">Job title <span className="font-normal text-muted">(optional)</span></label>
         <input id="title" name="title" defaultValue={prof?.title ?? ""} placeholder="e.g. Sales executive" className={`${field} h-10 text-sm`} />
       </ActionForm>
+    </section>
+    <section className={`${card} p-5`}>
+      <h2 className="text-[16px] font-bold">Delete my account</h2>
+      <p className="mt-1 text-[13px] text-text2">Removes your personal data from Connect. <Link href="/delete-account" className="font-semibold text-brand-text">What happens</Link></p>
+      <DeleteAccount email={user.email} />
     </section>
     </div>
   );

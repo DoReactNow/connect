@@ -1,8 +1,8 @@
 import { defineConfig } from "tsup";
 
-// Self-contained scripts for the Docker image: dist/migrate.js and dist/seed.js (drizzle + postgres bundled in).
+// Self-contained scripts for the Docker image: dist/migrate.js, dist/seed.js and dist/review-account.js (drizzle + postgres bundled in).
 export default defineConfig({
-  entry: ["src/migrate.ts", "src/seed.ts"],
+  entry: ["src/migrate.ts", "src/seed.ts", "src/review-account.ts"],
   format: ["esm"],
   target: "node22",
   clean: true,

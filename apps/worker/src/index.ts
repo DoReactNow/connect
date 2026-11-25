@@ -11,7 +11,7 @@ import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema, withOrg } from "@connect/db";
-import { pushAllowed } from "@connect/db/people";
+import { eraseOverdueDeletions, pushAllowed } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
   installCrashLogging,
@@ -357,12 +357,18 @@ const integrationsWorker = new Worker(
       const r = await issueDueInvoices(db);
       if (r.issued.length) console.log(JSON.stringify({ level: "info", service: "worker", message: "invoices issued", month: r.month, count: r.issued.length }));
     }
+    if (job.name === "erase-deletions") {
+      // "Delete my account" requests no admin finished within 30 days
+      const n = await eraseOverdueDeletions(db);
+      if (n) console.log(JSON.stringify({ level: "info", service: "worker", message: "personal data erased after 30 days", count: n }));
+    }
     return null;
   },
   { connection, concurrency: 1 },
 );
 integrationsWorker.on("failed", (job, err) => logError("worker", "integrations job failed", err, { jobId: job?.id, name: job?.name }));
 void integrationsQueue.upsertJobScheduler("webhooks-deliver", { every: 15_000 }, { name: "deliver", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+void integrationsQueue.upsertJobScheduler("erase-deletions-daily", { pattern: "45 3 * * *", tz: "Asia/Kolkata" }, { name: "erase-deletions", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 void integrationsQueue.upsertJobScheduler("invoices-daily", { pattern: "30 3 * * *", tz: "Asia/Kolkata" }, { name: "invoices", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 const shutdown = async () => {

@@ -12,6 +12,7 @@ import * as org from "@/app/(app)/settings/org-actions";
 import * as notif from "@/app/(app)/settings/notification-actions";
 import * as home from "@/app/(app)/home-actions";
 import * as pins from "@/app/(app)/pin-actions";
+import * as account from "@/app/account-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.theme": org.saveTheme,
   "me.taskAlerts": { form: org.saveTaskNotificationPrefs },
   "me.chatAlerts": { form: notif.saveNotificationPrefs },
+  "me.deleteAccount": account.requestAccountDeletionAction, // (reason?) → signed out everywhere; admin finishes it
   // thread screen: Following toggle (thread_follows); "Also send to #channel" goes through chat.send's alsoToChannel
   "chat.followThread": chat.followThreadAction,
 };

@@ -3,6 +3,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
+import { LogBox } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { OfflineBanner } from "@/components/offline-banner";
 import { Colors } from "@/constants/theme";
@@ -14,6 +15,10 @@ import { MeProvider, PAUSE_TEXT, useMe } from "@/lib/me";
 import { handlePushResponse, registerForPush } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { RealtimeProvider } from "@/lib/realtime";
+
+// Store screenshots from a test build: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar.
+// (Release builds never show it.)
+if (__DEV__ && process.env.EXPO_PUBLIC_SCREENSHOTS === "1") LogBox.ignoreAllLogs(true);
 
 SplashScreen.preventAutoHideAsync();
 

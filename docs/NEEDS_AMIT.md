@@ -1,5 +1,7 @@
 # What's waiting on Amit (Phases 4–6)
 
+**App Store / Google Play (2026-11-25):** everything that needs you is in `store/PUBLISH-CHECKLIST.md` — server contact details (`LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL`), the reviewer login, new phone builds, then the two store consoles.
+
 Built on 2026-11-24. **Deployed to app.jdconnect.in on 2026-11-24** (Amit's go-ahead; migrations 0012–0014 applied,
 pre-deploy database backup taken). Everything below needs Amit: a sign-in, an account, money, or a business decision.
 Details are in `docs/PHASE4.md`, `docs/PHASE5.md` and `docs/PHASE6.md`.

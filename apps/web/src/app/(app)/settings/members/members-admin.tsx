@@ -8,7 +8,7 @@ import { Modal } from "@/components/modal";
 import { Avatar, Eyebrow, PageHead, Pill, type Tone } from "@/components/settings-ui";
 import { btn, card, fieldBase } from "@/components/ui";
 import {
-  bulkMembersAction, changeRoleAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
+  bulkMembersAction, changeRoleAction, erasePersonalDataAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
   type InviteLinkState,
 } from "../people-actions";
 import { CsvImport } from "./csv-import";
@@ -20,6 +20,8 @@ import { fmtDateTime, type Clock } from "@/lib/time-format";
 type Member = {
   userId: string; name: string; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
   title: string | null; billed: boolean; channels: number; openTasks: number; devices: string[];
+  /** "Delete my account": requested by them, or already done */
+  deletion: "requested" | "erased" | null;
 };
 type Invite = { id: string; email: string; role: string; status: string; expiresAt: string; inviter: string; team: string | null; url: string };
 type Result = { ok: boolean; message?: string; error?: string };
@@ -315,7 +317,7 @@ function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, on
             </div>
           </div>
           <div className="mt-3.5 flex flex-wrap gap-2">
-            {m.deactivated ? <Pill tone="danger">Deactivated</Pill> : st.label === "Inactive" ? <Pill>{idle === null ? "Never signed in" : `Inactive ${idle} days`}</Pill> : <Pill tone="success">{ago(m.lastActiveAt) === "Active now" ? "Active now" : "Active"}</Pill>}
+            {m.deletion === "requested" ? <Pill tone="danger">Deletion requested</Pill> : m.deletion === "erased" ? <Pill>Deleted user</Pill> : m.deactivated ? <Pill tone="danger">Deactivated</Pill> : st.label === "Inactive" ? <Pill>{idle === null ? "Never signed in" : `Inactive ${idle} days`}</Pill> : <Pill tone="success">{ago(m.lastActiveAt) === "Active now" ? "Active now" : "Active"}</Pill>}
             <Pill tone={m.billed ? "brand" : "success"}>{m.billed ? "Billed this month" : "Not billed this month"}</Pill>
           </div>
 
@@ -353,7 +355,13 @@ function MemberDrawer({ m, meId, orgName, canTouch, assignable, pending, run, on
           )}
         </div>
         <div className="flex items-center gap-2 border-t border-border px-6 py-3.5">
-          {canTouch && (m.deactivated ? (
+          {canTouch && m.deactivated && m.deletion === "requested" && (
+            <button type="button" disabled={pending} className={`${btn.secondary} h-9 px-3 text-[13px] text-danger`}
+              onClick={() => run(() => erasePersonalDataAction(m.userId), `${m.name} asked to delete their account. Remove their personal data now? Their name becomes “Deleted user”; email, password, sign-ins, phones and profile are removed. Their messages and tasks stay. This can’t be undone.`, onClose)}>
+              Delete personal data
+            </button>
+          )}
+          {canTouch && m.deletion !== "erased" && (m.deactivated ? (
             <button type="button" disabled={pending} className={`${btn.secondary} h-9 px-3 text-[13px]`} onClick={() => run(() => setActiveAction(m.userId, true))}>Reactivate</button>
           ) : (
             <button type="button" disabled={pending} className={`${btn.secondary} h-9 px-3 text-[13px] text-danger`} onClick={() => run(() => setActiveAction(m.userId, false), `Deactivate ${m.name}? They won’t be able to open ${orgName}. Their messages and tasks stay, and you can reactivate them later.`)}>Deactivate</button>

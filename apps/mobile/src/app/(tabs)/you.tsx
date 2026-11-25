@@ -9,7 +9,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { liveStatusText, PAUSE_TEXT, pausedUntil, useMe } from "@/lib/me";
-import { registerForPush, unregisterPush, type PushHealth } from "@/lib/push";
+import { registerForPush, setAppBadge, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { fmtTime } from "@/lib/dates";
@@ -81,6 +81,24 @@ export default function You() {
       { text: "Cancel", style: "cancel" },
       { text: "Sign out", style: "destructive", onPress: () => void unregisterPush().then(() => authClient.signOut()) },
     ]);
+  // Delete my account (App Store / Google Play rule): signs out everywhere now; an admin removes the personal data
+  const deleteAccount = () =>
+    Alert.alert(
+      "Delete your account?",
+      "You’ll be signed out on every device and switched off in every organisation straight away. Your admin then removes your name, email, password, phones and profile — or it happens automatically after 30 days. Messages and tasks you wrote stay with your company as “Deleted user”.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete my account",
+          style: "destructive",
+          onPress: () =>
+            void rpc("me.deleteAccount")
+              .then(() => setAppBadge(0))
+              .then(() => authClient.signOut())
+              .catch((e: unknown) => Alert.alert("Couldn’t delete your account", e instanceof Error ? e.message : "Try again")),
+        },
+      ],
+    );
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
@@ -116,7 +134,8 @@ export default function You() {
             <Row icon="help" label="Help & feedback" onPress={() => router.push("/help" as never)} last />
           </Group>
           <Group>
-            <Row icon="logout" label="Sign out" danger onPress={signOut} last />
+            <Row icon="logout" label="Sign out" danger onPress={signOut} />
+            <Row icon="x" label="Delete my account" danger onPress={deleteAccount} last />
           </Group>
         </ScrollView>
       </SafeAreaView>

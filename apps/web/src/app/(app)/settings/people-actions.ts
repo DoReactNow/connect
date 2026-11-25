@@ -5,7 +5,7 @@ import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
 import {
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
-  revokeInvite, signOutEverywhere, updateInviteLink, type Actor, type CsvUserRow, type InviteLink,
+  revokeInvite, signOutEverywhere, updateInviteLink, erasePersonalData, type Actor, type CsvUserRow, type InviteLink,
 } from "@connect/db/people";
 import { logError } from "@connect/shared";
 import { clientIp } from "@/lib/access";
@@ -156,6 +156,15 @@ export async function removeMemberAction(userId: string): Promise<R> {
   return attempt(async () => {
     await removeMember(getDb(), ctx.org.id, actor, userId);
     return "Removed from the organisation.";
+  });
+}
+
+/** Finish a "Delete my account" request: remove the person's personal data (their messages and tasks stay). */
+export async function erasePersonalDataAction(userId: string): Promise<R> {
+  const { ctx, actor } = await ctxFor("members.manage");
+  return attempt(async () => {
+    await erasePersonalData(getDb(), String(userId), { orgId: ctx.org.id, actorUserId: actor.userId });
+    return "Personal data removed. They now show as “Deleted user”.";
   });
 }
 

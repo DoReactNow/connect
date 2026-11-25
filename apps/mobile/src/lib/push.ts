@@ -40,7 +40,7 @@ async function registerCategories() {
 /** Ask permission, set up Android channels + the notification buttons, and register this phone with Connect. */
 export async function registerForPush(): Promise<PushHealth> {
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("leads", { name: "New leads", importance: AndroidImportance.MAX, vibrationPattern: [0, 300, 200, 300], sound: "default" });
+    await Notifications.setNotificationChannelAsync("leads", { name: "New leads", importance: AndroidImportance.MAX, vibrationPattern: [0, 300, 200, 300] }); // no `sound`: the channel uses the phone's default sound ("default" was read as a missing custom file)
     await Notifications.setNotificationChannelAsync("default", { name: "Messages and tasks", importance: AndroidImportance.HIGH });
   }
   await registerCategories().catch(() => {});

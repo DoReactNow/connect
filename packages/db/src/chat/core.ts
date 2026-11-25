@@ -628,7 +628,8 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
       l.body as last_body, l.author_id as last_author, l.kind as last_kind
     from conversation_members m
     join conversations c on c.id = m.conversation_id
-    left join lateral (select body, author_id, kind from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null
+    -- preview = newest real message (not "Priya joined" notices, which have no text)
+    left join lateral (select body, author_id, kind from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
       order by y.seq desc limit 1) l on true
     where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null
     order by coalesce(c.last_message_at, c.created_at) desc
