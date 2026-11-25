@@ -5,24 +5,20 @@ import { useState, useTransition } from "react";
 import { assignLeadAction, logReplyAction, setAvailabilityAction, updateLeadAction } from "@/app/(app)/leads/actions";
 import { Icon } from "../icons";
 import { btn, field, fieldBase } from "../ui";
+import { useT } from "@/lib/i18n/client";
 
-const STATUSES = [
-  ["new", "New"],
-  ["contacted", "Contacted"],
-  ["quoted", "Quoted"],
-  ["won", "Won"],
-  ["lost", "Lost"],
-] as const;
+const STATUSES = ["new", "contacted", "quoted", "won", "lost"] as const;
 
 function useAction() {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) =>
     start(async () => {
       setError(null);
       const r = await fn();
-      if (!r.ok) setError(r.error ?? "Failed");
+      if (!r.ok) setError(r.error ?? t("leads.failed"));
       else {
         after?.();
         router.refresh();
@@ -34,14 +30,15 @@ function useAction() {
 export function AssignControl({ leadId, current, members, canManage, asButton }: { leadId: string; current: string | null; members: { userId: string; name: string; away: boolean }[]; canManage: boolean; asButton?: boolean }) {
   const { pending, error, run } = useAction();
   const [open, setOpen] = useState(!asButton);
+  const t = useT();
   if (!canManage) return null;
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>{current ? "Reassign" : "Assign"}</button>
+      <button type="button" onClick={() => setOpen(true)} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>{current ? t("leads.reassign") : t("leads.assign")}</button>
     );
   return (
     <div>
-      <label htmlFor="assignee" className="sr-only">Assign to</label>
+      <label htmlFor="assignee" className="sr-only">{t("leads.assignTo")}</label>
       <select
         id="assignee"
         autoFocus={asButton}
@@ -51,11 +48,11 @@ export function AssignControl({ leadId, current, members, canManage, asButton }:
         onBlur={() => asButton && !pending && setOpen(false)}
         className={`${field} h-[30px] w-auto text-[12px]`}
       >
-        <option value="">Unassigned</option>
+        <option value="">{t("leads.unassigned")}</option>
         {members.map((m) => (
           <option key={m.userId} value={m.userId}>
             {m.name}
-            {m.away ? " (away)" : ""}
+            {m.away ? t("leads.away") : ""}
           </option>
         ))}
       </select>
@@ -77,7 +74,8 @@ export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }
   };
   const [fu, setFu] = useState(toLocalInput(followUpAt));
   const [showFu, setShowFu] = useState(false);
-  if (!canEdit) return <p className="text-[13px] text-muted">Only the assigned person or a manager can update this lead.</p>;
+  const t = useT();
+  if (!canEdit) return <p className="text-[13px] text-muted">{t("leads.onlyAssigned")}</p>;
 
   // datetime-local is wall-clock time in the org's time zone (IST) → ISO instant.
   const fuIso = () => {
@@ -95,35 +93,35 @@ export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }
   // Design board "Leads inbox" → Update response: status chips, one-line note, Follow-up, Save update
   return (
     <div>
-      <div className="mb-2 text-[13px] font-bold">Update response</div>
-      <div role="radiogroup" aria-label="Lead status" className="mb-2.5 flex flex-wrap gap-1.5">
-        {STATUSES.map(([v, l]) => (
+      <div className="mb-2 text-[13px] font-bold">{t("leads.updateResponse")}</div>
+      <div role="radiogroup" aria-label={t("leads.leadStatus")} className="mb-2.5 flex flex-wrap gap-1.5">
+        {STATUSES.map((v) => (
           <button key={v} type="button" role="radio" aria-checked={s === v} onClick={() => setS(v)}
             className={`inline-flex h-8 items-center rounded-full px-3 text-[13px] font-semibold ${s === v ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
-            {l}
+            {t(`leads.status.${v}`)}
           </button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border2 bg-surface py-1 pr-1 pl-3 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint">
-        <label htmlFor="note" className="sr-only">Note</label>
+        <label htmlFor="note" className="sr-only">{t("leads.note")}</label>
         <input id="note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote("")); } }}
-          placeholder="What did the customer say? e.g. Quoted $1,450 incl. shipping, calling back 2 PM EST"
+          placeholder={t("leads.notePh")}
           className="h-9 min-w-[200px] flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none" />
-        <button type="button" onClick={() => setShowFu((x) => !x)} aria-expanded={showFu} className={`${btn.secondary} h-[34px] gap-1.5 px-3 text-[13px] ${fu ? "text-brand-text" : ""}`}>
-          <Icon name="calendar" size={15} />{fu ? "Follow-up set" : "Follow-up"}
+        <button type="button" onClick={() => setShowFu((x) => !x)} aria-expanded={showFu} className={`${btn.secondary} h-[34px] gap-1.5 whitespace-nowrap px-3 text-[13px] ${fu ? "text-brand-text" : ""}`}>
+          <Icon name="calendar" size={15} />{fu ? t("leads.followUpSetBtn") : t("leads.followUp")}
         </button>
-        <button type="button" disabled={pending} onClick={() => run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote(""))} className={`${btn.primary} h-[34px] px-3.5 text-[13px]`}>
-          {pending ? "Saving…" : "Save update"}
+        <button type="button" disabled={pending} onClick={() => run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote(""))} className={`${btn.primary} h-[34px] whitespace-nowrap px-3.5 text-[13px]`}>
+          {pending ? t("leads.saving") : t("leads.saveUpdate")}
         </button>
       </div>
       {showFu && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label className="text-[13px] font-semibold" htmlFor="fu">Follow-up (IST)</label>
+          <label className="text-[13px] font-semibold" htmlFor="fu">{t("leads.followUpIst")}</label>
           <input id="fu" type="datetime-local" value={fu} onChange={(e) => setFu(e.target.value)} className={`${fieldBase} h-9 text-[14px]`} />
-          {fu && <button type="button" onClick={() => setFu("")} className={`${btn.ghost} h-9 px-2 text-[13px] text-text2`}>Clear</button>}
+          {fu && <button type="button" onClick={() => setFu("")} className={`${btn.ghost} h-9 px-2 text-[13px] text-text2`}>{t("leads.clear")}</button>}
         </div>
       )}
-      <div className="mt-2 flex items-center gap-1.5 text-[12px] text-muted"><Icon name="circlecheck" size={13} strokeWidth={2} className="text-success" />Updates also sync to the {siteName} dashboard</div>
+      <div className="mt-2 flex items-center gap-1.5 text-[12px] text-muted"><Icon name="circlecheck" size={13} strokeWidth={2} className="text-success" />{t("leads.syncsTo", { site: siteName })}</div>
       {error && <p role="alert" className="mt-1 text-[13px] text-danger">{error}</p>}
     </div>
   );
@@ -131,14 +129,15 @@ export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }
 
 export function LogReplyButtons({ leadId, canEdit }: { leadId: string; canEdit: boolean }) {
   const { pending, error, run } = useAction();
+  const t = useT();
   if (!canEdit) return null;
   return (
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={pending} onClick={() => run(() => logReplyAction(leadId, "call"))} className={`${btn.secondary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>
-        <Icon name="phone" size={14} />I called them
+        <Icon name="phone" size={14} />{t("leads.called")}
       </button>
       <button type="button" disabled={pending} onClick={() => run(() => logReplyAction(leadId, "sms"))} className={`${btn.secondary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>
-        <Icon name="chat" size={14} />I texted them
+        <Icon name="chat" size={14} />{t("leads.texted")}
       </button>
       {error && <p role="alert" className="w-full text-[13px] text-danger">{error}</p>}
     </div>
@@ -149,16 +148,17 @@ export function LogReplyButtons({ leadId, canEdit }: { leadId: string; canEdit: 
 export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId: string; adminUrl: string | null; siteName: string; canManage: boolean }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const t = useT();
   const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-hover";
   return (
     <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
-      <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover">
+      <button type="button" aria-label={t("leads.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover">
         <Icon name="more" size={18} />
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-20 mt-1 w-[240px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
           {adminUrl && (
-            <a role="menuitem" href={adminUrl} target="_blank" rel="noreferrer" className={item}><Icon name="link" size={15} className="text-text2" />Open on {siteName}</a>
+            <a role="menuitem" href={adminUrl} target="_blank" rel="noreferrer" className={item}><Icon name="link" size={15} className="text-text2" />{t("leads.openOn", { site: siteName })}</a>
           )}
           <button
             type="button"
@@ -171,10 +171,10 @@ export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId
               });
             }}
           >
-            <Icon name={copied ? "check" : "copy"} size={15} className="text-text2" />{copied ? "Link copied" : "Copy link to this lead"}
+            <Icon name={copied ? "check" : "copy"} size={15} className="text-text2" />{copied ? t("leads.linkCopied") : t("leads.copyLink")}
           </button>
-          {canManage && <a role="menuitem" href="/settings/lead-sources" className={item}><Icon name="settings" size={15} className="text-text2" />Lead sources</a>}
-          {canManage && <a role="menuitem" href="/settings/leads" className={item}><Icon name="clock" size={15} className="text-text2" />Shift and reply limit</a>}
+          {canManage && <a role="menuitem" href="/settings/lead-sources" className={item}><Icon name="settings" size={15} className="text-text2" />{t("leads.leadSources")}</a>}
+          {canManage && <a role="menuitem" href="/settings/leads" className={item}><Icon name="clock" size={15} className="text-text2" />{t("leads.shiftLimit")}</a>}
         </div>
       )}
     </div>
@@ -184,16 +184,17 @@ export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId
 export function AvailabilityToggle({ status, onShift }: { status: "available" | "away"; onShift: boolean }) {
   const { pending, run } = useAction();
   const away = status === "away";
+  const t = useT();
   return (
     <button
       type="button"
       disabled={pending}
       onClick={() => run(() => setAvailabilityAction(away ? "available" : "away"))}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover`}
-      title="Away people are skipped by automatic assignment"
+      className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-semibold shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover`}
+      title={t("leads.awaySkipped")}
     >
       <span className={`h-2 w-2 rounded-full ${away ? "bg-away" : onShift ? "bg-online" : "bg-offline"}`} />
-      {away ? "Away" : onShift ? "On shift" : "Available (off shift)"}
+      {away ? t("leads.awayLabel") : onShift ? t("leads.onShift") : t("leads.availableOff")}
     </button>
   );
 }

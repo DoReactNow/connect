@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
-import { ACTIVITY_TYPES, activityPreview, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
+import { activityPreview, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
 import { and, eq, isNull } from "drizzle-orm";
 import { schema } from "@connect/db";
 import { Icon, type IconName } from "@/components/icons";
@@ -16,11 +16,14 @@ import { fmtTime } from "@/lib/time-format";
 import { PendingReminders } from "./reminders";
 import { listMyReminders } from "@connect/db/chat";
 import { notificationsRead } from "@/lib/effects";
+import { getT } from "@/lib/i18n/server";
+import type { TFn, TKey } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
-const KIND_LABEL = (k: string) =>
-  k.startsWith("lead.") ? "Lead" : k === "chat.mention" || k === "task.mention" ? "Mention" : k === "chat.thread" ? "Thread reply" : k === "chat.dm" ? "Direct message" : k.startsWith("task.") ? "Task" : k === "chat.keyword" ? "Keyword" : k === "chat.reaction" ? "Reaction" : k === "chat.reminder" ? "Reminder" : "Notice";
+const KIND_LABEL = (k: string, t: TFn) =>
+  t(k.startsWith("lead.") ? "activity.kindLead" : k === "chat.mention" || k === "task.mention" ? "activity.kindMention" : k === "chat.thread" ? "activity.kindThread" : k === "chat.dm" ? "activity.kindDm" : k.startsWith("task.") ? "activity.kindTask" : k === "chat.keyword" ? "activity.kindKeyword" : k === "chat.reaction" ? "activity.kindReaction" : k === "chat.reminder" ? "activity.kindReminder" : "activity.kindNotice");
+const TYPE_KEY: Record<ActivityType, TKey> = { all: "activity.typeAll", mentions: "activity.typeMentions", threads: "activity.typeThreads", dms: "activity.typeDms", tasks: "activity.typeTasks", leads: "activity.typeLeads", reactions: "activity.typeReactions" };
 
 /** Kind → badge icon + colour (design: avatar with a small coloured badge — @ mention, reply, done, due change…). */
 const KIND = (k: string): { icon: IconName; cls: string } =>
@@ -56,7 +59,8 @@ function Who({ id, name, kind, size = 36 }: { id: string | null; name: string | 
 export default async function Activity({ searchParams }: { searchParams: Promise<{ tab?: string; unread?: string; before?: string; n?: string }> }) {
   const sp = await searchParams;
   const { org, user, role } = await requireOrg();
-  const { clock } = await getTimePrefs(user.id);
+  const { clock, locale: L } = await getTimePrefs(user.id);
+  const t = await getT();
   const db = getDb();
   const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
   const types = activityTypesFor(role, { leadsOn, tasksOn });
@@ -96,7 +100,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const yesterday = dayKey(new Date(Date.now() - 86400000));
   const dayLabel = (d: Date) => {
     const k = dayKey(d);
-    return k === today ? "Today" : k === yesterday ? "Yesterday" : new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "short" }).format(d);
+    return k === today ? t("common.today") : k === yesterday ? t("common.yesterday") : new Intl.DateTimeFormat(L, { timeZone: tz, weekday: "long", day: "numeric", month: "short" }).format(d);
   };
   const groups: { label: string; items: typeof list.rows }[] = [];
   for (const n of list.rows) {
@@ -106,32 +110,32 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   }
   const unreadShown = list.rows.filter((n) => !n.readAt).map((n) => n.id);
 
-  const time = (d: Date) => fmtTime(d, clock, tz);
+  const time = (d: Date) => fmtTime(d, clock, tz, L);
   const focus = preview?.messages.find((m) => m.id === preview.focusId) ?? null;
   const replyTo = focus?.authorName && focus.authorId ? focus.authorName.split(" ")[0] : null;
 
   return (
     // Design board "Activity": the feed card (460px) + a preview of the selected item, full height beside the rail
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
-      <section aria-label="Activity" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[400px] lg:flex-none xl:w-[460px] md:border md:border-border ${selected ? "hidden lg:flex" : ""}`}>
+      <section aria-label={t("activity.title")} className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[400px] lg:flex-none xl:w-[460px] md:border md:border-border ${selected ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
           <div className="flex items-center gap-2">
-            <h1 className="flex-1 text-[18px] leading-6 font-bold">Activity</h1>
+            <h1 className="flex-1 text-[18px] leading-6 font-bold">{t("activity.title")}</h1>
             {tab !== "all" || unreadOnly ? <MarkShownRead ids={unreadShown} /> : null}
             <MarkAllRead />
-            <Link href={href({ unread: !unreadOnly })} role="switch" aria-checked={unreadOnly} aria-label="Unread only" title="Unread only"
+            <Link href={href({ unread: !unreadOnly })} role="switch" aria-checked={unreadOnly} aria-label={t("activity.unreadOnly")} title={t("activity.unreadOnly")}
               className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] ${unreadOnly ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover"}`}>
               <Icon name="list" size={16} />
             </Link>
-            <Link href="/settings/notifications" aria-label="Notification settings" title="Notification settings" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
+            <Link href="/settings/notifications" aria-label={t("activity.notificationSettings")} title={t("activity.notificationSettings")} className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
               <Icon name="settings" size={17} />
             </Link>
           </div>
-          <nav aria-label="Filter activity" className="mt-3 flex flex-wrap gap-1.5">
+          <nav aria-label={t("activity.filterActivity")} className="mt-3 flex flex-wrap gap-1.5">
             {types.map((k) => (
               <Link key={k} href={href({ tab: k })} aria-current={tab === k ? "page" : undefined}
                 className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${tab === k ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
-                {ACTIVITY_TYPES[k]}
+                {t(TYPE_KEY[k])}
                 {counts[k] > 0 && <span className={`tnum text-[11px] ${tab === k ? "text-brand-text" : "text-muted"}`}>{counts[k]}</span>}
               </Link>
             ))}
@@ -161,7 +165,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">
-                            <span className={`min-w-0 flex-1 text-[14px] leading-5 ${n.readAt ? "font-medium text-text" : "font-semibold text-text"}`}>{!n.readAt && <span className="sr-only">Unread: </span>}{n.title}</span>
+                            <span className={`min-w-0 flex-1 text-[14px] leading-5 ${n.readAt ? "font-medium text-text" : "font-semibold text-text"}`}>{!n.readAt && <span className="sr-only">{t("activity.unreadPrefix")}</span>}{n.title}</span>
                             <span className="tnum shrink-0 text-[12px] text-muted">{time(n.createdAt)}</span>
                           </span>
                           {n.body && <span className="mt-0.5 block truncate text-[13px] text-text2">{n.body}</span>}
@@ -174,26 +178,26 @@ export default async function Activity({ searchParams }: { searchParams: Promise
               </ul>
             </div>
           ))}
-          {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? "No unread activity. " : ""}You’re all caught up.</p>}
+          {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? `${t("activity.noUnread")} ` : ""}{t("activity.allCaughtUp")}</p>}
           {list.more && (
-            <div className="py-3 text-center"><Link href={href({ before: list.rows.at(-1)!.createdAt.toISOString() })} className="text-[13px] font-semibold text-brand-text">Older activity →</Link></div>
+            <div className="py-3 text-center"><Link href={href({ before: list.rows.at(-1)!.createdAt.toISOString() })} className="text-[13px] font-semibold text-brand-text">{t("activity.older")}</Link></div>
           )}
         </div>
       </section>
 
       <main className={`min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${selected ? "flex" : "hidden lg:flex"}`}>
         {!selected ? (
-          <div className="flex h-full items-center justify-center text-[14px] text-muted">Select an item to see it here.</div>
+          <div className="flex h-full items-center justify-center text-[14px] text-muted">{t("activity.selectItem")}</div>
         ) : (
           <>
             <div className="flex items-center gap-3 border-b border-border px-5 py-3.5">
-              <Link href={href({})} aria-label="Back to activity" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+              <Link href={href({})} aria-label={t("activity.backToActivity")} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
               {preview ? (preview.kind === "dm" || preview.kind === "group" ? <Icon name="chat" size={19} strokeWidth={2} className="text-text2" /> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />) : <Icon name={KIND(selected.kind).icon} size={19} strokeWidth={2} className="text-text2" />}
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-[16px] font-bold">{preview ? preview.title.replace(/^#/, "") : selected.title}</h2>
-                <p className="truncate text-[12px] text-text2">{KIND_LABEL(selected.kind)} · {dayLabel(selected.createdAt)}, {time(selected.createdAt)}</p>
+                <p className="truncate text-[12px] text-text2">{KIND_LABEL(selected.kind, t)} · {dayLabel(selected.createdAt)}, {time(selected.createdAt)}</p>
               </div>
-              <a href={`/activity/open/${selected.id}`} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}>{preview ? "Jump to message" : "Open"}<Icon name="right" size={15} /></a>
+              <a href={`/activity/open/${selected.id}`} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><span className="whitespace-nowrap">{preview ? t("activity.jumpToMessage") : t("common.open")}</span><Icon name="right" size={15} /></a>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto bg-well px-6 py-4">
               {preview ? (
@@ -203,12 +207,12 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                       {m.authorId ? <Initials id={m.authorId} name={m.authorName} size={36} /> : <span aria-hidden className="inline-flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-surface text-text2 ring-1 ring-border"><Icon name="code" size={17} /></span>}
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-baseline gap-2"><span className="text-[14px] font-bold">{m.authorName}</span><span className="tnum text-[12px] text-muted">{time(m.at)}</span></div>
-                        <div className="inline-block max-w-[560px] rounded-[4px_14px_14px_14px] border border-border bg-surface px-3.5 py-2.5 text-[14px] leading-5 break-words whitespace-pre-wrap">{m.body || "(attachment)"}</div>
+                        <div className="inline-block max-w-[560px] rounded-[4px_14px_14px_14px] border border-border bg-surface px-3.5 py-2.5 text-[14px] leading-5 break-words whitespace-pre-wrap">{m.body || t("activity.attachment")}</div>
                         {m.reactions.length > 0 && <div className="mt-1.5 flex gap-1.5">{m.reactions.map((r) => <span key={r.emoji} className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-surface px-[9px] text-[12px] font-semibold text-text2 shadow-[inset_0_0_0_1px_var(--c-border)]"><span className="text-[14px]">{r.emoji}</span>{r.n}</span>)}</div>}
                       </div>
                     </div>
                   ))}
-                  {!preview.messages.length && <p className="text-[13px] text-muted">The message isn’t available any more.</p>}
+                  {!preview.messages.length && <p className="text-[13px] text-muted">{t("activity.messageGone")}</p>}
                 </div>
               ) : (
                 <div className="max-w-[560px] rounded-xl border border-border bg-surface p-4">
@@ -222,7 +226,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                 key={selected.id}
                 conversationId={preview.conversationId}
                 threadRootId={preview.replyThreadId}
-                placeholder={replyTo ? `Reply to ${replyTo}…` : `Reply in ${preview.title}…`}
+                placeholder={replyTo ? t("activity.replyTo", { name: replyTo }) : t("activity.replyIn", { where: preview.title })}
                 where={preview.title}
                 tasksOn={tasksOn && role !== "guest"}
                 focus={focus ? { id: focus.id, body: focus.body, authorId: focus.authorId, authorName: focus.authorName } : null}

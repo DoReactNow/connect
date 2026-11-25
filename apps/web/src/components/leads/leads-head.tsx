@@ -4,6 +4,7 @@ import { schema, withOrg } from "@connect/db";
 import { getLeadSettings, isOnShift } from "@connect/db/leads";
 import { assignableMembers } from "@/lib/leads";
 import { AvailabilityToggle } from "./lead-controls";
+import { getT } from "@/lib/i18n/server";
 
 /** Site badge colours (design: Junkyard Gold amber, Tagore Fusion green, Used Engine Transmission blue) from tokens. */
 export function siteTone(short?: string | null) {
@@ -27,27 +28,29 @@ export async function LeadsShift({ orgId, userId }: { orgId: string; userId: str
     status: (await tx.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, orgId), eq(schema.memberStatus.userId, userId)) }))?.status,
     people: await assignableMembers(tx, orgId),
   }));
+  const t = await getT();
   const on = isOnShift(settings);
   const startH = Number(settings.shiftStart.slice(0, 2));
   const night = startH >= 18 || startH < 4; // e.g. 20:00–06:00 IST for US leads
   const available = people.filter((p) => p.status !== "away").length;
   return (
     <>
-      <span className="tnum text-[12px] text-text2" title={`Shift ${settings.shiftStart}–${settings.shiftEnd} IST`}>
-        {on ? `${night ? "Night shift" : "Shift"} · ${available} on shift` : `Off shift · starts ${settings.shiftStart} IST`}
+      <span className="tnum text-[12px] text-text2" title={t("leads.shiftTitle", { start: settings.shiftStart, end: settings.shiftEnd })}>
+        {on ? t(night ? "leads.nightShiftCount" : "leads.shiftCount", { count: available }) : t("leads.offShift", { start: settings.shiftStart })}
       </span>
       <AvailabilityToggle status={status === "away" ? "away" : "available"} onShift={on} />
     </>
   );
 }
 
-export function LeadsTabs({ active, canManage }: { active: "inbox" | "dashboard"; canManage: boolean }) {
+export async function LeadsTabs({ active, canManage }: { active: "inbox" | "dashboard"; canManage: boolean }) {
+  const t = await getT();
   const tab = (on: boolean) => `inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover hover:text-text"}`;
   if (!canManage) return null;
   return (
-    <nav aria-label="Leads views" className="flex gap-1">
-      <Link href="/leads" className={tab(active === "inbox")}>Inbox</Link>
-      <Link href="/leads/dashboard" className={tab(active === "dashboard")}>Dashboard</Link>
+    <nav aria-label={t("leads.views")} className="flex gap-1">
+      <Link href="/leads" className={tab(active === "inbox")}>{t("leads.inbox")}</Link>
+      <Link href="/leads/dashboard" className={tab(active === "dashboard")}>{t("leads.dashboard")}</Link>
     </nav>
   );
 }

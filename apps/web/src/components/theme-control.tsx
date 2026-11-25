@@ -3,11 +3,14 @@
 import { useEffect, useState, useTransition } from "react";
 import { saveTheme } from "@/app/(app)/settings/org-actions";
 import { applyTheme, readTheme, type ThemePref } from "@/lib/theme";
+import { useT } from "@/lib/i18n/client";
+import type { TKey } from "@/lib/i18n/core";
 
-const OPTIONS: [ThemePref, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
+const OPTIONS: [ThemePref, TKey][] = [["system", "nav.themeSystem"], ["light", "nav.themeLight"], ["dark", "nav.themeDark"]];
 
 /** Light / Dark / System switch — applies at once and is saved to the account (follows you to the phone app). */
 export function ThemeControl({ size = "sm" }: { size?: "sm" | "md" }) {
+  const t = useT();
   const [pref, setPref] = useState<ThemePref>("system");
   const [, start] = useTransition();
   useEffect(() => {
@@ -18,7 +21,7 @@ export function ThemeControl({ size = "sm" }: { size?: "sm" | "md" }) {
   }, []);
   const pad = size === "md" ? "px-3 py-1.5 text-[14px]" : "px-2 py-1 text-[13px]";
   return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-md bg-well p-0.5 shadow-[inset_0_0_0_1px_var(--c-border)]">
+    <div role="radiogroup" aria-label={t("nav.theme")} className="inline-flex rounded-md bg-well p-0.5 shadow-[inset_0_0_0_1px_var(--c-border)]">
       {OPTIONS.map(([v, label]) => (
         <button
           key={v}
@@ -32,7 +35,7 @@ export function ThemeControl({ size = "sm" }: { size?: "sm" | "md" }) {
           }}
           className={`rounded ${pad} font-semibold ${pref === v ? "bg-surface text-text shadow-[0_1px_2px_rgba(0,0,0,.12)]" : "text-text2 hover:text-text"}`}
         >
-          {label}
+          {t(label)}
         </button>
       ))}
     </div>

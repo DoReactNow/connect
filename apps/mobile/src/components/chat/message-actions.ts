@@ -1,4 +1,4 @@
-import type { ChatMessagePayload } from "@connect/shared";
+import { GIPHY_MEDIA_RE, type ChatMessagePayload } from "@connect/shared";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
@@ -7,10 +7,13 @@ import { isSaved, toggleSaved } from "@/lib/chat-extras";
 import { rpc } from "@/lib/rpc";
 import { showSheet, type SheetItem } from "@/lib/sheet";
 import { pickEmoji } from "@/lib/emoji-pick";
+import { t } from "@/lib/i18n/core";
 import { plainBody, timeOf } from "./message";
+import { getExtras, go, translateMessage } from "./round2";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
-const REMIND = [["20m", "In 20 minutes"], ["1h", "In 1 hour"], ["3h", "In 3 hours"], ["tomorrow", "Tomorrow 9:00 AM"]] as const;
+const GIF = GIPHY_MEDIA_RE;
+const REMIND = [["20m", "messageMenu.remind20m"], ["1h", "messageMenu.remind1h"], ["3h", "messageMenu.remind3h"], ["tomorrow", "messageMenu.remindTomorrow"]] as const;
 type Reminder = { id: string; label: string };
 
 /** "Remind me" → the choices (and Cancel when one is already set). Only I get the reminder, as a notification. */
@@ -19,18 +22,18 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
   const current = mine?.[0] ?? null;
   const set = (when: string) =>
     void rpc<Reminder>("chat.remind", messageId, when)
-      .then((r) => Alert.alert("Reminder set", `Reminder set for ${r.label}`))
+      .then((r) => Alert.alert(t("messageMenu.reminderSet"), t("messageMenu.reminderSetFor", { label: r.label })))
       .catch(fail);
-  const items: SheetItem[] = REMIND.map(([k, l]) => ({ label: l, icon: "clock" as const, onPress: () => set(k) }));
+  const items: SheetItem[] = REMIND.map(([k, l]) => ({ label: t(l), icon: "clock" as const, onPress: () => set(k) }));
   if (current)
     items.push({
-      label: "Cancel reminder",
-      hint: `Set for ${current.label}`,
+      label: t("messageMenu.cancelReminder"),
+      hint: t("messageMenu.setFor", { label: current.label }),
       icon: "x",
       destructive: true,
-      onPress: () => void rpc("chat.cancelReminder", current.id).then(() => Alert.alert("Reminder cancelled")).catch(fail),
+      onPress: () => void rpc("chat.cancelReminder", current.id).then(() => Alert.alert(t("messageMenu.reminderCancelled"))).catch(fail),
     });
-  showSheet(current ? `Remind me · set for ${current.label}` : "Remind me", items);
+  showSheet(current ? t("messageMenu.remindMeSet", { label: current.label }) : t("messageMenu.remindMe"), items);
 }
 
 /**
@@ -40,36 +43,45 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
  */
 export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void; onMarkedUnread?: () => void }) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  const fail = (e: unknown) => Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
+  const fail = (e: unknown) => Alert.alert(t("common.couldntDoThat"), e instanceof Error ? e.message : t("common.tryAgain"));
   const mine = m.authorId === o.me;
   const react = (e: string) => void rpc("chat.react", m.id, e).catch(fail);
   const text = plainBody(m.body, o.name);
   const items: SheetItem[] = [
-    ...(!o.inThread && !m.threadRootId ? [{ label: "Reply in thread", icon: "reply" as const, onPress: () => router.push({ pathname: "/thread/[id]", params: { id: m.id, ...(o.threadChannel ? { channel: o.threadChannel } : {}) } }) }] : []),
-    ...(o.onQuote && m.kind === "text" && m.body ? [{ label: "Quote reply", icon: "chat" as const, onPress: () => o.onQuote!(m) }] : []),
+    ...(!o.inThread && !m.threadRootId ? [{ label: t("messageMenu.replyInThread"), icon: "reply" as const, onPress: () => router.push({ pathname: "/thread/[id]", params: { id: m.id, ...(o.threadChannel ? { channel: o.threadChannel } : {}) } }) }] : []),
+    ...(o.onQuote && m.kind === "text" && m.body ? [{ label: t("messageMenu.quoteReply"), icon: "chat" as const, onPress: () => o.onQuote!(m) }] : []),
     {
-      label: "Create task",
+      label: t("messageMenu.createTask"),
       icon: "newtask",
       onPress: () =>
-        void rpc<{ key: string }>("task.create", { title: text.replace(/\s+/g, " ").slice(0, 120) || "Task from chat", description: text, assigneeIds: m.authorId ? [m.authorId] : [], fromMessageId: m.id, postCard: true })
+        void rpc<{ key: string }>("task.create", { title: text.replace(/\s+/g, " ").slice(0, 120) || t("messageMenu.taskFromChat"), description: text, assigneeIds: m.authorId ? [m.authorId] : [], fromMessageId: m.id, postCard: true })
           .then((t) => t?.key && router.push(`/task/${t.key}`))
           .catch(fail),
     },
-    { label: "Forward…", icon: "send", onPress: () => router.push({ pathname: "/forward", params: { id: m.id } }) },
+    { label: t("messageMenu.forward"), icon: "send", onPress: () => router.push({ pathname: "/forward", params: { id: m.id } }) },
     {
-      label: isSaved(m.id) ? "Remove from saved" : "Save for later",
+      label: isSaved(m.id) ? t("messageMenu.removeSaved") : t("messageMenu.saveForLater"),
       icon: "star",
-      onPress: () => void toggleSaved(m.id).then((on) => on && Alert.alert("Saved for later", "Find it in Chats → ⋯ → Saved messages.")).catch(fail),
+      onPress: () => void toggleSaved(m.id).then((on) => on && Alert.alert(t("messageMenu.savedForLater"), t("messageMenu.savedBody"))).catch(fail),
     },
-    ...(!mine ? [{ label: "Mark as unread", icon: "circle" as const, onPress: () => void rpc("chat.markUnread", m.id).then(() => o.onMarkedUnread?.()).catch(fail) }] : []),
-    ...(text ? [{ label: "Copy text", icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
-    { label: m.pinned ? "Unpin" : o.channel === false ? "Pin to conversation" : "Pin to channel", icon: "pin", onPress: () => void rpc("chat.pin", m.id, !m.pinned).catch(fail) },
-    ...(m.kind !== "system" ? [{ label: "Remind me", icon: "bell" as const, onPress: () => void remindMenu(m.id, fail) }] : []),
-    ...(mine && m.kind === "text" ? [{ label: "Edit", icon: "edit" as const, onPress: () => o.onEdit(m) }] : []),
-    ...(mine || o.isAdmin ? [{ label: "Delete", icon: "x" as const, destructive: true, onPress: () => Alert.alert("Delete this message for everyone?", undefined, [{ text: "Cancel", style: "cancel" }, { text: "Delete", style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
+    ...(!mine ? [{ label: t("messageMenu.markUnread"), icon: "circle" as const, onPress: () => void rpc("chat.markUnread", m.id).then(() => o.onMarkedUnread?.()).catch(fail) }] : []),
+    ...(text ? [{ label: t("messageMenu.copyText"), icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
+    // Translate (only when the server has the AI key): shown under the message, only to me
+    ...(getExtras().features.translate && m.kind === "text" && text && !GIF.test(m.body.trim())
+      ? [
+          { label: t("messageMenu.translateEn"), icon: "globe" as const, onPress: () => translateMessage(m.id, "en") },
+          { label: t("messageMenu.translateHi"), icon: "globe" as const, onPress: () => translateMessage(m.id, "hi") },
+        ]
+      : []),
+    ...(m.editedAt ? [{ label: t("messageMenu.editHistory"), icon: "clock" as const, onPress: () => go("/edit-history", { id: m.id }) }] : []),
+    { label: m.pinned ? t("messageMenu.unpin") : o.channel === false ? t("messageMenu.pinConversation") : t("messageMenu.pinChannel"), icon: "pin", onPress: () => void rpc("chat.pin", m.id, !m.pinned).catch(fail) },
+    ...(m.kind !== "system" ? [{ label: t("messageMenu.remindMe"), icon: "bell" as const, onPress: () => void remindMenu(m.id, fail) }] : []),
+    ...(mine && m.kind === "text" ? [{ label: t("common.edit"), icon: "edit" as const, onPress: () => o.onEdit(m) }] : []),
+    ...(mine || o.isAdmin ? [{ label: t("common.delete"), icon: "x" as const, destructive: true, onPress: () => Alert.alert(t("messageMenu.deleteConfirm"), undefined, [{ text: t("common.cancel"), style: "cancel" }, { text: t("common.delete"), style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
   ];
   showSheet(undefined, items, {
-    reactions: { emojis: QUICK, onPick: react, onMore: () => pickEmoji("React", react) },
-    preview: { author: mine ? "You" : m.authorId ? o.name(m.authorId) : "Bot", time: timeOf(m.createdAt), text: text || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "") },
+    reactions: { emojis: QUICK, onPick: react, onMore: () => pickEmoji(t("messageMenu.react"), react, { custom: true }) },
+    preview: { author: mine ? t("common.you") : m.authorId ? o.name(m.authorId) : t("common.bot"),
+ time: timeOf(m.createdAt), text: text || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "") },
   });
 }

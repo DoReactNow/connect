@@ -139,6 +139,24 @@ export default async function ApiWebhooksPage() {
         </ul>
         <p className="mt-3 text-[12px] text-muted">Outgoing webhooks (Connect → your server, signed) are under Apps &amp; integrations → Installed.</p>
       </Section>
+
+      <Section
+        id="mcp"
+        title="Connect an AI assistant (MCP)"
+        desc="Let Claude (or ChatGPT and other assistants that support MCP) search your channels, read conversations, post updates and work with tasks and leads — only what the person who made the key can see, never direct messages."
+        right={<CopyButton value={`${appUrl}/api/mcp`} label="MCP URL" text="Copy MCP URL" />}
+      >
+        <div className="mt-2 flex flex-col gap-3 text-[13px] text-text2">
+          <p>Server address: <code className="rounded bg-well px-1.5 font-mono text-[12px] text-text">{appUrl}/api/mcp</code></p>
+          <ol className="flex list-decimal flex-col gap-1.5 pl-5">
+            <li><strong className="text-text">Create a key above</strong> for the person whose access the assistant should have (it acts with their visibility). Pick only the scopes you want: <code className="font-mono text-[12px]">channels:read</code> to read and search, <code className="font-mono text-[12px]">messages:write</code> to post, <code className="font-mono text-[12px]">tasks:read</code> / <code className="font-mono text-[12px]">tasks:write</code>, <code className="font-mono text-[12px]">leads:read</code>.</li>
+            <li><strong className="text-text">Claude Desktop or Claude Code:</strong> add a remote MCP server with the address above and the header <code className="font-mono text-[12px]">Authorization: Bearer cnk_…</code> (your key). In Claude Code: <code className="rounded bg-well px-1.5 font-mono text-[12px] text-text">claude mcp add --transport http connect {appUrl}/api/mcp --header &quot;Authorization: Bearer cnk_…&quot;</code></li>
+            <li><strong className="text-text">claude.ai (Settings → Connectors → Add custom connector):</strong> needs a server that signs in with OAuth, which Connect doesn’t offer yet — use Claude Desktop / Claude Code, or a bridge such as <code className="font-mono text-[12px]">npx mcp-remote {appUrl}/api/mcp --header &quot;Authorization: Bearer cnk_…&quot;</code>.</li>
+            <li>Ask something like “What did the sales channel decide yesterday?” or “Create a task for me to call the Delhi supplier on Friday”.</li>
+          </ol>
+          <p className="text-[12px] text-muted">Same limit as the REST API (120 requests a minute per key). Revoke the key above to cut the assistant off at once. Messages it posts show the key’s name as the sender.</p>
+        </div>
+      </Section>
     </div>
   );
 }

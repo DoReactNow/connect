@@ -61,6 +61,10 @@ export default async function SecurityPage() {
         </div>
       )}
 
+      {role === "owner" && (
+        <Section title="Single sign-on (SSO)" desc="Let people sign in with your company’s identity provider — SAML or OIDC (Okta, Microsoft Entra ID, Google Workspace…)." right={<Link href="/settings/sso" className="text-[13px] font-semibold text-brand-text">Set up single sign-on</Link>} />
+      )}
+
       <Section title="Your two-step sign-in (2FA)" desc="Google and Microsoft sign-ins use that account’s own 2-step check. The phone app asks for the code too.">
         {settings?.require2fa && !user.twoFactorEnabled && <p className="mb-2 text-[13px] font-semibold text-warning">{org.name} requires this — set it up to keep using Connect.</p>}
         <div className="mt-2"><TwoFactorSetup enabled={Boolean(user.twoFactorEnabled)} hasPassword={Boolean(pw)} /></div>

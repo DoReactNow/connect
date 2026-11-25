@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
 import { can, getDb, schema, withOrg } from "@connect/db";
 import { activeUserIds, billingMonth } from "@connect/db/billing";
-import { getInviteLink, inviteStatus, isErasedEmail, listInvites, listMembers, memberActivity } from "@connect/db/people";
+import { customRoleAssignments, getInviteLink, inviteStatus, isErasedEmail, listCustomRoles, listInvites, listMembers, memberActivity } from "@connect/db/people";
 import { appUrl } from "@/lib/mail";
 import { requireOrg } from "@/lib/session";
 import { MembersAdmin } from "./members-admin";
@@ -25,6 +25,7 @@ export default async function MembersPage() {
     withOrg(org.id, (tx) => tx.select({ userId: schema.memberProfiles.userId, title: schema.memberProfiles.title }).from(schema.memberProfiles).where(eq(schema.memberProfiles.organizationId, org.id))),
     getInviteLink(db, org.id),
   ]);
+  const [customRoles, customOf] = await Promise.all([listCustomRoles(org.id), customRoleAssignments(org.id)]);
   // "Delete my account" requests in this organisation (audit log), so admins can finish them
   const asked = new Set(
     members.length
@@ -42,7 +43,10 @@ export default async function MembersPage() {
       teams={teams}
       activeThisMonth={billable.length}
       inviteLink={{ url: link.token ? appUrl(`/join/${link.token}`) : null, domains: link.domains }}
+      customRoles={customRoles.map((r) => ({ id: r.id, name: r.name, baseRole: r.baseRole }))}
       members={members.map((m) => ({
+        customRoleId: customOf.get(m.userId) ?? null,
+        external: m.external,
         userId: m.userId,
         name: m.name || m.email,
         email: m.email,
@@ -63,6 +67,7 @@ export default async function MembersPage() {
         id: inv.id,
         email: inv.email,
         role: inv.role ?? "member",
+        external: inv.external,
         status: inviteStatus(inv),
         expiresAt: inv.expiresAt.toISOString(),
         inviter: inviter ?? "",

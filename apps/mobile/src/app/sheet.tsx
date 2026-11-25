@@ -5,11 +5,13 @@ import { useTone } from "@/components/kit";
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
 import { closeSheet, currentSheet, sheetGone } from "@/lib/sheet";
+import { useT } from "@/lib/i18n";
 
 /** The sheet itself (see lib/sheet.tsx; design MLongPress / MAttach / p6.py → sheet). */
 export default function SheetScreen() {
   const c = useTheme();
   const tone = useTone();
+  const tr = useT();
   const sheet = currentSheet();
   useEffect(() => () => sheetGone(), []);
   if (!sheet) return <Pressable style={{ flex: 1 }} onPress={() => closeSheet()} />;
@@ -20,12 +22,13 @@ export default function SheetScreen() {
         {sheet.reactions && (
           <View style={{ flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16, paddingBottom: 14 }}>
             {sheet.reactions.emojis.map((e) => (
-              <Pressable key={e} accessibilityRole="button" accessibilityLabel={`React ${e}`} onPress={() => closeSheet(() => sheet.reactions!.onPick(e))} style={({ pressed }) => [round, pressed && { backgroundColor: c.border }]}>
+              <Pressable key={e} accessibilityRole="button" accessibilityLabel={tr("chat.reactA11y", { emoji: e })} onPress={() => closeSheet(() => sheet.reactions!.onPick(e))} style={({ pressed }) => [round, pressed && { backgroundColor: c.border }]}>
                 <Text style={{ fontSize: 22 }}>{e}</Text>
               </Pressable>
             ))}
             {sheet.reactions.onMore && (
-              <Pressable accessibilityRole="button" accessibilityLabel="More reactions" onPress={() => closeSheet(sheet.reactions!.onMore)} style={({ pressed }) => [round, pressed && { backgroundColor: c.border }]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr("chat.moreReactions")}
+ onPress={() => closeSheet(sheet.reactions!.onMore)} style={({ pressed }) => [round, pressed && { backgroundColor: c.border }]}>
                 <Icon name="plus" size={20} color={c.text2} />
               </Pressable>
             )}

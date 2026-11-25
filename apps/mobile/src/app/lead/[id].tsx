@@ -15,6 +15,7 @@ import { customerTime } from "@/lib/us-time";
 import { useApi } from "@/lib/use-api";
 import { fmtDateTime, fmtTime } from "@/lib/dates";
 import { KeyboardLift } from "@/components/keyboard-lift";
+import { useT, type TKey } from "@/lib/i18n";
 
 type Detail = {
   lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
@@ -24,8 +25,8 @@ type Detail = {
   canEdit: boolean;
   canManage: boolean;
 };
-const STATUSES: [string, string, Tone][] = [["new", "New", "brand"], ["contacted", "Contacted", "info"], ["quoted", "Quoted", "warning"], ["won", "Won", "success"], ["lost", "Lost", "danger"]];
-const EVENT: Record<string, string> = { received: "Lead received", duplicate: "Same customer sent it again", created: "Lead received", sync_failed: "Couldn’t update the website", deleted: "Removed on the website", assigned: "Assigned", unassigned: "Unassigned", replied: "Replied", status: "Status changed", note: "Note", missed: "Missed the reply limit", follow_up: "Follow-up set", synced: "Synced to the website", site_update: "Updated on the website" };
+const STATUSES: [string, TKey, Tone][] = [["new", "leads.status.new", "brand"], ["contacted", "leads.status.contacted", "info"], ["quoted", "leads.status.quoted", "warning"], ["won", "leads.status.won", "success"], ["lost", "leads.status.lost", "danger"]];
+const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "status", "note", "missed", "follow_up", "synced", "site_update"];
 
 /**
  * Lead detail (design MLead): site badge + customer name, reply timer and status side by side, Part / Vehicle /
@@ -35,6 +36,8 @@ const EVENT: Record<string, string> = { received: "Lead received", duplicate: "S
 export default function LeadDetail() {
   const { id, call } = useLocalSearchParams<{ id: string; call?: string }>();
   const c = useTheme();
+  const t = useT();
+  const eventLabel = (type: string) => (EVENTS.includes(type) ? t(`lead.events.${type as "note"}`) : type);
   const { me } = useMe();
   const { data, reload, refresh, error } = useApi<Detail>(`/api/leads/${id}`);
   const [note, setNote] = useState("");
@@ -57,7 +60,7 @@ export default function LeadDetail() {
       await reload();
       if (ok) Alert.alert(ok);
     } catch (e) {
-      Alert.alert("Couldn't do that", e instanceof Error ? e.message : "Try again");
+      Alert.alert(t("common.couldntDoThat"), e instanceof Error ? e.message : t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
@@ -69,7 +72,7 @@ export default function LeadDetail() {
       if (st !== "active" || askedLog.current) return;
       askedLog.current = true;
       sub.remove();
-      Alert.alert("Log this call?", "Counts as your reply to the customer.", [{ text: "Not now", style: "cancel" }, { text: "Log call", onPress: () => void act(() => rpc("lead.logReply", id, "call")) }]);
+      Alert.alert(t("lead.logCallAsk"), t("lead.logCallBody"), [{ text: t("lead.notNow"), style: "cancel" }, { text: t("lead.logCall"), onPress: () => void act(() => rpc("lead.logReply", id, "call")) }]);
     });
   };
   const lead = data?.lead;
@@ -82,32 +85,32 @@ export default function LeadDetail() {
     const gone = /not found|deleted or moved/i.test(error);
     return (
       <Screen>
-        <Stack.Screen options={{ headerShown: true, title: "Lead" }} />
-        <Empty title={gone ? "This lead was deleted or isn’t shared with you." : "Couldn't load this lead"} body={gone ? undefined : error} action={gone ? undefined : { label: "Try again", onPress: () => void reload() }} />
+        <Stack.Screen options={{ headerShown: true, title: t("lead.title") }} />
+        <Empty title={gone ? t("lead.gone") : t("lead.couldntLoad")} body={gone ? undefined : error} action={gone ? undefined : { label: t("common.tryAgain"), onPress: () => void reload() }} />
       </Screen>
     );
   }
-  if (!lead || !data) return <Screen><Stack.Screen options={{ headerShown: true, title: "Lead" }} /><DetailSkeleton label="Loading lead" /></Screen>;
+  if (!lead || !data) return <Screen><Stack.Screen options={{ headerShown: true, title: t("lead.title") }} /><DetailSkeleton label={t("lead.loading")} /></Screen>;
   const picked = status ?? lead.status;
   const changed = picked !== lead.status || !!note.trim();
   const followUps: [string, () => Date | null][] = [
-    ["In 1 hour", () => new Date(Date.now() + 3600_000)],
-    ["In 3 hours", () => new Date(Date.now() + 3 * 3600_000)],
-    ["Tomorrow, same time", () => new Date(Date.now() + 86400_000)],
-    ["Clear follow-up", () => null],
+    [t("lead.in1h"), () => new Date(Date.now() + 3600_000)],
+    [t("lead.in3h"), () => new Date(Date.now() + 3 * 3600_000)],
+    [t("lead.tomorrowSame"), () => new Date(Date.now() + 86400_000)],
+    [t("lead.clearFollowUp"), () => null],
   ];
   const more = () =>
     showSheet(`LD-${lead.number}`, [
-      ...(lead.phone && data.canEdit ? [{ label: "Text the customer", icon: "chat" as const, onPress: () => void Linking.openURL(`sms:${lead.phone}`) }] : []),
-      ...(lead.email && data.canEdit ? [{ label: "Email the customer", icon: "mail" as const, onPress: () => void Linking.openURL(`mailto:${lead.email}`) }] : []),
+      ...(lead.phone && data.canEdit ? [{ label: t("lead.textCustomer"), icon: "chat" as const, onPress: () => void Linking.openURL(`sms:${lead.phone}`) }] : []),
+      ...(lead.email && data.canEdit ? [{ label: t("lead.emailCustomer"), icon: "mail" as const, onPress: () => void Linking.openURL(`mailto:${lead.email}`) }] : []),
       ...(data.canEdit && !lead.firstReplyAt
         ? [
-            { label: "I called", icon: "call" as const, hint: "Stops the reply timer", onPress: () => void act(() => rpc("lead.logReply", id, "call"), "Logged — timer stopped") },
-            { label: "I texted", icon: "chat" as const, hint: "Stops the reply timer", onPress: () => void act(() => rpc("lead.logReply", id, "sms"), "Logged — timer stopped") },
+            { label: t("lead.iCalled"), icon: "call" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "call"), t("lead.loggedStopped")) },
+            { label: t("lead.iTexted"), icon: "chat" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "sms"), t("lead.loggedStopped")) },
           ]
         : []),
-      ...(data.canEdit ? [{ label: "Follow up…", icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet("Follow up", followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) }))) }] : []),
-      ...(data.canManage ? [{ label: "Assign…", icon: "userplus" as const, onPress: () => showSheet("Assign to", [...data.members.map((m) => ({ label: m.name, checked: m.id === lead.assignedTo, onPress: () => void act(() => rpc("lead.assign", id, m.id)) })), { label: "Unassign", destructive: true, onPress: () => void act(() => rpc("lead.assign", id, null)) }]) }] : []),
+      ...(data.canEdit ? [{ label: t("lead.followUpDots"), icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet(t("lead.followUp"), followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) }))) }] : []),
+      ...(data.canManage ? [{ label: t("lead.assignDots"), icon: "userplus" as const, onPress: () => showSheet(t("lead.assignTo"), [...data.members.map((m) => ({ label: m.name, checked: m.id === lead.assignedTo, onPress: () => void act(() => rpc("lead.assign", id, m.id)) })), { label: t("lead.unassign"), destructive: true, onPress: () => void act(() => rpc("lead.assign", id, null)) }]) }] : []),
     ]);
   const save = () =>
     void act(async () => {
@@ -125,7 +128,7 @@ export default function LeadDetail() {
           headerShown: true,
           title: `LD-${lead.number}`,
           headerTitle: () => <T size={13} tone="text2" style={{ fontFamily: "Menlo" }}>LD-{lead.number}</T>,
-          headerRight: () => <IconButton icon="more" label="More" onPress={more} />,
+          headerRight: () => <IconButton icon="more" label={t("common.more")} onPress={more} />,
         }}
       />
       <KeyboardLift iosOffset={100}>
@@ -133,55 +136,56 @@ export default function LeadDetail() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <SiteBadge short={data.source.short} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }} numberOfLines={2}>{lead.name || "Customer"}</Text>
-              <T size={13} tone="text2">{data.source.name} · {receivedLabel(lead.receivedAt)}{lead.kind && lead.kind !== "quote" ? ` · ${lead.kind.replace("_", " ")}` : ""}</T>
+              <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }} numberOfLines={2}>{lead.name || t("leads.customer")}</Text>
+              <T size={13} tone="text2" numberOfLines={2}>{data.source.name} · {receivedLabel(lead.receivedAt)}{lead.kind && lead.kind !== "quote" ? ` · ${lead.kind.replace("_", " ")}` : ""}</T>
             </View>
           </View>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 4, flexWrap: "wrap" }}>
             {lead.timed ? <LeadTimerPill dueAt={lead.replyDueAt} repliedAt={lead.firstReplyAt} receivedAt={lead.receivedAt} /> : null}
-            {st ? <Pill label={st[1]} tone={st[2]} /> : <Pill label={lead.status} />}
-            {lead.followUpAt ? <Pill icon="clock" label={`Follow up ${fmt(lead.followUpAt)}`} /> : null}
+            {st ? <Pill label={t(st[1])} tone={st[2]} /> : <Pill label={lead.status} />}
+            {lead.followUpAt ? <Pill icon="clock" label={t("lead.followUpAt", { when: fmt(lead.followUpAt) })} /> : null}
           </View>
-          {lead.partType ? <KeyValue label="Part" width={96}>{lead.partType}</KeyValue> : null}
-          {lead.vehicle ? <KeyValue label="Vehicle" width={96}>{lead.vehicle}</KeyValue> : null}
-          {location ? <KeyValue label="Location" width={96}>{location}</KeyValue> : null}
+          {lead.partType ? <KeyValue label={t("lead.part")} width={96}>{lead.partType}</KeyValue> : null}
+          {lead.vehicle ? <KeyValue label={t("lead.vehicle")} width={96}>{lead.vehicle}</KeyValue> : null}
+          {location ? <KeyValue label={t("lead.location")} width={96}>{location}</KeyValue> : null}
           {lead.phone ? (
-            <KeyValue label="Phone" width={96}>
+            <KeyValue label={t("lead.phone")} width={96}>
               <Pressable accessibilityRole="link" onPress={() => data.canEdit && void callNumber(lead.phone!, afterCall)}><T size={14} weight="600" tone="brandText">{lead.phone}</T></Pressable>
             </KeyValue>
           ) : null}
           {lead.email ? (
-            <KeyValue label="Email" width={96}>
+            <KeyValue label={t("lead.email")} width={96}>
               <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`mailto:${lead.email}`)}><T size={14} weight="600" tone="brandText" numberOfLines={1}>{lead.email}</T></Pressable>
             </KeyValue>
           ) : null}
-          {lead.message ? <KeyValue label="Note" width={96} last>{`“${lead.message}”`}</KeyValue> : null}
+          {lead.message ? <KeyValue label={t("lead.note")} width={96} last>{`“${lead.message}”`}</KeyValue> : null}
 
           {data.canEdit ? (
             <>
-              <T size={15} weight="700" style={{ marginTop: 18, marginBottom: 10 }}>Update response</T>
+              <T size={15} weight="700" style={{ marginTop: 18, marginBottom: 10 }}>{t("lead.updateResponse")}</T>
               <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {STATUSES.map(([k, l]) => <Chip key={k} label={l} on={picked === k} onPress={() => setStatus(k)} />)}
+                {STATUSES.map(([k, l]) => <Chip key={k} label={t(l)} on={picked === k} onPress={() => setStatus(k)} />)}
               </View>
-              <TextInput accessibilityLabel="Note" placeholder="What did the customer say?" placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
+              <TextInput accessibilityLabel={t("lead.note")} placeholder={t("lead.notePh")} placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
                 style={{ marginTop: 12, minHeight: 80, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border2, backgroundColor: c.surface, color: c.text, fontSize: 15, lineHeight: 21, textAlignVertical: "top", letterSpacing: 0 }} />
             </>
           ) : (
-            <T tone="text2" style={{ marginTop: 16 }}>Only the assigned salesperson or a manager can update this lead.</T>
+            <T tone="text2" style={{ marginTop: 16 }}>{t("lead.onlyAssigned")}</T>
           )}
 
-          <T size={15} weight="700" style={{ marginTop: 20, marginBottom: 8 }}>History</T>
+          <T size={15} weight="700" style={{ marginTop: 20, marginBottom: 8 }}>{t("lead.history")}</T>
           {data.events.slice().reverse().map((e) => (
             <View key={e.id} style={{ borderLeftWidth: 2, borderColor: c.border2, paddingLeft: 12, paddingVertical: 4, gap: 2 }}>
-              <T size={14} weight="600">{EVENT[e.type] ?? e.type}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
+              <T size={14} weight="600">{eventLabel(e.type)}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
               <T tone="muted" size={12}>{fmt(e.at)}{e.actorName || e.actor ? ` · ${e.actorName ?? e.actor}` : ""}</T>
             </View>
           ))}
         </ScrollView>
         {data.canEdit && (
           <BottomBar>
-            {lead.phone ? <Btn label="Call" icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
-            <Btn label="Save update" kind="p" icon="check" height={48} size={15} flex={1.6} busy={busy} disabled={!changed} onPress={save} />
+            {lead.phone ? <Btn label={t("lead.call")} icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
+            <Btn label={t("lead.saveUpdate")} kind="p"
+ icon="check" height={48} size={15} flex={1.6} busy={busy} disabled={!changed} onPress={save} />
           </BottomBar>
         )}
       </KeyboardLift>

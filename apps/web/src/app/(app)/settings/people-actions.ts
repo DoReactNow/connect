@@ -5,7 +5,7 @@ import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
 import {
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
-  revokeInvite, signOutEverywhere, updateInviteLink, erasePersonalData, type Actor, type CsvUserRow, type InviteLink,
+  revokeInvite, signOutEverywhere, updateInviteLink, erasePersonalData, hasPermission, type Actor, type CsvUserRow, type InviteLink,
 } from "@connect/db/people";
 import { logError } from "@connect/shared";
 import { clientIp } from "@/lib/access";
@@ -33,8 +33,8 @@ async function attempt(fn: () => Promise<string | void>, paths: string[] = ["/se
   }
 }
 
-async function sendInvite(ctx: Ctx, inv: { id: string; email: string; role: string | null; expiresAt: Date }) {
-  const role = ROLE_LABELS[(inv.role ?? "member") as Role] ?? "Member";
+async function sendInvite(ctx: Ctx, inv: { id: string; email: string; role: string | null; expiresAt: Date; external?: boolean }) {
+  const role = inv.external ? "Client" : (ROLE_LABELS[(inv.role ?? "member") as Role] ?? "Member");
   try {
     await sendMail({ to: inv.email, ...inviteEmail({ orgName: ctx.org.name, inviter: ctx.user.name || ctx.user.email, role, url: appUrl(`/invite/${inv.id}`), expiresAt: inv.expiresAt }) });
     return true;
@@ -48,7 +48,11 @@ const splitEmails = (raw: string) => [...new Set(raw.split(/[\s,;]+/).map((e) =>
 
 /** Invite one or more emails with a role (Members → Invite people, and the wizard's step 3). */
 export async function inviteEmails(form: FormData): Promise<R> {
-  const { ctx, actor } = await ctxFor("members.invite");
+  // Owners/admins, or a custom role with "Invite people" (R2-5; as Member, Guest or Client only — checked in createInvite)
+  const ctx = await requireOrg();
+  const canInvite = can(ctx.role, "members.invite") || (await hasPermission(getDb(), ctx.org.id, ctx.user.id, "invite_people"));
+  if (!canInvite) throw new Error("Only owners and admins can do this");
+  const actor: Actor = { userId: ctx.user.id, role: ctx.role, ip: await clientIp(), canInvite: true };
   const emails = splitEmails(String(form.get("emails") ?? ""));
   const role = String(form.get("role") ?? "member");
   const teamId = String(form.get("teamId") ?? "") || null;

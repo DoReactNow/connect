@@ -13,8 +13,17 @@ import { CreateTaskModal } from "../tasks/create-task-modal";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
 import { confirmDialog } from "../dialog";
+import { tNow, langNow, useT } from "@/lib/i18n/client";
+import { dateLocale, type TFn } from "@/lib/i18n/core";
 import { toast } from "../toast";
 import { QUICK_REACTIONS } from "@connect/shared/reactions";
+import { GIPHY_MEDIA_RE, isVoiceAttachment } from "@connect/shared";
+import { translateMessageAction } from "@/app/(app)/chat/actions";
+import { EmojiGlyph, useChatExtras } from "./extras";
+import { PollCard } from "./poll";
+import { EditHistory } from "./edit-history";
+import { VoicePlayer } from "./voice";
+import { canPreview, FilePreview } from "./file-preview";
 
 const QUICK = QUICK_REACTIONS.slice(0, 4); // shared with the phone: packages/shared/src/reactions.ts
 
@@ -35,7 +44,7 @@ export const QUOTE_EVENT = "connect:quote";
 export function plainLine(body: string, names: Map<string, string>) {
   return body
     .replace(/```[\s\S]*?```/g, "[code]")
-    .replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`)
+    .replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? tNow("message.someoneLower")}`)
     .replace(/[*_~`]/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -43,32 +52,32 @@ export function plainLine(body: string, names: Map<string, string>) {
 
 /** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
 export function timeOf(iso: string, clock: Clock = "12h") {
-  return fmtTime(iso, clock);
+  return fmtTime(iso, clock, undefined, dateLocale(langNow()));
 }
 export function ago(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  if (m < 1440) return `${Math.round(m / 60)}h ago`;
-  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  if (m < 1) return tNow("time.justNow");
+  if (m < 60) return tNow("time.minutesAgo", { count: m });
+  if (m < 1440) return tNow("time.hoursAgo", { count: Math.round(m / 60) });
+  return new Date(iso).toLocaleDateString(dateLocale(langNow()), { day: "numeric", month: "short" });
 }
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-function systemText(m: ChatMessagePayload, names: Map<string, string>) {
+function systemText(m: ChatMessagePayload, names: Map<string, string>, t: TFn) {
   const d = (m.data ?? {}) as Record<string, unknown>;
-  const who = names.get(m.authorId ?? "") ?? "Someone";
-  const list = (ids: unknown) => (Array.isArray(ids) ? ids.map((i) => names.get(String(i)) ?? "someone").join(", ") : "");
+  const who = names.get(m.authorId ?? "") ?? t("message.someone");
+  const list = (ids: unknown) => (Array.isArray(ids) ? ids.map((i) => names.get(String(i)) ?? t("message.someoneLower")).join(", ") : "");
   switch (d.event) {
-    case "created": return `${who} created this conversation`;
-    case "joined": return `${who} joined`;
-    case "left": return `${who} left`;
-    case "added": return `${who} added ${list(d.userIds)}`;
-    case "removed": return `${who} removed ${list(d.userIds)}`;
-    case "renamed": return `${who} renamed the channel to #${d.to}`;
-    case "topic": return d.topic ? `${who} set the topic: ${d.topic}` : `${who} cleared the topic`;
-    case "archived": return `${who} archived this channel`;
-    case "unarchived": return `${who} unarchived this channel`;
-    default: return `${who} updated the conversation`;
+    case "created": return t("message.system.created", { who });
+    case "joined": return t("message.system.joined", { who });
+    case "left": return t("message.system.left", { who });
+    case "added": return t("message.system.added", { who, list: list(d.userIds) });
+    case "removed": return t("message.system.removed", { who, list: list(d.userIds) });
+    case "renamed": return t("message.system.renamed", { who, to: String(d.to) });
+    case "topic": return d.topic ? t("message.system.topic", { who, topic: String(d.topic) }) : t("message.system.topicCleared", { who });
+    case "archived": return t("message.system.archived", { who });
+    case "unarchived": return t("message.system.unarchived", { who });
+    default: return t("message.system.updated", { who });
   }
 }
 
@@ -98,7 +107,8 @@ export function MessageItem({
 }) {
   const { me, people, names, isOrgAdmin, savedIds, toggleSaved } = useChat();
   const [forwarding, setForwarding] = useState(false);
-  const { clock } = useTimePrefs();
+  const { clock, locale } = useTimePrefs();
+  const t = useT();
   const presenceOf = usePresenceOf();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -143,6 +153,15 @@ export function MessageItem({
   }, [more]);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
+  // Round 2: edit history, file preview, translation (only for me, never saved)
+  const { features } = useChatExtras();
+  const [history, setHistory] = useState(false);
+  const [previewAt, setPreviewAt] = useState<number | null>(null);
+  const [translation, setTranslation] = useState<{ lang: string; text: string | null; error?: string } | null>(null);
+  const translate = (lang: "en" | "hi") => {
+    setTranslation({ lang, text: null });
+    void translateMessageAction(m.id, lang).then((r) => setTranslation(r.ok ? { lang, text: r.data.text } : { lang, text: null, error: r.error }));
+  };
   const author = people.get(m.authorId ?? "");
   const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : undefined; // incoming webhook / API key
   const compact = compactIn && !bot;
@@ -153,7 +172,7 @@ export function MessageItem({
     return (
       <div id={`m-${m.id}`} className="my-2 flex items-center justify-center gap-2 px-4 text-[13px] text-text2">
         <Icon name="userplus" size={15} className="text-muted" />
-        <span>{systemText(m, names)}</span>
+        <span>{systemText(m, names, t)}</span>
         <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
       </div>
     );
@@ -161,7 +180,10 @@ export function MessageItem({
   const react = (emoji: string) => start(async () => { setPicker(false); const r = await reactAction(m.id, emoji); if (!r.ok) setError(r.error); });
 
   const isCard = m.kind === "card" && m.data?.type === "task" && !m.deletedAt;
-  const name = bot ?? author?.name ?? "Former member";
+  const isPoll = m.kind === "card" && m.data?.type === "poll" && !m.deletedAt;
+  // A GIF message: its whole text is one Giphy media address
+  const gif = !m.deletedAt && m.kind === "text" && GIPHY_MEDIA_RE.test(m.body.trim()) ? m.body.trim() : null;
+  const name = bot ?? author?.name ?? t("message.formerMember");
   const quoteData = !m.deletedAt ? ((m.data as { quote?: { id: string; authorId: string | null; text: string } } | null)?.quote ?? null) : null;
   const alsoFrom = !m.deletedAt ? ((m.data as { alsoFrom?: { rootId: string } } | null)?.alsoFrom ?? null) : null;
   const createTask = () => (onCreateTask ? onCreateTask(m) : setTaskModal(true));
@@ -179,7 +201,7 @@ export function MessageItem({
     >
       <span aria-hidden className={`w-[3px] flex-none rounded-[3px] ${mine ? "bg-on-brand/70" : "bg-brand"}`} />
       <span className="flex min-w-0 flex-col gap-px">
-        <span className={`text-[12px] font-bold ${mine ? "text-on-brand" : "text-text"}`}>{names.get(quoteData.authorId ?? "") ?? "Someone"}</span>
+        <span className={`text-[12px] font-bold ${mine ? "text-on-brand" : "text-text"}`}>{names.get(quoteData.authorId ?? "") ?? t("message.someone")}</span>
         <span className={`truncate text-[12px] leading-4 ${mine ? "text-on-brand/85" : "text-text2"}`}>{plainLine(quoteData.text, names)}</span>
       </span>
     </button>
@@ -190,22 +212,33 @@ export function MessageItem({
   const forwarded = fwd && (
     // Not an <a>: my own bubbles underline every link inside them, and the forwarded text can contain links
     <div role="link" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }}
-      onKeyDown={(e) => { if (e.key === "Enter") location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }} title="Open the original" className={`mb-1.5 cursor-pointer flex max-w-[480px] flex-col items-start gap-1 rounded-lg border-l-[3px] py-1.5 pr-2.5 pl-2.5 text-left ${mine ? "border-on-brand/70 bg-on-brand/15 text-on-brand" : "border-border2 bg-hover text-text"}`}>
-      <span className={`text-[11px] font-semibold ${mine ? "text-on-brand/85" : "text-text2"}`}>↪ Forwarded from {fwd.from}</span>
-      <span className="text-[12px] font-bold">{names.get(fwd.authorId ?? "") ?? "Someone"} <span className={`font-normal ${mine ? "text-on-brand/80" : "text-muted"}`}>· {new Date(fwd.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span></span>
+      onKeyDown={(e) => { if (e.key === "Enter") location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }} title={t("message.openOriginal")} className={`mb-1.5 cursor-pointer flex max-w-[480px] flex-col items-start gap-1 rounded-lg border-l-[3px] py-1.5 pr-2.5 pl-2.5 text-left ${mine ? "border-on-brand/70 bg-on-brand/15 text-on-brand" : "border-border2 bg-hover text-text"}`}>
+      <span className={`text-[11px] font-semibold ${mine ? "text-on-brand/85" : "text-text2"}`}>{t("message.forwardedFrom", { from: fwd.from })}</span>
+      <span className="text-[12px] font-bold">{names.get(fwd.authorId ?? "") ?? t("message.someone")} <span className={`font-normal ${mine ? "text-on-brand/80" : "text-muted"}`}>· {new Date(fwd.createdAt).toLocaleDateString(locale, { day: "numeric", month: "short" })}</span></span>
       {fwd.text && <span className="text-[13px] leading-5"><MessageText body={fwd.text} names={names} me={me.id} /></span>}
       {fwd.files?.length ? <span className={`text-[12px] ${mine ? "text-on-brand/85" : "text-text2"}`}>📎 {fwd.files.map((f) => f.name).join(", ")}</span> : null}
     </div>
   );
 
   // Body: bubble (design: incoming = surface + border, 4/14/14/14 radius; mine = brand, 14/14/4/14)
+  const edited = m.editedAt && (
+    <button type="button" onClick={() => setHistory(true)} title={t("message.seeWhatChanged")} className={`ml-1 text-[11px] hover:underline ${mine ? "opacity-80" : "text-muted"}`}>{t("message.edited")}</button>
+  );
   const body = isCard ? (
     <>
-      <p className="mb-1 text-[13px] text-text2">created a task</p>
+      <p className="mb-1 text-[13px] text-text2">{t("message.createdTask")}</p>
       <TaskCard taskId={String(m.data!.taskId)} taskKey={String(m.data!.key ?? "")} names={names} />
     </>
+  ) : isPoll ? (
+    <PollCard m={m} />
+  ) : gif && !quote && !forwarded && !editing ? (
+    <div className="inline-flex flex-col items-end gap-0.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={gif} alt="GIF" loading="lazy" referrerPolicy="no-referrer" className="max-h-[240px] max-w-[min(320px,70vw)] rounded-xl border border-border object-contain" />
+      <span className="text-[10px] font-semibold tracking-wide text-muted">GIPHY{m.editedAt ? " · " : ""}{edited}</span>
+    </div>
   ) : m.deletedAt ? (
-    <p className="text-[14px] text-muted italic">This message was deleted.</p>
+    <p className="text-[14px] text-muted italic">{t("message.deleted")}</p>
   ) : editing ? (
     <div className="mt-1 w-full max-w-[560px]">
       <textarea
@@ -226,9 +259,9 @@ export function MessageItem({
         }}
         rows={Math.min(8, draft.split("\n").length + 1)}
         className="w-full rounded-[10px] border border-brand bg-surface p-2 text-[14px] text-text outline-none"
-        aria-label="Edit message"
+        aria-label={t("message.editMessage")}
       />
-      <p className="text-[12px] text-muted">Enter to save · Esc to cancel</p>
+      <p className="text-[12px] text-muted">{t("message.editHint")}</p>
     </div>
   ) : m.body || forwarded ? (
     <div
@@ -239,16 +272,18 @@ export function MessageItem({
       {quote}
       {forwarded}
       {m.body && <MessageText body={m.body} names={names} me={me.id} />}
-      {m.editedAt && <span className={`ml-1 text-[11px] ${mine ? "opacity-80" : "text-muted"}`}>(edited)</span>}
+      {edited}
     </div>
   ) : null;
 
   const attachments = !m.deletedAt && m.attachments.length > 0 && (
     <div className={`mt-1 flex flex-wrap gap-2 ${mine ? "justify-end" : ""}`}>
-      {m.attachments.map((a) =>
-        a.mime.startsWith("image/") ? (
+      {m.attachments.map((a, ai) =>
+        isVoiceAttachment(a) ? (
+          <VoicePlayer key={a.id} id={a.id} duration={a.width} mine={mine} />
+        ) : a.mime.startsWith("image/") ? (
           <figure key={a.id} className="m-0 inline-flex flex-col gap-1.5">
-            <a href={`/api/chat/files/${a.id}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-border">
+            <a href={`/api/chat/files/${a.id}`} target="_blank" rel="noreferrer" onClick={(e) => { if (canPreview(a) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setPreviewAt(ai); } }} className="block overflow-hidden rounded-xl border border-border">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/api/chat/files/${a.id}`} alt={a.name} loading="lazy" className="max-h-[280px] max-w-[min(360px,70vw)] object-contain" width={a.width ?? undefined} height={a.height ?? undefined} />
             </a>
@@ -259,11 +294,18 @@ export function MessageItem({
             <span aria-hidden className="flex h-10 w-10 flex-none flex-col items-center justify-center rounded-[10px] bg-danger-tint text-[9px] font-extrabold text-danger uppercase">
               <Icon name="file" size={16} />{a.name.split(".").pop()?.slice(0, 4) ?? "file"}
             </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate text-[14px] font-semibold text-text">{a.name}</span>
-              <span className="tnum text-[12px] text-muted">{kb(a.size)}</span>
-            </span>
-            <a href={`/api/chat/files/${a.id}?download=1`} aria-label={`Download ${a.name}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
+            {canPreview(a) ? (
+              <button type="button" onClick={() => setPreviewAt(ai)} title={t("message.preview")} className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
+                <span className="truncate text-[14px] font-semibold text-text hover:underline">{a.name}</span>
+                <span className="tnum text-[12px] text-muted">{kb(a.size)} · {t("message.preview")}</span>
+              </button>
+            ) : (
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[14px] font-semibold text-text">{a.name}</span>
+                <span className="tnum text-[12px] text-muted">{kb(a.size)}</span>
+              </span>
+            )}
+            <a href={`/api/chat/files/${a.id}?download=1`} aria-label={t("message.download", { name: a.name })} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
               <Icon name="download" size={17} />
             </a>
           </div>
@@ -279,11 +321,11 @@ export function MessageItem({
         return (
           <button key={r.emoji} type="button" onClick={() => react(r.emoji)} aria-pressed={on} title={r.userIds.map((u) => names.get(u) ?? "?").join(", ")}
             className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-[9px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text shadow-[inset_0_0_0_1px_var(--c-brand-text)]" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
-            <span className="text-[14px]">{r.emoji}</span><span className="tnum">{r.userIds.length}</span>
+            <span className="text-[14px]"><EmojiGlyph value={r.emoji} size={16} /></span><span className="tnum">{r.userIds.length}</span>
           </button>
         );
       })}
-      <button type="button" onClick={() => setPicker((p) => !p)} aria-label="Add reaction" className="inline-flex h-[26px] w-8 items-center justify-center rounded-full bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">
+      <button type="button" onClick={() => setPicker((p) => !p)} aria-label={t("message.addReaction")} className="inline-flex h-[26px] w-8 items-center justify-center rounded-full bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover">
         <Icon name="smile" size={15} />
       </button>
     </div>
@@ -297,15 +339,15 @@ export function MessageItem({
       ) : (
         <Icon name="thread" size={16} className="text-brand-text" />
       )}
-      <span className="text-[13px] font-bold text-brand-text">{m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}</span>
-      {m.lastReplyAt && <span className="tnum text-[12px] text-muted">Last reply {ago(m.lastReplyAt)}</span>}
+      <span className="text-[13px] font-bold text-brand-text">{t("message.replies", { count: m.replyCount })}</span>
+      {m.lastReplyAt && <span className="tnum text-[12px] text-muted">{t("message.lastReply", { ago: ago(m.lastReplyAt) })}</span>}
       <Icon name="right" size={14} className="text-muted" />
     </button>
   );
 
   const alsoLine = alsoFrom && (
     <button type="button" onClick={() => onOpenThread?.(alsoFrom.rootId)} className={`mb-1 inline-flex items-center gap-1 text-[12px] text-muted hover:text-brand-text ${mine ? "self-end" : ""}`}>
-      <Icon name="thread" size={12} />replied to a thread{onOpenThread ? " · View thread" : ""}
+      <Icon name="thread" size={12} />{t("message.repliedToThread")}{onOpenThread ? t("message.viewThread") : ""}
     </button>
   );
 
@@ -317,7 +359,7 @@ export function MessageItem({
     </button>
   );
   const menuItem = (label: string, onClick: () => void, danger = false) => (
-    <button type="button" role="menuitem" onClick={() => { setMore(false); onClick(); }} className={`flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
+    <button type="button" role="menuitem" onClick={() => { setMore(false); onClick(); }} className={`flex h-9 w-full items-center truncate whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
   );
   const remind = (when: string) =>
     start(async () => {
@@ -325,14 +367,14 @@ export function MessageItem({
       if (!r.ok) return setError(r.error);
       setError(null);
       setMore(false);
-      setNotice(`Reminder set for ${r.data.label}`);
+      setNotice(t("message.reminderSet", { label: r.data.label }));
     });
   const cancelReminder = (id: string) =>
     start(async () => {
       const r = await cancelReminderAction(id);
       if (!r.ok) return setError(r.error);
       setMore(false);
-      setNotice("Reminder cancelled");
+      setNotice(t("message.reminderCancelled"));
     });
   const quoteIt = () =>
     window.dispatchEvent(new CustomEvent<QuoteDetail>(QUOTE_EVENT, { detail: { conversationId: m.conversationId, threadRootId: inThread ? (m.threadRootId ?? m.id) : null, id: m.id, authorId: m.authorId, text: m.body } }));
@@ -349,7 +391,7 @@ export function MessageItem({
       {mine ? null : (
         <div className="w-9 flex-none">
           {!compact && (bot ? <span aria-hidden className="flex h-9 w-9 items-center justify-center rounded-full bg-surface font-mono text-[12px] font-bold text-text2 ring-1 ring-border">{"{ }"}</span> : (
-            <button type="button" onClick={profile(m.authorId)} disabled={!onProfile || !m.authorId} aria-label={`${name}: profile`} className="rounded-full disabled:cursor-default">
+            <button type="button" onClick={profile(m.authorId)} disabled={!onProfile || !m.authorId} aria-label={t("message.profileOf", { name })} className="rounded-full disabled:cursor-default">
               <Avatar person={author} size={36} presence={m.authorId ? presenceOf(m.authorId) : undefined} />
             </button>
           ))}
@@ -363,35 +405,44 @@ export function MessageItem({
             ) : (
               <span className="text-[14px] font-bold text-text">{name}</span>
             )}
-            {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">BOT</span>}
+            {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">{t("message.bot")}</span>}
             <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
-            {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />Pinned</span>}
+            {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />{t("message.pinned")}</span>}
           </div>
         )}
         {alsoLine}
         {body}
+        {translation && (
+          <div className={`mt-1 max-w-[560px] rounded-lg border-l-[3px] border-brand bg-well px-2.5 py-1.5 text-[13px] leading-5 text-text ${mine ? "self-end text-left" : ""}`} aria-live="polite">
+            <div className="mb-0.5 flex items-center gap-2 text-[11px] font-semibold text-text2">
+              <span>{t("message.translation", { lang: translation.lang === "hi" ? t("message.langHindi") : t("message.langEnglish") })}</span>
+              <button type="button" onClick={() => setTranslation(null)} className="text-brand-text hover:underline">{t("message.hide")}</button>
+            </div>
+            {translation.error ? <span className="text-danger">{translation.error}</span> : translation.text === null ? <span className="text-muted">{t("message.translating")}</span> : <span className="whitespace-pre-wrap break-words">{translation.text}</span>}
+          </div>
+        )}
         {attachments}
         {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
         {reactions}
         {threadLink}
         {mine && pending && (
-          <div className="mt-1 flex items-center justify-end gap-1 text-[12px] text-muted" role="status"><Icon name="clock" size={13} strokeWidth={2} />Sending…</div>
+          <div className="mt-1 flex items-center justify-end gap-1 text-[12px] text-muted" role="status"><Icon name="clock" size={13} strokeWidth={2} />{t("message.sending")}</div>
         )}
         {mine && !compact && !pending && (
           <div className="mt-1 flex items-center justify-end gap-1.5 text-[12px] text-muted">
-            {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />Pinned</span>}
+            {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />{t("message.pinned")}</span>}
             <span className="tnum">{timeOf(m.createdAt, clock)}</span>
             {readLabel && (
               <>
                 <span aria-hidden>·</span>
-                <span className={`inline-flex items-center gap-1 ${readLabel.startsWith("Seen") ? "text-brand-text" : ""}`}>
-                  <Icon name={readLabel.startsWith("Seen") ? "checks" : "check"} size={14} strokeWidth={2} />{readLabel.replace("Seen", "Read")}
+                <span className={`inline-flex items-center gap-1 ${readLabel !== t("chat.conv.sent") ? "text-brand-text" : ""}`}>
+                  <Icon name={readLabel !== t("chat.conv.sent") ? "checks" : "check"} size={14} strokeWidth={2} />{readLabel}
                 </span>
               </>
             )}
           </div>
         )}
-        {mine && compact && readLabel && <div className="mt-1 text-[12px] text-muted">{readLabel.replace("Seen", "Read")}</div>}
+        {mine && compact && readLabel && <div className="mt-1 text-[12px] text-muted">{readLabel}</div>}
         {!mine && readLabel && <div className="mt-0.5 text-[11px] text-muted">{readLabel}</div>}
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
         {notice && <p role="status" className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-text2"><Icon name="bell" size={12} />{notice}</p>}
@@ -399,15 +450,15 @@ export function MessageItem({
       </div>
 
       {!m.deletedAt && !pending && !editing && (
-        <div ref={moreRef} role="toolbar" aria-label="Message actions" className={`absolute -top-[18px] items-center gap-0.5 rounded-[10px] border border-border bg-surface p-[3px] shadow-overlay group-focus-within:flex group-hover:flex dark:bg-raised ${more ? "flex" : "hidden"} ${mine ? "left-3" : "right-3"}`}>
-          {toolBtn("smile", "React", () => setPicker((p) => !p))}
-          {!inThread && onReply && toolBtn("reply", "Reply in thread", () => onReply(m))}
-          {m.kind === "text" && toolBtn("newtask", "Create task", createTask, (
+        <div ref={moreRef} role="toolbar" aria-label={t("message.actions")} className={`absolute -top-[18px] items-center gap-0.5 rounded-[10px] border border-border bg-surface p-[3px] shadow-overlay group-focus-within:flex group-hover:flex dark:bg-raised ${more ? "flex" : "hidden"} ${mine ? "left-3" : "right-3"}`}>
+          {toolBtn("smile", t("message.react"), () => setPicker((p) => !p))}
+          {!inThread && onReply && toolBtn("reply", t("message.replyInThread"), () => onReply(m))}
+          {m.kind === "text" && toolBtn("newtask", t("message.createTask"), createTask, (
             <span role="tooltip" className="pointer-events-none absolute -top-9 left-1/2 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg bg-text px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-surface group-hover/tb:flex">
-              Create task <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
+              {t("message.createTask")} <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
             </span>
           ))}
-          {toolBtn("more", "More", () => {
+          {toolBtn("more", t("message.more"), () => {
             if (!more) {
               const bar = moreAnchor.current?.parentElement?.getBoundingClientRect();
               const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
@@ -418,56 +469,60 @@ export function MessageItem({
           })}
           <span ref={moreAnchor} hidden />
           {more && (
-            <div role="menu" className={`absolute ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 ${remindView ? "w-[240px]" : "w-[200px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
+            <div role="menu" className={`absolute ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 ${remindView ? "w-[260px]" : "w-[230px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
               {remindView ? (
                 <>
-                  <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">Remind me</div>
-                  {([["20m", "In 20 minutes"], ["1h", "In 1 hour"], ["3h", "In 3 hours"], ["tomorrow", "Tomorrow 9:00 AM"]] as const).map(([k, l]) => (
+                  <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t("message.remindMe")}</div>
+                  {([["20m", t("message.remind20m")], ["1h", t("message.remind1h")], ["3h", t("message.remind3h")], ["tomorrow", t("message.remindTomorrow", { time: clock === "24h" ? "09:00" : "9:00 AM" })]] as const).map(([k, l]) => (
                     <button key={k} type="button" role="menuitem" onClick={() => remind(k)} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">{l}</button>
                   ))}
-                  <form className="flex items-center gap-1.5 px-1.5 py-1.5" onSubmit={(e) => { e.preventDefault(); const t = Date.parse(custom); if (!Number.isNaN(t)) remind(new Date(t).toISOString()); }}>
-                    <input type="datetime-local" aria-label="Remind me at" value={custom} onChange={(e) => setCustom(e.target.value)} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-[12px] text-text" />
-                    <button type="submit" disabled={!custom} className="h-8 rounded-lg bg-brand px-2.5 text-[12px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">Set</button>
+                  <form className="flex items-center gap-1.5 px-1.5 py-1.5" onSubmit={(e) => { e.preventDefault(); const ts = Date.parse(custom); if (!Number.isNaN(ts)) remind(new Date(ts).toISOString()); }}>
+                    <input type="datetime-local" aria-label={t("message.remindMeAt")} value={custom} onChange={(e) => setCustom(e.target.value)} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-[12px] text-text" />
+                    <button type="submit" disabled={!custom} className="h-8 rounded-lg bg-brand px-2.5 text-[12px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">{t("message.set")}</button>
                   </form>
                   {myReminder && (
                     <div className="mt-1 flex items-center gap-2 border-t border-border px-2.5 pt-2 pb-1.5 text-[12px] text-text2">
-                      <span className="min-w-0 flex-1">Set for {myReminder.label}</span>
-                      <button type="button" onClick={() => cancelReminder(myReminder.id)} className="font-semibold text-danger hover:underline">Cancel</button>
+                      <span className="min-w-0 flex-1">{t("message.setFor", { label: myReminder.label })}</span>
+                      <button type="button" onClick={() => cancelReminder(myReminder.id)} className="font-semibold text-danger hover:underline">{t("common.cancel")}</button>
                     </div>
                   )}
                 </>
               ) : (
               <>
-              {m.kind === "text" && menuItem("Quote reply", quoteIt)}
-              {menuItem(savedIds.has(m.id) ? "Remove from saved" : "Save for later", () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? "Removed from saved" : "Saved — find it under Saved in the chat list"); })}
-              {menuItem("Forward…", () => setForwarding(true))}
-              {!mine && menuItem("Mark as unread", () => start(async () => {
+              {m.kind === "text" && menuItem(t("message.quoteReply"), quoteIt)}
+              {menuItem(savedIds.has(m.id) ? t("message.removeFromSaved") : t("message.saveForLater"), () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? t("message.removedFromSaved") : t("message.savedNotice")); })}
+              {menuItem(t("message.forward"), () => setForwarding(true))}
+              {!mine && menuItem(t("message.markUnread"), () => start(async () => {
                 const r = await markUnreadAction(m.id);
                 if (!r.ok) setError(r.error);
                 // tell the open conversation to stop marking it read until I come back to it
                 else window.dispatchEvent(new CustomEvent("connect:mark-unread", { detail: r.data }));
               }))}
               <button type="button" role="menuitem" onClick={() => setRemindView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
-                <span className="flex-1">Remind me</span>
-                {myReminder && <span className="truncate text-[11px] font-medium text-text2">set for {myReminder.label}</span>}
+                <span className="flex-1 truncate whitespace-nowrap">{t("message.remindMe")}</span>
+                {myReminder && <span className="truncate text-[11px] font-medium text-text2">{t("message.setForLower", { label: myReminder.label })}</span>}
                 <Icon name="right" size={14} className="text-muted" />
               </button>
-              {menuItem(m.pinned ? "Unpin from conversation" : "Pin to conversation", () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? "Couldn’t unpin — try again" : "Couldn’t pin — try again"); }))}
-              {menuItem("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast("Link copied", { tone: "success" }), () => toast("Couldn’t copy the link", { tone: "error" })))}
-              {m.kind === "text" && m.body && menuItem("Copy text", () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
-              {mine && m.kind === "text" && menuItem("Edit message", () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
-              {(mine || isOrgAdmin) && menuItem("Delete message", async () => { if (await confirmDialog({ title: "Delete this message?", body: "It’s removed for everyone. This can’t be undone.", confirmLabel: "Delete", danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+              {menuItem(m.pinned ? t("message.unpin") : t("message.pin"), () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? t("message.couldntUnpin") : t("message.couldntPin")); }))}
+              {menuItem(t("message.copyLink"), () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast(t("message.linkCopied"), { tone: "success" }), () => toast(t("message.couldntCopyLink"), { tone: "error" })))}
+              {m.kind === "text" && m.body && menuItem(t("message.copyText"), () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
+              {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateEn"), () => translate("en"))}
+              {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateHi"), () => translate("hi"))}
+              {mine && m.kind === "text" && menuItem(t("message.editMessage"), () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
+              {(mine || isOrgAdmin) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
               </>
               )}
             </div>
           )}
         </div>
       )}
-      {forwarding && <ForwardModal m={m} onClose={() => setForwarding(false)} onDone={(n) => { setForwarding(false); setNotice(n === 1 ? "Forwarded" : `Forwarded to ${n} conversations`); }} />}
+      {history && <EditHistory messageId={m.id} onClose={() => setHistory(false)} />}
+      {previewAt !== null && <FilePreview files={m.attachments} start={previewAt} onClose={() => setPreviewAt(null)} />}
+      {forwarding && <ForwardModal m={m} onClose={() => setForwarding(false)} onDone={(n) => { setForwarding(false); setNotice(n === 1 ? t("message.forwarded") : t("message.forwardedTo", { count: n })); }} />}
       {taskModal && (
         <CreateTaskModal
           onClose={() => setTaskModal(false)}
-          from={{ messageId: m.id, text: m.body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`), authorId: m.authorId, authorName: author?.name ?? "Someone", where: "this conversation" }}
+          from={{ messageId: m.id, text: m.body.replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? t("message.someoneLower")}`), authorId: m.authorId, authorName: author?.name ?? t("message.someone"), where: t("message.thisConversation") }}
         />
       )}
     </div>

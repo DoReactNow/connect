@@ -7,6 +7,7 @@ import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Avatar, Eyebrow, PageHead, Pill, type Tone } from "@/components/settings-ui";
 import { btn, card, fieldBase } from "@/components/ui";
+import { assignRoleAction } from "../admin-actions";
 import {
   bulkMembersAction, changeRoleAction, erasePersonalDataAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
   type InviteLinkState,
@@ -21,10 +22,12 @@ import { confirmDialog } from "@/components/dialog";
 type Member = {
   userId: string; name: string; email: string; role: string; joinedAt: string; lastActiveAt: string | null; deactivated: boolean; twoFactor: boolean; teams: string[];
   title: string | null; billed: boolean; channels: number; openTasks: number; devices: string[];
+  customRoleId: string | null; external: boolean; // R2-5 custom role, R2-6 client
   /** "Delete my account": requested by them, or already done */
   deletion: "requested" | "erased" | null;
 };
-type Invite = { id: string; email: string; role: string; status: string; expiresAt: string; inviter: string; team: string | null; url: string };
+type Invite = { id: string; email: string; role: string; external?: boolean; status: string; expiresAt: string; inviter: string; team: string | null; url: string };
+type CustomRole = { id: string; name: string; baseRole: string };
 type Result = { ok: boolean; message?: string; error?: string };
 
 export function ago(iso: string | null) {
@@ -92,7 +95,7 @@ function MenuChip({ label, value, options, onPick, variant = "chip", disabled }:
   );
 }
 
-export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invites, activeThisMonth, inviteLink }: { orgName: string; tz: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number; inviteLink: InviteLinkState }) {
+export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invites, activeThisMonth, inviteLink, customRoles = [] }: { orgName: string; tz: string; meId: string; myRole: string; teams: { id: string; name: string }[]; members: Member[]; invites: Invite[]; activeThisMonth: number; inviteLink: InviteLinkState; customRoles?: CustomRole[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [q, setQ] = useState("");
@@ -215,7 +218,12 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
                       </button>
                     </td>
                     <td className={`${td} hidden text-text2 lg:table-cell`}>{m.email}</td>
-                    <td className={td}><Pill tone={ROLE_TONE[m.role] ?? "neutral"}>{roleLabel(m.role)}</Pill></td>
+                    <td className={td}>
+                      <span className="inline-flex flex-wrap gap-1">
+                        <Pill tone={ROLE_TONE[m.role] ?? "neutral"}>{customRoles.find((c) => c.id === m.customRoleId)?.name ?? roleLabel(m.role)}</Pill>
+                        {m.external && <Pill tone="warning">External</Pill>}
+                      </span>
+                    </td>
                     <td className={`${td} hidden text-text2 md:table-cell`}>{m.teams.join(", ") || "—"}</td>
                     <td className={`${td} tnum whitespace-nowrap text-text2`}>{ago(m.lastActiveAt)}</td>
                     <td className={td}><Pill tone={st.tone}>{st.label}</Pill></td>
@@ -246,7 +254,7 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
                       <div className="font-semibold">{i.email}</div>
                       <div className="text-[12px] text-text2">Invited by {i.inviter || "—"}{i.team ? ` · team ${i.team}` : ""}</div>
                     </td>
-                    <td className={td}><Pill tone={ROLE_TONE[i.role] ?? "neutral"}>{roleLabel(i.role)}</Pill></td>
+                    <td className={td}>{i.external ? <Pill tone="warning">Client</Pill> : <Pill tone={ROLE_TONE[i.role] ?? "neutral"}>{roleLabel(i.role)}</Pill>}</td>
                     <td className={`${td} whitespace-nowrap`}>
                       {i.status === "expired" ? <span className="text-danger">Expired</span> : <span className="text-text2">{dateIN(i.expiresAt, tz)}</span>}
                     </td>
@@ -263,11 +271,11 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
         )}
       </section>
 
-      {open && <MemberDrawer key={open.userId} m={open} tz={tz} meId={meId} orgName={orgName} canTouch={canTouch(open)} assignable={assignable} pending={pending} run={run} onClose={() => setOpenId(null)} />}
+      {open && <MemberDrawer key={open.userId} m={open} tz={tz} meId={meId} orgName={orgName} canTouch={canTouch(open)} assignable={assignable} customRoles={customRoles} pending={pending} run={run} onClose={() => setOpenId(null)} />}
 
       {modal === "invite" && (
         <Modal title="Invite people" onClose={() => setModal(null)}>
-          <InviteForm roles={assignable} teams={teams} onDone={(text) => { setMsg({ ok: true, text }); setModal(null); router.refresh(); }} />
+          <InviteForm roles={assignable} allowClient orgName={orgName} teams={teams} onDone={(text) => { setMsg({ ok: true, text }); setModal(null); router.refresh(); }} />
           <div className="mt-5 border-t border-border pt-4">
             <InviteLinkPanel initial={inviteLink} />
           </div>
@@ -283,11 +291,14 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
 }
 
 /** Board SetMembers → right-side "Member details" drawer with status pills, role, activity and security. */
-function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, pending, run, onClose }: {
-  m: Member; tz: string; meId: string; orgName: string; canTouch: boolean; assignable: readonly Role[]; pending: boolean;
+function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, customRoles, pending, run, onClose }: {
+  m: Member; tz: string; meId: string; orgName: string; canTouch: boolean; assignable: readonly Role[]; customRoles: CustomRole[]; pending: boolean;
   run: (fn: () => Promise<Result>, confirmText?: string, after?: () => void) => void; onClose: () => void;
 }) {
-  const [role, setRole] = useState(m.role);
+  // Built-in role ("member") or a custom role ("custom:<id>")
+  const current = m.customRoleId ? `custom:${m.customRoleId}` : m.role;
+  const [role, setRole] = useState(current);
+  const save = () => (role.startsWith("custom:") ? assignRoleAction(m.userId, role.slice(7)) : changeRoleAction(m.userId, role));
   const { clock } = useTimePrefs();
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -320,17 +331,24 @@ function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, pending, run
           <div className="mt-3.5 flex flex-wrap gap-2">
             {m.deletion === "requested" ? <Pill tone="danger">Deletion requested</Pill> : m.deletion === "erased" ? <Pill>Deleted user</Pill> : m.deactivated ? <Pill tone="danger">Deactivated</Pill> : st.label === "Inactive" ? <Pill>{idle === null ? "Never signed in" : `Inactive ${idle} days`}</Pill> : <Pill tone="success">{ago(m.lastActiveAt) === "Active now" ? "Active now" : "Active"}</Pill>}
             <Pill tone={m.billed ? "brand" : "success"}>{m.billed ? "Billed this month" : "Not billed this month"}</Pill>
+            {m.external && <Pill tone="warning">External</Pill>}
           </div>
 
           <Eyebrow className="mt-[18px] mb-2">Access</Eyebrow>
           <label htmlFor="drawer-role" className="mb-1.5 block text-[13px] font-semibold">Role</label>
           {editable ? (
             <select id="drawer-role" value={role} onChange={(e) => setRole(e.target.value)} className={`${fieldBase} h-10 w-full text-sm`}>
-              {assignable.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+              {(m.external ? (["guest"] as const) : assignable).map((r) => <option key={r} value={r}>{m.external ? "Client (guest)" : ROLE_LABELS[r]}</option>)}
+              {!m.external && customRoles.length > 0 && (
+                <optgroup label="Custom roles">
+                  {customRoles.map((c) => <option key={c.id} value={`custom:${c.id}`}>{c.name} (from {roleLabel(c.baseRole)})</option>)}
+                </optgroup>
+              )}
             </select>
           ) : (
-            <div id="drawer-role" className="flex h-10 items-center rounded-md border border-border bg-well px-3 text-sm text-text2">{roleLabel(m.role)}</div>
+            <div id="drawer-role" className="flex h-10 items-center rounded-md border border-border bg-well px-3 text-sm text-text2">{customRoles.find((c) => c.id === m.customRoleId)?.name ?? roleLabel(m.role)}</div>
           )}
+          {m.external && <p className="mt-1.5 text-[12px] text-text2">Outside {orgName}: sees only the channels and messages they’re added to, never the people list, tasks or leads. Everyone sees an “External” badge.</p>}
           <div className="mt-3 text-[13px] font-semibold">Teams</div>
           <div className="mt-1 text-[13px] text-text2">{m.teams.join(", ") || "Not in a team"} <span className="text-muted">· change in Teams &amp; locations</span></div>
 
@@ -369,7 +387,7 @@ function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, pending, run
           ))}
           <span className="flex-1" />
           <button type="button" onClick={onClose} className={`${btn.ghost} h-9 px-3 text-[13px]`}>Cancel</button>
-          {editable && <button type="button" disabled={pending || role === m.role} className={`${btn.primary} h-9 px-4 text-[13px]`} onClick={() => run(() => changeRoleAction(m.userId, role), undefined, onClose)}>Save</button>}
+          {editable && <button type="button" disabled={pending || role === current} className={`${btn.primary} h-9 px-4 text-[13px]`} onClick={() => run(save, undefined, onClose)}>Save</button>}
         </div>
       </aside>
     </div>

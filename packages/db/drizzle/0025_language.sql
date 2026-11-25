@@ -1,0 +1,1 @@
+ALTER TABLE "user_prefs" ADD COLUMN "language" text DEFAULT 'en' NOT NULL;

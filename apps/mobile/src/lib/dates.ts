@@ -1,3 +1,5 @@
+import { intlExtra, localeOf, t } from "./i18n/core";
+
 /** Date helpers in a person's time zone (tasks are stored in UTC; the server takes local "YYYY-MM-DD[THH:mm]" + tz). */
 export function partsIn(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(d).map((x) => [x.type, x.value]));
@@ -15,7 +17,7 @@ export function tomorrowLocal(due: string | null, allDay: boolean, tz: string) {
 export function fmtDue(iso: string, allDay: boolean, tz: string) {
   const d = new Date(iso);
   const today = dayKey(new Date(), tz), k = dayKey(d, tz), tmr = dayKey(new Date(Date.now() + 86400_000), tz);
-  const day = k === today ? "Today" : k === tmr ? "Tomorrow" : d.toLocaleDateString("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short" });
+  const day = k === today ? t("time.today") : k === tmr ? t("time.tomorrow") : fmtDate(d, { weekday: "short", day: "numeric", month: "short" }, tz);
   return allDay ? day : `${day} ${fmtTime(d, tz)}`;
 }
 
@@ -36,8 +38,15 @@ const hm = (): Intl.DateTimeFormatOptions => (prefs.clock === "24h" ? { hour: "2
 const upperAmPm = (s: string) => s.replace(/\b(am|pm)\b/g, (x) => x.toUpperCase());
 
 /** A date with a time in the person's clock, e.g. fmtDateTime(d, { day: "numeric", month: "short" }, tz) → "25 Nov, 15:05". */
-export function fmtDateTime(d: Date | string | number, o: Intl.DateTimeFormatOptions = {}, tz?: string, locale = "en-IN") {
-  return upperAmPm(new Intl.DateTimeFormat(locale, { ...(tz ? { timeZone: tz } : {}), ...o, ...hm() }).format(new Date(d)));
+export function fmtDateTime(d: Date | string | number, o: Intl.DateTimeFormatOptions = {}, tz?: string, locale?: string) {
+  return upperAmPm(new Intl.DateTimeFormat(locale ?? localeOf(), { ...(locale ? {} : intlExtra()), ...(tz ? { timeZone: tz } : {}), ...o, ...hm() }).format(new Date(d)));
+}
+/**
+ * A date without a time in the person's language: Hindi month / day names ("25 नव॰"), English otherwise.
+ * `locale` overrides it (e.g. "en-US" for a customer's own clock).
+ */
+export function fmtDate(d: Date | string | number, o: Intl.DateTimeFormatOptions, tz?: string, locale?: string) {
+  return new Intl.DateTimeFormat(locale ?? localeOf(), { ...(locale ? {} : intlExtra()), ...(tz ? { timeZone: tz } : {}), ...o }).format(new Date(d));
 }
 /** Just the time: "15:05" or "3:05 PM". */
 export const fmtTime = (d: Date | string | number, tz?: string) => fmtDateTime(d, {}, tz);
@@ -56,8 +65,7 @@ export function parseTs(iso: string | null | undefined): Date | null {
 export function fmtStamp(d: Date | string | number, tz: string) {
   const x = new Date(d);
   if (dayKey(x, tz) === dayKey(new Date(), tz)) return fmtTime(x, tz);
-  const day = new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short" }).format(x);
-  return `${day} at ${fmtTime(x, tz)}`;
+  return t("time.dayAt", { day: fmtDate(x, { day: "numeric", month: "short" }, tz), time: fmtTime(x, tz) });
 }
 
 /** Short stamp for a list row (Chats): "8:06 AM" today, "Yesterday", "Mon" this week, else "24 Nov". */
@@ -66,7 +74,7 @@ export function fmtListWhen(d: Date | string | number, tz: string) {
   const k = dayKey(x, tz);
   const now = Date.now();
   if (k === dayKey(new Date(now), tz)) return fmtTime(x, tz);
-  if (k === dayKey(new Date(now - 86400_000), tz)) return "Yesterday";
-  if (now - x.getTime() < 6 * 86400_000) return new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short" }).format(x);
-  return new Intl.DateTimeFormat("en-IN", { timeZone: tz, day: "numeric", month: "short" }).format(x);
+  if (k === dayKey(new Date(now - 86400_000), tz)) return t("time.yesterday");
+  if (now - x.getTime() < 6 * 86400_000) return fmtDate(x, { weekday: "short" }, tz);
+  return fmtDate(x, { day: "numeric", month: "short" }, tz);
 }

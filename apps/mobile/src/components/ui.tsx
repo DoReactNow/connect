@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextProps, type ViewProps } from "react-native";
 import { Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { useFontScale } from "@/lib/appearance";
+import { t } from "@/lib/i18n/core";
 
 export function Screen({ style, ...p }: ViewProps) {
   const c = useTheme();
@@ -10,7 +12,8 @@ export function Screen({ style, ...p }: ViewProps) {
 
 export function T({ style, tone = "text", size = 15, weight, ...p }: TextProps & { tone?: "text" | "text2" | "muted" | "danger" | "brandText" | "success"; size?: number; weight?: "400" | "600" | "700" }) {
   const c = useTheme();
-  return <Text style={[{ color: c[tone], fontSize: size, fontWeight: weight ?? "400" }, style]} {...p} />;
+  const fs = useFontScale(); // Settings → Appearance → Text size
+  return <Text style={[{ color: c[tone], fontSize: fs(size), fontWeight: weight ?? "400" }, style]} {...p} />;
 }
 
 export function Button({ label, onPress, busy, kind = "primary", disabled }: { label: string; onPress: () => void; busy?: boolean; kind?: "primary" | "secondary"; disabled?: boolean }) {
@@ -23,7 +26,8 @@ export function Button({ label, onPress, busy, kind = "primary", disabled }: { l
       disabled={busy || disabled}
       style={({ pressed }) => [s.btn, { backgroundColor: primary ? (pressed ? c.brandHover : c.brand) : c.surface, borderColor: c.border2, borderWidth: primary ? 0 : 1, opacity: disabled ? 0.6 : 1 }]}
     >
-      {busy ? <ActivityIndicator color={primary ? c.onBrand : c.text} /> : <Text style={{ color: primary ? c.onBrand : c.text, fontWeight: "600", fontSize: 16 }}>{label}</Text>}
+      {busy ? <ActivityIndicator color={primary ? c.onBrand : c.text} /> : <Text style={{ color: primary ? c.onBrand : c.text, fontWeight: "600", fontSize: 16 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>}
+
     </Pressable>
   );
 }
@@ -69,7 +73,7 @@ function Bar({ w, h = 12, r = 6, color }: { w: number | `${number}%`; h?: number
 }
 
 /** Placeholder rows while a list loads for the first time: avatar circle + two lines, softly pulsing. */
-export function ListSkeleton({ rows = 6, avatar = 44, label = "Loading" }: { rows?: number; avatar?: number; label?: string }) {
+export function ListSkeleton({ rows = 6, avatar = 44, label = t("common.loading") }: { rows?: number; avatar?: number; label?: string }) {
   const c = useTheme();
   const pulse = usePulse();
   const widths: `${number}%`[] = ["62%", "48%", "70%", "54%", "66%", "44%"];
@@ -89,7 +93,7 @@ export function ListSkeleton({ rows = 6, avatar = 44, label = "Loading" }: { row
 }
 
 /** Placeholder for a detail screen (task, lead) while it loads: title, two pills, a few label/value rows and a block. */
-export function DetailSkeleton({ label = "Loading" }: { label?: string }) {
+export function DetailSkeleton({ label = t("common.loading") }: { label?: string }) {
   const c = useTheme();
   const pulse = usePulse();
   return (

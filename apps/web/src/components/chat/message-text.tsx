@@ -1,12 +1,15 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
+import { CustomEmojiImg, useChatExtras } from "./extras";
+import { tNow } from "@/lib/i18n/client";
 
 /**
  * Safe renderer for message text (no HTML): ```code blocks```, `code`, **bold**, _italic_, ~strike~,
- * links, <@userId> mentions, <!team:id|Name> @group mentions, @channel/@here, line breaks.
+ * links, <@userId> mentions, <!team:id|Name> @group mentions, @channel/@here, :custom_emoji:, line breaks.
  */
 export function MessageText({ body, names, me }: { body: string; names: Map<string, string>; me: string }) {
+  const { emojiMap } = useChatExtras();
   const parts = body.split(/```/);
   return (
     <>
@@ -14,16 +17,18 @@ export function MessageText({ body, names, me }: { body: string; names: Map<stri
         i % 2 === 1 ? (
           <pre key={i} className="my-1 overflow-x-auto rounded-md bg-code p-2 font-mono text-[13px] leading-5 whitespace-pre-wrap">{part.replace(/^\w*\n/, "")}</pre>
         ) : (
-          <Fragment key={i}>{inline(part, names, me)}</Fragment>
+          <Fragment key={i}>{inline(part, names, me, emojiMap)}</Fragment>
         ),
       )}
     </>
   );
 }
 
-const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
+const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)|(:[a-z0-9_-]{2,32}:)/g;
 
-function inline(text: string, names: Map<string, string>, me: string): ReactNode[] {
+function inline(text: string, names: Map<string, string>, me: string, emoji: Map<string, string>): ReactNode[] {
+  // A message that is only custom emoji shows them bigger (like a message of just 😀)
+  const big = /^(\s*:[a-z0-9_-]{2,32}:\s*){1,5}$/.test(text) && [...text.matchAll(/:([a-z0-9_-]{2,32}):/g)].every((x) => emoji.has(x[1]!));
   const out: ReactNode[] = [];
   let last = 0;
   let k = 0;
@@ -38,7 +43,7 @@ function inline(text: string, names: Map<string, string>, me: string): ReactNode
     } else if (m[2]) {
       const id = t.slice(2, -1);
       out.push(
-        <span key={k++} className={`rounded px-0.5 font-semibold ${id === me ? "bg-warn-tint text-warning" : "bg-tint text-brand-text"}`}>@{names.get(id) ?? "someone"}</span>,
+        <span key={k++} className={`rounded px-0.5 font-semibold ${id === me ? "bg-warn-tint text-warning" : "bg-tint text-brand-text"}`}>@{names.get(id) ?? tNow("message.someoneLower")}</span>,
       );
     } else if (m[3]) {
       const url = t.replace(/[.,;:!?]+$/, "");
@@ -48,6 +53,11 @@ function inline(text: string, names: Map<string, string>, me: string): ReactNode
     else if (m[5]) out.push(<em key={k++}>{t.slice(1, -1)}</em>);
     else if (m[6]) out.push(<s key={k++}>{t.slice(1, -1)}</s>);
     else if (m[7]) out.push(<span key={k++} className="rounded bg-warn-tint px-0.5 font-semibold text-warning">{t}</span>);
+    else if (m[8]) {
+      const url = emoji.get(t.slice(1, -1));
+      if (url) out.push(<CustomEmojiImg key={k++} name={t.slice(1, -1)} url={url} size={big ? 32 : 20} />);
+      else out.push(t); // not one of ours (e.g. "10:30:45"): plain text
+    }
     last = idx + t.length;
   }
   if (last < text.length) out.push(...lines(text.slice(last), k++));

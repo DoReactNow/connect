@@ -5,6 +5,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { authClient } from "./auth-client";
 import { API_URL } from "./config";
+import { t } from "./i18n/core";
 
 export type Uploaded = { id: string; name: string; mime: string; size: number };
 const MAX = 2 * 1024 * 1024;
@@ -20,7 +21,7 @@ export async function pickAndUpload(kind: "photo" | "camera" | "file", conversat
   } else {
     if (kind === "camera") {
       const p = await ImagePicker.requestCameraPermissionsAsync();
-      if (!p.granted) throw new Error("Allow camera access for Connect in Settings to take photos.");
+      if (!p.granted) throw new Error(t("composer.cameraAccess"));
     }
     const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.7 };
     const r = kind === "camera" ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
@@ -42,7 +43,8 @@ export async function pickAndUpload(kind: "photo" | "camera" | "file", conversat
   const cookie = await authClient.getCookie();
   const res = await expoFetch(`${API_URL}/api/chat/files`, { method: "POST", body: form, credentials: "omit", headers: cookie ? { Cookie: cookie } : {} });
   const data = (await res.json().catch(() => ({}))) as Uploaded & { error?: string };
-  if (!res.ok) throw new Error(data.error ?? "Upload failed");
+  if (!res.ok) throw new Error(data.error ?? t("composer.uploadFailed"));
+
   return data;
 }
 

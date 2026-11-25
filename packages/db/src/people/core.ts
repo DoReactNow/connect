@@ -17,7 +17,8 @@ export class PeopleError extends Error {
   }
 }
 
-export type Actor = { userId: string; role: string; ip?: string | null };
+/** `canInvite`: set when a custom role grants "invite_people" (R2-5) to someone who isn't an owner/admin. */
+export type Actor = { userId: string; role: string; ip?: string | null; canInvite?: boolean };
 type Invitation = typeof schema.invitations.$inferSelect;
 
 export const INVITE_DAYS = 7;
@@ -35,7 +36,11 @@ export function newInviteId() {
 }
 
 function assertCanInvite(actor: Actor, role: Role) {
-  if (!can(actor.role, "members.invite")) throw new PeopleError("Only owners and admins can invite people", 403);
+  if (!can(actor.role, "members.invite")) {
+    // Custom role with "Invite people": only as Member or Guest (incl. clients)
+    if (!actor.canInvite) throw new PeopleError("Only owners and admins can invite people", 403);
+    if (role !== "member" && role !== "guest") throw new PeopleError("You can invite people as Member, Guest or Client", 403);
+  }
   if (role === "owner" && actor.role !== "owner") throw new PeopleError("Only an owner can invite another owner", 403);
 }
 
@@ -47,10 +52,12 @@ export async function createInvite(
   db: Db,
   orgId: string,
   actor: Actor,
-  input: { email: string; role?: string; name?: string | null; teamId?: string | null; days?: number },
+  input: { email: string; role?: string; name?: string | null; teamId?: string | null; days?: number; external?: boolean },
 ): Promise<Invitation> {
   const email = input.email.trim().toLowerCase();
-  const role: Role = isRole(input.role) ? input.role : "member";
+  // "Client" (R2-6) = a guest marked external
+  const external = Boolean(input.external) || input.role === "client";
+  const role: Role = external ? "guest" : isRole(input.role) ? input.role : "member";
   if (!EMAIL_RE.test(email)) throw new PeopleError(`“${input.email}” isn’t a valid email`);
   assertCanInvite(actor, role);
   const existingUser = await db.query.users.findFirst({ where: eq(schema.users.email, email), columns: { id: true } });
@@ -68,16 +75,16 @@ export async function createInvite(
   if (prev) {
     [inv] = (await db
       .update(schema.invitations)
-      .set({ role, expiresAt, inviterId: actor.userId, name: input.name ?? prev.name, teamId: teamId ?? prev.teamId, lastSentAt: new Date(), sendCount: prev.sendCount + 1 })
+      .set({ role, external, expiresAt, inviterId: actor.userId, name: input.name ?? prev.name, teamId: external ? null : (teamId ?? prev.teamId), lastSentAt: new Date(), sendCount: prev.sendCount + 1 })
       .where(eq(schema.invitations.id, prev.id))
       .returning()) as [Invitation];
   } else {
     [inv] = (await db
       .insert(schema.invitations)
-      .values({ id: newInviteId(), organizationId: orgId, email, role, status: "pending", expiresAt, inviterId: actor.userId, name: input.name ?? null, teamId, lastSentAt: new Date(), sendCount: 1 })
+      .values({ id: newInviteId(), organizationId: orgId, email, role, external, status: "pending", expiresAt, inviterId: actor.userId, name: input.name ?? null, teamId: external ? null : teamId, lastSentAt: new Date(), sendCount: 1 })
       .returning()) as [Invitation];
   }
-  await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: prev ? "invite.resent" : "invite.created", targetType: "invite", targetId: inv.id, ipAddress: actor.ip ?? null, data: { email, role, teamId } });
+  await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: prev ? "invite.resent" : "invite.created", targetType: "invite", targetId: inv.id, ipAddress: actor.ip ?? null, data: { email, role, teamId, ...(external ? { client: true } : {}) } });
   return inv;
 }
 
@@ -150,7 +157,7 @@ export async function acceptInvite(db: Db, id: string, user: { id: string; email
   if (st === "accepted") throw new PeopleError("This invite was already used", 410);
   const role: Role = isRole(inv.role) ? inv.role : "member";
   await db.transaction(async (tx) => {
-    if (!existing) await tx.insert(schema.members).values({ id: crypto.randomUUID(), organizationId: inv.organizationId, userId: user.id, role });
+    if (!existing) await tx.insert(schema.members).values({ id: crypto.randomUUID(), organizationId: inv.organizationId, userId: user.id, role, external: inv.external });
     await tx.update(schema.invitations).set({ status: "accepted", acceptedAt: new Date(), acceptedUserId: user.id }).where(eq(schema.invitations.id, inv.id));
     if (inv.name && !user.name?.trim()) await tx.update(schema.users).set({ name: inv.name }).where(eq(schema.users.id, user.id));
   });
@@ -159,9 +166,10 @@ export async function acceptInvite(db: Db, id: string, user: { id: string; email
       const team = await tx.query.teams.findFirst({ where: eq(schema.teams.id, inv.teamId) });
       if (team) await tx.insert(schema.teamMembers).values({ organizationId: inv.organizationId, teamId: team.id, userId: user.id }).onConflictDoNothing();
     }
-    await ensureDefaultChannels(tx, inv.organizationId, user.id);
+    // Guests and clients only get the channels they're added to (R2-6)
+    if (role !== "guest" && !inv.external) await ensureDefaultChannels(tx, inv.organizationId, user.id);
   });
-  await audit(db, { organizationId: inv.organizationId, actorUserId: user.id, action: "member.joined", targetType: "user", targetId: user.id, ipAddress: ip ?? null, data: { via: "invite", inviteId: inv.id, role } });
+  await audit(db, { organizationId: inv.organizationId, actorUserId: user.id, action: "member.joined", targetType: "user", targetId: user.id, ipAddress: ip ?? null, data: { via: "invite", inviteId: inv.id, role, ...(inv.external ? { client: true } : {}) } });
   return inv.organizationId;
 }
 
@@ -188,11 +196,15 @@ function assertCanManage(actor: Actor, target: { userId: string; role: string })
   if (target.role === "owner" && actor.role !== "owner") throw new PeopleError("Only an owner can change another owner", 403);
 }
 
-export async function changeRole(db: Db, orgId: string, actor: Actor, userId: string, newRole: string) {
+export async function changeRole(db: Db, orgId: string, actor: Actor, userId: string, newRole: string, opts: { keepCustomRole?: boolean } = {}) {
   if (!isRole(newRole)) throw new PeopleError("Unknown role");
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
   if (newRole === "owner" && actor.role !== "owner") throw new PeopleError("Only an owner can make someone an owner", 403);
+  if (m.external && newRole !== "guest") throw new PeopleError("Clients stay guests — invite them again as a member if they join the company", 409);
+  // Picking a built-in role in Members drops their custom role (R2-5); assignCustomRole keeps it.
+  if (!opts.keepCustomRole)
+    await withOrg(orgId, (tx) => tx.delete(schema.memberCustomRoles).where(and(eq(schema.memberCustomRoles.organizationId, orgId), eq(schema.memberCustomRoles.userId, userId))));
   if (m.role === newRole) return m;
   if (m.role === "owner" && (await activeOwnerCount(db, orgId)) <= 1) throw new PeopleError("An organisation needs at least one owner", 409);
   const [row] = await db.update(schema.members).set({ role: newRole }).where(eq(schema.members.id, m.id)).returning();
@@ -260,6 +272,7 @@ export async function listMembers(db: Db, orgId: string) {
     .select({
       userId: schema.members.userId,
       role: schema.members.role,
+      external: schema.members.external,
       joinedAt: schema.members.createdAt,
       deactivatedAt: schema.members.deactivatedAt,
       lastActiveAt: schema.members.lastActiveAt,

@@ -2,6 +2,7 @@ import "server-only";
 import { SignJWT } from "jose";
 import { asc, eq } from "drizzle-orm";
 import { schema, withOrg, type Tx } from "@connect/db";
+import { isRestrictedMember, statusMap, visiblePeopleFor } from "@connect/db/people";
 import { ChatError, newChatEffects, type ChatEffects } from "@connect/db/chat";
 import { runChatEffects } from "./effects";
 import { requireOrg } from "./session";
@@ -23,27 +24,30 @@ export async function chatAction<T>(fn: (a: { tx: Tx; fx: ChatEffects; ctx: Chat
   }
 }
 
-/** People in the org, for names, avatars and @mentions. */
-export async function orgDirectory(tx: Tx, orgId: string) {
+/**
+ * People in the org, for names, avatars and @mentions. `external: true` = a client from outside the company (R2-6):
+ * show an "External" badge. Pass `viewerId` to apply guest rules: a guest / client only gets themselves and the
+ * people they share a conversation with (never the whole directory).
+ */
+export async function orgDirectory(tx: Tx, orgId: string, viewerId?: string | null) {
   const rows = await tx
-    .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, image: schema.users.image, role: schema.members.role })
+    .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email, image: schema.users.image, role: schema.members.role, external: schema.members.external })
     .from(schema.members)
     .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
     .where(eq(schema.members.organizationId, orgId))
     .orderBy(asc(schema.users.name));
-  return rows.map((r) => ({ ...r, name: r.name || r.email }));
+  let list = rows;
+  if (viewerId && (await isRestrictedMember(tx, orgId, viewerId))) {
+    const seen = await visiblePeopleFor(tx, orgId, viewerId);
+    list = rows.filter((r) => seen.has(r.id));
+  }
+  return list.map((r) => ({ ...r, name: r.name || r.email }));
 }
 export type DirectoryPerson = Awaited<ReturnType<typeof orgDirectory>>[number];
 
-export async function statusesOf(tx: Tx, orgId: string) {
-  const rows = await tx.select().from(schema.memberStatus).where(eq(schema.memberStatus.organizationId, orgId));
-  const now = Date.now();
-  return Object.fromEntries(
-    rows.map((r) => {
-      const expired = r.statusExpiresAt && r.statusExpiresAt.getTime() < now;
-      return [r.userId, { status: r.status, text: expired ? null : r.statusText, emoji: expired ? null : r.statusEmoji, expiresAt: expired ? null : (r.statusExpiresAt?.toISOString() ?? null) }];
-    }),
-  ) as Record<string, { status: string; text: string | null; emoji: string | null; expiresAt: string | null }>;
+/** Everyone's status (Available / Away / Busy / DND, custom text, out of office). `viewerId` sees their own Invisible; others see them as Available + Offline. */
+export async function statusesOf(tx: Tx, orgId: string, viewerId?: string | null) {
+  return statusMap(tx, orgId, viewerId ?? null);
 }
 
 /** Short-lived token that lets this browser join a conversation's typing room on the realtime server. */

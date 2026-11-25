@@ -1,65 +1,59 @@
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
-import { Btn, Chip } from "@/components/kit";
+import { router } from "expo-router";
+import { RealtimeEvent } from "@connect/shared";
+import { Btn, Chip, PresenceDot, type Presence } from "@/components/kit";
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
 import { useCloseOnce } from "@/lib/close-once";
-import { liveStatusText, PAUSE_TEXT, useMe } from "@/lib/me";
+import { liveStatusText, PAUSE_TEXT, useMe, type StatusKind } from "@/lib/me";
+import { useSocket } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { pickEmoji } from "@/lib/emoji-pick";
-import { daysIntoWeek } from "@/lib/dates";
+import { useT, type TKey } from "@/lib/i18n";
 
-type S = "available" | "away" | "dnd";
-type Clear = "30m" | "1h" | "today" | "week" | "never";
-const CLEAR: [Clear, string][] = [["30m", "30 min"], ["1h", "1 hour"], ["today", "Today"], ["week", "This week"], ["never", "Never"]];
-
-/** Minutes until the chosen "Clear after" moment in the person's time zone (end of today / end of the week — Sunday, or Saturday if their week starts on Sunday). */
-function minutesFor(c: Clear, tz: string) {
-  if (c === "never") return null;
-  if (c === "30m") return 30;
-  if (c === "1h") return 60;
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", minute: "numeric", weekday: "short", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-  const left = 24 * 60 - (Number(p.hour) * 60 + Number(p.minute));
-  if (c === "today") return Math.max(1, left);
-  const dow = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(String(p.weekday)); // 0 = Monday
-  return Math.max(1, left + (6 - daysIntoWeek(Math.max(0, dow))) * 24 * 60);
-}
+type S = StatusKind;
+type Clear = "30m" | "1h" | "4h" | "today" | "week" | "never";
+const CLEAR: [Clear, TKey][] = [["30m", "status.clear30m"], ["1h", "status.clear1h"], ["4h", "status.clear4h"], ["today", "status.clearToday"], ["week", "status.clearWeek"], ["never", "status.clearNever"]];
 
 /**
- * Status sheet (design MStatus): custom status with emoji, "Clear after" chips, Available / Away / Do not disturb,
- * Save status. (The board's Busy and Invisible aren't decided yet, so they aren't offered.)
+ * Status sheet (design MStatus): custom status with emoji, "Clear after" chips, Available / Away / Busy /
+ * Do not disturb / Invisible (decision R2-3), Out of office, Save status. "Clear after" ends the whole status
+ * (back to Available) — the server works out Today / This week in my time zone.
  */
 export default function StatusSheet() {
   const c = useTheme();
+  const t = useT();
   const { me, reload } = useMe();
   const cur = me?.status;
   const paused = cur?.text === PAUSE_TEXT;
   const [status, setStatus] = useState<S>(cur?.status ?? "available");
   const [text, setText] = useState(paused ? "" : (liveStatusText(me) ?? ""));
   const [emoji, setEmoji] = useState<string | null>(paused ? null : (cur?.emoji ?? null));
-  const [clear, setClear] = useState<Clear>(cur?.expiresAt ? "today" : "never");
+  const [clear, setClear] = useState<Clear>(cur?.expiresAt && !paused ? "today" : "never");
+  const socket = useSocket();
   const [busy, setBusy] = useState(false);
   const close = useCloseOnce();
-  const tz = me?.timezone ?? "Asia/Kolkata";
   const leads = !!me?.features.leads;
   const save = async () => {
     setBusy(true);
     try {
-      await rpc("me.status", { status, text: text.trim() || null, emoji: text.trim() ? (emoji ?? null) : null, expiresInMinutes: text.trim() ? minutesFor(clear, tz) : null });
-      if (leads && status !== "dnd") await rpc("lead.availability", status); // Away = no new leads (same as before)
+      const r = await rpc<{ status: S; expiresAt: string | null }>("me.status", { status, text: text.trim() || null, emoji: text.trim() ? (emoji ?? null) : null, clearAfter: clear });
+      // Invisible: tell the live server now so others see me Offline straight away (it also ends with "Clear after")
+      socket?.emit(RealtimeEvent.PresenceSet, { invisible: r?.status === "invisible", until: r?.expiresAt ?? null });
       await reload();
       close();
     } catch (e) {
-      Alert.alert("Couldn't save", e instanceof Error ? e.message : "Try again");
+      Alert.alert(t("common.couldntSave"), e instanceof Error ? e.message : t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
   };
-  const opt = (k: S, dot: string, label: string, sub?: string) => (
+  const opt = (k: S, dot: Presence, label: string, sub?: string) => (
     <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: status === k }} onPress={() => setStatus(k)}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingHorizontal: 20, backgroundColor: pressed ? c.hover : "transparent" })}>
-      <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: dot }} />
+      <PresenceDot presence={dot} size={14} ring={c.raised} />
       <View style={{ flex: 1 }}>
         <Text style={{ color: c.text, fontSize: 16, fontWeight: "600" }}>{label}</Text>
         {sub ? <Text style={{ color: c.text2, fontSize: 12 }}>{sub}</Text> : null}
@@ -68,34 +62,46 @@ export default function StatusSheet() {
     </Pressable>
   );
   return (
-    <SheetFrame title="Set your status" onClose={close} keyboard>
+    <SheetFrame title={t("status.title")} onClose={close} keyboard>
       <ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{ flexGrow: 0, flexShrink: 1 }}>
         <View style={{ paddingHorizontal: 20, paddingBottom: 12 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, height: 48, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: c.border2 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Pick an emoji" hitSlop={6} onPress={() => pickEmoji("Status emoji", setEmoji)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("status.pickEmoji")} hitSlop={6} onPress={() => pickEmoji(t("status.statusEmoji"), setEmoji)}>
               {emoji ? <Text style={{ fontSize: 20 }}>{emoji}</Text> : <Icon name="smile" size={22} color={c.muted} />}
             </Pressable>
-            <TextInput accessibilityLabel="Custom status" value={text} onChangeText={setText} placeholder="What’s your status?" placeholderTextColor={c.muted} maxLength={80} style={{ flex: 1, color: c.text, fontSize: 15, letterSpacing: 0 }} />
+            <TextInput accessibilityLabel={t("status.custom")} value={text} onChangeText={setText} placeholder={t("status.placeholder")} placeholderTextColor={c.muted} maxLength={80} style={{ flex: 1, color: c.text, fontSize: 15, letterSpacing: 0 }} />
             {text || emoji ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Clear" hitSlop={8} onPress={() => { setText(""); setEmoji(null); }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("status.clear")} hitSlop={8} onPress={() => { setText(""); setEmoji(null); }}>
                 <Icon name="x" size={18} color={c.muted} />
               </Pressable>
             ) : null}
           </View>
-          <Text style={{ fontSize: 12, fontWeight: "700", color: c.text2, letterSpacing: 0.5, textTransform: "uppercase", marginTop: 14, marginBottom: 8 }}>Clear after</Text>
+          <Text style={{ fontSize: 12, fontWeight: "700", color: c.text2, letterSpacing: 0.5, textTransform: "uppercase", marginTop: 14, marginBottom: 8 }}>{t("status.clearAfter")}</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {CLEAR.map(([k, l]) => <Chip key={k} label={l} on={clear === k} onPress={() => setClear(k)} />)}
+            {CLEAR.map(([k, l]) => <Chip key={k} label={t(l)} on={clear === k} onPress={() => setClear(k)} />)}
           </View>
         </View>
         <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
-          {opt("available", c.online, "Available")}
-          {opt("away", c.away, "Away", leads ? "No new leads come to you" : undefined)}
-          {opt("dnd", c.busy, "Do not disturb", "No notifications except new leads")}
+          {opt("available", "online", t("status.kinds.available"))}
+          {opt("away", "away", t("status.kinds.away"), leads ? t("status.awayLeads") : undefined)}
+          {opt("busy", "busy", t("status.kinds.busy"), t("status.busyHint"))}
+          {opt("dnd", "busy", t("status.kinds.dnd"), leads ? t("status.dndLeads") : t("status.dndHint"))}
+          {opt("invisible", "invisible", t("status.kinds.invisible"), t("status.invisibleHint"))}
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={cur?.oooLabel ? t("status.oooA11y", { date: cur.oooLabel }) : t("status.setOoo")} onPress={() => { close(); setTimeout(() => router.push("/out-of-office" as never), 250); }}
+          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingHorizontal: 20, borderTopWidth: 1, borderTopColor: c.border, backgroundColor: pressed ? c.hover : "transparent" })}>
+          <Icon name="calendar" size={20} color={cur?.oooLabel ? c.warning : c.text2} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: c.text, fontSize: 16, fontWeight: "600" }}>{t("status.ooo")}</Text>
+            <Text style={{ color: cur?.oooLabel ? c.warning : c.text2, fontSize: 12 }}>{cur?.oooLabel ? t("status.oooOn", { date: cur.oooLabel }) : t("status.oooOff")}</Text>
+          </View>
+          <Icon name="right" size={18} color={c.muted} />
+        </Pressable>
       </ScrollView>
       {/* Save stays pinned below the list (the list scrolls if the keyboard leaves little room) */}
       <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
-        <Btn label="Save status" kind="p" height={48} size={15} busy={busy} onPress={() => void save()} />
+        <Btn label={t("status.save")}
+ kind="p" height={48} size={15} busy={busy} onPress={() => void save()} />
       </View>
     </SheetFrame>
   );

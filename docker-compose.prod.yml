@@ -111,6 +111,8 @@ services:
     <<: *app
     container_name: connect-app-worker
     command: ["node", "worker/dist/index.js"]
+    volumes:
+      - files:/data/files          # export ZIPs (Settings → Export data) are written here and served by the website
     networks: [internal]
 
   # Daily database backup (at start, then every 24h). Keeps 14 days in /opt/connect-app/backups.

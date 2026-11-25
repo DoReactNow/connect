@@ -1,10 +1,12 @@
+import { getT } from "@/lib/i18n/server";
 /**
  * Shown while a page inside the app loads: a calm grey outline of a page (title line + 3 cards).
  * It fades in after a short delay, so quick page changes don't flash a skeleton.
  */
-export default function AppLoading() {
+export default async function AppLoading() {
+  const t = await getT();
   return (
-    <div role="status" aria-label="Loading" className="connect-skel">
+    <div role="status" aria-label={t("common.loading")} className="connect-skel">
       <style>{`.connect-skel{animation:connect-skel-in .2s ease-out .25s both}@keyframes connect-skel-in{from{opacity:0}to{opacity:1}}`}</style>
       <div className="animate-pulse">
         <div className="h-6 w-48 rounded-md bg-well" />
@@ -20,7 +22,7 @@ export default function AppLoading() {
           ))}
         </div>
       </div>
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t("common.loading")}</span>
     </div>
   );
 }

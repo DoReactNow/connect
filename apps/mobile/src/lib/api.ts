@@ -1,5 +1,6 @@
 import { API_URL } from "./config";
 import { authClient } from "./auth-client";
+import { t } from "./i18n/core";
 
 export class ApiError extends Error {
   /** `raw`: the server's own error text (e.g. "not found"), kept for code that checks it; `message` is for people. */
@@ -8,19 +9,20 @@ export class ApiError extends Error {
   }
 }
 
-export const OFFLINE_TEXT = "Can't reach Connect. Check your connection and try again.";
+/** In the person's language (English before sign-in). */
+export const offlineText = () => t("errors.offline");
 /** A server message that reads as a sentence for people ("Files can be up to 2 MB"), not a code word ("not found"). */
 const human = (m?: string | null): m is string => !!m && /^[A-Z]/.test(m) && /\s/.test(m.trim()) && !/^[A-Z0-9_]{3,} /.test(m) && m.length <= 200;
 /** Plain words for a failed request: the server's sentence when it sent one, else by status. */
 export function friendlyText(status: number, server?: string | null): string {
-  if (status === 0) return OFFLINE_TEXT;
-  if (status >= 500) return "Connect had a problem. Try again in a moment.";
+  if (status === 0) return offlineText();
+  if (status >= 500) return t("errors.server");
   if (human(server)) return server;
-  if (status === 401) return "Please sign in again.";
-  if (status === 403) return "You don't have access to this.";
-  if (status === 404) return "This was deleted or moved.";
-  if (status === 429) return "Too many tries — wait a moment.";
-  return "Something went wrong. Try again.";
+  if (status === 401) return t("errors.signIn");
+  if (status === 403) return t("errors.noAccess");
+  if (status === 404) return t("errors.gone");
+  if (status === 429) return t("errors.tooMany");
+  return t("errors.generic");
 }
 
 const TIMEOUT_MS = 30_000;
@@ -54,7 +56,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch (e) {
     if (init.signal?.aborted) throw e; // the caller cancelled it on purpose
-    throw new ApiError(0, OFFLINE_TEXT, e instanceof Error ? e.message : undefined);
+    throw new ApiError(0, offlineText(), e instanceof Error ? e.message : undefined);
+
   } finally {
     if (timer) clearTimeout(timer);
   }

@@ -3,7 +3,7 @@ import { Server } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { Redis } from "ioredis";
 import { jwtVerify } from "jose";
-import { convRoom, health, installCrashLogging, logError, PROTOCOL_VERSION, RealtimeEvent, rooms, type HelloPayload, type PresenceState } from "@connect/shared";
+import { convRoom, health, installCrashLogging, logError, PROTOCOL_VERSION, RealtimeEvent, rooms, type HelloPayload, type PresenceSetPayload, type PresenceState } from "@connect/shared";
 
 installCrashLogging("realtime");
 
@@ -46,6 +46,8 @@ io.use(async (socket, next) => {
     if (!payload.sub) return next(new Error("unauthorized"));
     socket.data.userId = payload.sub;
     socket.data.orgId = typeof payload.org === "string" ? payload.org : null;
+    socket.data.invisible = payload.inv === true;
+    socket.data.invisibleUntil = typeof payload.invUntil === "string" ? Date.parse(payload.invUntil) || null : null;
     next();
   } catch {
     next(new Error("unauthorized"));
@@ -53,12 +55,23 @@ io.use(async (socket, next) => {
 });
 
 // ---------- Presence: online / idle / offline per org (one realtime server; clients re-announce on reconnect) ----------
+// Invisible people (status "invisible", R2-3) are reported as offline to everyone but themselves —
+// in PresenceList and PresenceUpdate. They say so in their token (inv) and with PresenceSet { invisible } when it changes.
 const presence = new Map<string, Map<string, { sockets: Set<string>; idle: Set<string> }>>(); // org → user → sockets
+const invisible = new Map<string, Map<string, { until: number | null; timer?: ReturnType<typeof setTimeout> }>>(); // org → user → until
 
-function stateOf(orgId: string, userId: string): PresenceState {
+function realState(orgId: string, userId: string): PresenceState {
   const u = presence.get(orgId)?.get(userId);
   if (!u || !u.sockets.size) return "offline";
   return u.idle.size === u.sockets.size ? "idle" : "online";
+}
+function isInvisible(orgId: string, userId: string) {
+  const v = invisible.get(orgId)?.get(userId);
+  return !!v && (v.until == null || v.until > Date.now());
+}
+/** What others see. */
+function stateOf(orgId: string, userId: string): PresenceState {
+  return isInvisible(orgId, userId) ? "offline" : realState(orgId, userId);
 }
 function setPresence(orgId: string, userId: string, fn: (u: { sockets: Set<string>; idle: Set<string> }) => void) {
   const before = stateOf(orgId, userId);
@@ -71,6 +84,23 @@ function setPresence(orgId: string, userId: string, fn: (u: { sockets: Set<strin
   const after = stateOf(orgId, userId);
   if (after !== before) io.to(rooms.org(orgId)).emit(RealtimeEvent.PresenceUpdate, { userId, state: after });
 }
+/** Turn invisibility on/off (until = when it ends by itself; null = until changed). */
+function setInvisible(orgId: string, userId: string, on: boolean, until: number | null) {
+  const before = stateOf(orgId, userId);
+  let org = invisible.get(orgId);
+  if (!org) invisible.set(orgId, (org = new Map()));
+  const old = org.get(userId);
+  if (old?.timer) clearTimeout(old.timer);
+  if (on && (until == null || until > Date.now())) {
+    const v: { until: number | null; timer?: ReturnType<typeof setTimeout> } = { until };
+    // "Clear after" ended it: show the real state again (capped so the timer stays valid; a later reconnect re-checks)
+    if (until != null) v.timer = setTimeout(() => setInvisible(orgId, userId, false, null), Math.min(until - Date.now() + 500, 2 ** 31 - 1));
+    org.set(userId, v);
+  } else org.delete(userId);
+  if (!org.size) invisible.delete(orgId);
+  const after = stateOf(orgId, userId);
+  if (after !== before) io.to(rooms.org(orgId)).emit(RealtimeEvent.PresenceUpdate, { userId, state: after });
+}
 
 io.on("connection", (socket) => {
   const userId = socket.data.userId as string;
@@ -78,6 +108,8 @@ io.on("connection", (socket) => {
   void socket.join(rooms.user(userId));
   if (orgId) {
     void socket.join(rooms.org(orgId));
+    // The newest token says whether I'm invisible (set before announcing the socket, so I never flash online)
+    setInvisible(orgId, userId, socket.data.invisible === true, socket.data.invisibleUntil ?? null);
     setPresence(orgId, userId, (u) => u.sockets.add(socket.id));
   }
   const hello: HelloPayload = { protocol: PROTOCOL_VERSION, server: "realtime", userId, time: new Date().toISOString() };
@@ -87,12 +119,17 @@ io.on("connection", (socket) => {
   socket.on(RealtimeEvent.PresenceList, (_: unknown, ack?: (r: Record<string, PresenceState>) => void) => {
     if (typeof ack !== "function" || !orgId) return;
     const out: Record<string, PresenceState> = {};
-    for (const uid of presence.get(orgId)?.keys() ?? []) out[uid] = stateOf(orgId, uid);
+    for (const uid of presence.get(orgId)?.keys() ?? []) {
+      const st = uid === userId ? realState(orgId, uid) : stateOf(orgId, uid); // I still see myself
+      if (st !== "offline") out[uid] = st;
+    }
     ack(out);
   });
-  socket.on(RealtimeEvent.PresenceSet, (p: { state?: string }) => {
+  socket.on(RealtimeEvent.PresenceSet, (p: PresenceSetPayload) => {
     if (!orgId) return;
-    setPresence(orgId, userId, (u) => (p?.state === "idle" ? u.idle.add(socket.id) : u.idle.delete(socket.id)));
+    // { invisible }: my own status changed to / from Invisible (only ever about the sender)
+    if (typeof p?.invisible === "boolean") setInvisible(orgId, userId, p.invisible, p.until ? Date.parse(p.until) || null : null);
+    if (p?.state === "idle" || p?.state === "online") setPresence(orgId, userId, (u) => (p.state === "idle" ? u.idle.add(socket.id) : u.idle.delete(socket.id)));
   });
 
   // Conversation rooms (typing): the web app hands out a 10-minute token per conversation the person can read.
@@ -117,10 +154,18 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
-    if (orgId) setPresence(orgId, userId, (u) => {
-      u.sockets.delete(socket.id);
-      u.idle.delete(socket.id);
-    });
+    if (orgId) {
+      setPresence(orgId, userId, (u) => {
+        u.sockets.delete(socket.id);
+        u.idle.delete(socket.id);
+      });
+      // Last device gone: forget the invisible flag (the next token brings it back)
+      if (!presence.get(orgId)?.has(userId)) {
+        const v = invisible.get(orgId)?.get(userId);
+        if (v?.timer) clearTimeout(v.timer);
+        invisible.get(orgId)?.delete(userId);
+      }
+    }
   });
 });
 

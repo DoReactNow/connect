@@ -1,5 +1,6 @@
 "use client";
 
+import type { MyStatus } from "./status-menu";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -9,8 +10,9 @@ import { Icon, type IconName } from "./icons";
 import { NotificationBell, RailBadge } from "./notification-bell";
 import { OrgSwitcher } from "./org-switcher";
 import { UserMenu } from "./user-menu";
+import { useT } from "@/lib/i18n/client";
 
-type Status = { status: string; text: string | null; emoji: string | null };
+type Status = MyStatus;
 
 /**
  * The left icon rail from the Claude Design boards (design/generator/main.py → rail): organisation, then Home,
@@ -28,6 +30,7 @@ export function AppRail(props: {
   badges: { tasks: number; leads: number };
 }) {
   const path = usePathname();
+  const t = useT();
   // The Tasks / Leads numbers come from the server with the page: when a task or lead changes (here or on another
   // device), re-render the page data shortly after so the badges stay right (a short wait groups bursts of changes)
   const router = useRouter();
@@ -56,19 +59,19 @@ export function AppRail(props: {
   );
   const guest = props.role === "guest";
   return (
-    <nav aria-label="Primary" className="hidden w-16 flex-none flex-col items-center gap-1.5 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
+    <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1.5 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
       <OrgSwitcher current={props.org} variant="rail" />
       <span aria-hidden className="my-2 h-px w-7 bg-border" />
-      {item("/", "home", "Home", on("/"))}
-      {item("/chat", "chat", "Chats", on("/chat"))}
-      {!guest && item("/tasks", "tasks", "Tasks", on("/tasks"), props.badges.tasks)}
-      {props.leadsOn && item("/leads", "target", "Leads", on("/leads"), props.badges.leads)}
+      {item("/", "home", t("nav.home"), on("/"))}
+      {item("/chat", "chat", t("nav.chats"), on("/chat"))}
+      {!guest && item("/tasks", "tasks", t("nav.tasks"), on("/tasks"), props.badges.tasks)}
+      {props.leadsOn && item("/leads", "target", t("nav.leads"), on("/leads"), props.badges.leads)}
       <NotificationBell variant="rail" />
-      {props.isManager && item("/team", "users", "People", on("/team"))}
-      {props.isAdmin && item("/settings/integrations", "apps", "Apps", on("/settings/integrations") || on("/settings/api"))}
+      {props.isManager && item("/team", "users", t("nav.people"), on("/team"))}
+      {props.isAdmin && item("/settings/integrations", "apps", t("nav.apps"), on("/settings/integrations") || on("/settings/api"))}
       <span className="flex-1" />
-      {item("/support", "help", "Help", on("/support"))}
-      {item(props.isAdmin ? "/settings" : "/settings/profile", "settings", "Settings", on("/settings") && !on("/settings/integrations") && !on("/settings/api"))}
+      {item("/support", "help", t("nav.help"), on("/support"))}
+      {item(props.isAdmin ? "/settings" : "/settings/profile", "settings", t("nav.settings"), on("/settings") && !on("/settings/integrations") && !on("/settings/api"))}
       <div className="mt-1.5">
         <UserMenu name={props.user.name} email={props.user.email} role={props.role} isAdmin={props.isAdmin} leadsOn={props.leadsOn} status={props.status} variant="rail" />
       </div>

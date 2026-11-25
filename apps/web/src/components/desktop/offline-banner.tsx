@@ -10,10 +10,12 @@ import { Icon } from "@/components/icons";
 import { useRealtime } from "@/components/realtime-provider";
 import { btn } from "@/components/ui";
 import { setTopSpace } from "./bridge";
+import { useT } from "@/lib/i18n/client";
 
 const BANNER = 40;
 
 export function OfflineBanner() {
+  const tr = useT();
   const { socket, status } = useRealtime();
   const [online, setOnline] = useState(true);
   const [left, setLeft] = useState(8);
@@ -87,9 +89,9 @@ export function OfflineBanner() {
       <div role="status" className="connect-offline fixed inset-x-0 top-[var(--connect-bar,0px)] z-[55] flex h-10 items-center gap-2.5 border-b border-border bg-warn-tint px-5 text-[13px] font-semibold text-warning">
         <Icon name="alert" size={16} strokeWidth={2} />
         {/* No outbox yet, so we don't promise that messages queue up — they can be sent again once back online. */}
-        <span className="min-w-0 flex-1 truncate">You’re offline — messages can’t send until you reconnect.</span>
-        <span className="tnum font-medium">{checking ? "Checking…" : `Retrying in ${left}s`}</span>
-        <button type="button" disabled={checking} onClick={() => void retry()} className={`${btn.secondary} h-7 px-3 text-[12px]`}>Retry now</button>
+        <span className="min-w-0 flex-1 truncate">{tr("nav.desktop.offline")}</span>
+        <span className="tnum font-medium">{checking ? tr("nav.desktop.checking") : tr("nav.desktop.retryingIn", { count: left })}</span>
+        <button type="button" disabled={checking} onClick={() => void retry()} className={`${btn.secondary} h-7 px-3 text-[12px] whitespace-nowrap`}>{tr("nav.desktop.retryNow")}</button>
       </div>
     );
 
@@ -97,7 +99,7 @@ export function OfflineBanner() {
     return (
       <div role="status" className="pointer-events-none fixed top-[calc(var(--connect-top,0px)+18px)] left-1/2 z-[55] flex h-[34px] -translate-x-1/2 items-center gap-2 rounded-full bg-text px-3.5 text-[13px] font-semibold text-bg shadow-overlay">
         <Icon name="loader" size={15} strokeWidth={2.2} className="animate-spin" />
-        Reconnecting…
+        {tr("nav.desktop.reconnecting")}
       </div>
     );
 

@@ -15,6 +15,8 @@ import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { KeyboardLift } from "@/components/keyboard-lift";
+import { useT } from "@/lib/i18n";
+
 
 /**
  * Thread (design MThread): header "Thread" with the #channel under it, the first message on white, "N replies",
@@ -24,6 +26,7 @@ import { KeyboardLift } from "@/components/keyboard-lift";
 export default function Thread() {
   const { id, channel } = useLocalSearchParams<{ id: string; channel?: string }>();
   const c = useTheme();
+  const t = useT();
   const { me } = useMe();
   const uid = me?.user.id;
   const people = usePeople();
@@ -44,15 +47,17 @@ export default function Thread() {
       setReplies(r.replies);
       setFollowing(r.following ?? null);
       setLoadError(null);
-    }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : "This thread was deleted, or you no longer have access to it."));
+    }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : t("thread.gone")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, attempt]);
   // Opened from a notification: look up the channel name for the subtitle.
   useEffect(() => {
     if (where || !root) return;
     void api<{ conversations: { id: string; kind: string; name: string | null }[] }>("/api/chat/conversations").then((r) => {
       const cv = r.conversations.find((x) => x.id === root.conversationId);
-      if (cv) setWhere(cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : "Direct message");
+      if (cv) setWhere(cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : t("thread.directMessage"));
     }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [where, root]);
   useRealtime<ChatMessagePayload>(RealtimeEvent.ChatMessage, (m) => {
     if (m.id === id) setRoot(m);
@@ -77,20 +82,20 @@ export default function Thread() {
     rpc("chat.followThread", id, next).catch(() => setFollowing(!next));
   };
   // Same wording as the web: the channel's name, or "the conversation" in a DM / group
-  const alsoLabel = where ? (isChannel ? where.replace(/^# /, "#") : "the conversation") : null;
+  const alsoLabel = where ? (isChannel ? where.replace(/^# /, "#") : t("thread.theConversation")) : null;
   return (
     <Screen style={{ backgroundColor: c.well }}>
       <Stack.Screen
         options={{
           headerShown: true,
-          title: "Thread",
+          title: t("thread.title"),
           headerTitle: () => (
             <View style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
-              <T size={17} weight="700">Thread</T>
+              <T size={17} weight="700">{t("thread.title")}</T>
               {where ? <T size={12} tone="text2" numberOfLines={1}>{where.replace(/^# /, "#")}</T> : null}
             </View>
           ),
-          headerRight: following === null ? undefined : () => <Chip label={following ? "Following" : "Follow"} icon="bell" on={following} onPress={toggleFollow} />,
+          headerRight: following === null ? undefined : () => <Chip label={following ? t("thread.following") : t("thread.follow")} icon="bell" on={following} onPress={toggleFollow} />,
         }}
       />
       <KeyboardLift iosOffset={100} insetInside>
@@ -98,13 +103,13 @@ export default function Thread() {
           data={replies}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ paddingBottom: 10 }}
-          ListEmptyComponent={!root && loadError ? <Empty title="Couldn't open this thread" body={loadError} action={{ label: "Try again", onPress: () => setAttempt((n) => n + 1) }} /> : undefined}
+          ListEmptyComponent={!root && loadError ? <Empty title={t("thread.couldntOpen")} body={loadError} action={{ label: t("common.tryAgain"), onPress: () => setAttempt((n) => n + 1) }} /> : undefined}
           ListHeaderComponent={root ? (
             <View>
               <View style={{ backgroundColor: c.surface, borderBottomWidth: 1, borderColor: c.border, paddingTop: 4, paddingBottom: 10 }}>
                 <MessageRow m={root} me={uid} name={people.name} presence={root.authorId ? presenceOf(root.authorId) : null} onReact={react} onLongPress={menu} />
               </View>
-              <T tone="text2" size={13} weight="700" style={{ paddingHorizontal: 16, paddingTop: 10 }}>{replies.length} {replies.length === 1 ? "reply" : "replies"}</T>
+              <T tone="text2" size={13} weight="700" style={{ paddingHorizontal: 16, paddingTop: 10 }}>{t("chat.replies", { count: replies.length })}</T>
             </View>
           ) : undefined}
           ListFooterComponent={<TypingLine names={typingIds.map((u) => people.name(u).split(" ")[0]!)} />}
@@ -120,7 +125,7 @@ export default function Thread() {
             <View style={{ width: 16, height: 16, borderRadius: 4, borderWidth: alsoSend ? 0 : 1.5, borderColor: c.border2, backgroundColor: alsoSend ? c.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
               {alsoSend ? <Icon name="check" size={12} color={c.onBrand} strokeWidth={2.6} /> : null}
             </View>
-            <T size={13} tone="text2">Also send to <T size={13} weight="600">{alsoLabel}</T></T>
+            <T size={13} tone="text2" numberOfLines={1} style={{ flexShrink: 1 }}>{t("thread.alsoSendTo")}<T size={13} weight="600">{alsoLabel}</T></T>
           </Pressable>
         ) : null}
         {root && (
@@ -128,12 +133,13 @@ export default function Thread() {
             key={editing?.id ?? "new"}
             conversationId={root.conversationId}
             threadRootId={root.id}
-            placeholder="Reply…"
+            placeholder={t("thread.replyPlaceholder")}
             editing={editing}
             allowTask={false}
             onTyping={ping}
             onCancelEdit={() => setEditing(null)}
-            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : "Bot", text: plainLine(quoting.body, people.name) } : null}
+            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"),
+ text: plainLine(quoting.body, people.name) } : null}
             onCancelQuote={() => setQuoting(null)}
             onSend={async (body, attachmentIds) => {
               if (editing) {

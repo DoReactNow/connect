@@ -6,11 +6,13 @@ import { Icon } from "../icons";
 import { STATUS, dayKey, fmtDue, useTasks } from "./task-ui";
 import { useTimePrefs } from "@/components/time-prefs";
 import { daysIntoWeek, weekdayLabels } from "@/lib/time-format";
+import { useT } from "@/lib/i18n/client";
 
 /** Month view in the viewer's time zone; weeks start on their chosen day. */
 export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
   const { tz, openTask } = useTasks();
-  const { weekStart } = useTimePrefs();
+  const { weekStart, locale } = useTimePrefs();
+  const tr = useT();
   const todayKey = dayKey(new Date(), tz);
   const [y0, m0] = todayKey.split("-").map(Number) as [number, number];
   const [ym, setYm] = useState({ y: y0, m: m0 });
@@ -33,18 +35,18 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
     // Design board "Project calendar"
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => move(-1)} aria-label="Previous month" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="right" size={16} className="rotate-180" /></button>
-        <h3 className="min-w-[130px] text-center text-[16px] font-bold">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" })}</h3>
-        <button type="button" onClick={() => move(1)} aria-label="Next month" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="right" size={16} /></button>
-        <button type="button" onClick={() => setYm({ y: y0, m: m0 })} className="ml-1 inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover">Today</button>
+        <button type="button" onClick={() => move(-1)} aria-label={tr("tasks.prevMonth")} className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="right" size={16} className="rotate-180" /></button>
+        <h3 className="min-w-[130px] text-center text-[16px] font-bold">{first.toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })}</h3>
+        <button type="button" onClick={() => move(1)} aria-label={tr("tasks.nextMonth")} className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="right" size={16} /></button>
+        <button type="button" onClick={() => setYm({ y: y0, m: m0 })} className="ml-1 inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover">{tr("tasks.today")}</button>
         <span className="flex-1" />
-        {([["bg-offline", "To do"], ["bg-info", "In progress"], ["bg-away", "In review"], ["bg-online", "Done"], ["bg-danger", "Overdue"]] as const).map(([c, l]) => (
+        {([["bg-offline", tr("tasks.status.todo")], ["bg-info", tr("tasks.status.in_progress")], ["bg-away", tr("tasks.status.in_review")], ["bg-online", tr("tasks.status.done")], ["bg-danger", tr("tasks.overdue")]] as const).map(([c, l]) => (
           <span key={l} className="inline-flex items-center gap-1.5 text-[12px] text-text2"><span className={`h-2 w-2 rounded-full ${c}`} />{l}</span>
         ))}
       </div>
       <div className="overflow-hidden rounded-[14px] border border-border">
         <div className="grid grid-cols-7 border-b border-border bg-well text-[12px] font-semibold text-text2">
-          {weekdayLabels(weekStart).map((d) => <div key={d} className="px-2.5 py-2">{d}</div>)}
+          {weekdayLabels(weekStart, locale).map((d) => <div key={d} className="px-2.5 py-2">{d}</div>)}
         </div>
         <div className="grid grid-cols-7">
           {cells.map((k, i) => {
@@ -68,7 +70,7 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
                   {items.length > 2 && (
                     <li>
                       <button type="button" onClick={() => setOpenDay(openDay === k ? null : k)} aria-expanded={openDay === k} className="pl-1.5 text-[11px] font-semibold text-brand-text hover:underline">
-                        {openDay === k ? "Show less" : `+${items.length - 2} more`}
+                        {openDay === k ? tr("tasks.showLess") : tr("tasks.moreCount", { count: items.length - 2 })}
                       </button>
                     </li>
                   )}
@@ -78,7 +80,7 @@ export function TaskCalendar({ tasks }: { tasks: TaskRow[] }) {
           })}
         </div>
       </div>
-      <p className="mt-2 text-[12px] text-muted">Dates in your time zone</p>
+      <p className="mt-2 text-[12px] text-muted">{tr("tasks.calendarTz")}</p>
     </div>
   );
 }

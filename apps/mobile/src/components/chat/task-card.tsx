@@ -9,6 +9,7 @@ import { fmtDue } from "@/lib/dates";
 import { useMe, usePeople } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
+import { useT } from "@/lib/i18n";
 
 type Card = { id: string; key: string; title: string; status: string; priority: string; dueAt: string | null; dueAllDay: boolean; assigneeIds: string[]; requiresReview: boolean };
 // Small cache so scrolling back through a chat doesn't refetch every card (refreshed on live task changes).
@@ -20,6 +21,7 @@ const cache = new Map<string, Card | false>();
  */
 export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; taskKey?: string; fallbackTitle?: string }) {
   const c = useTheme();
+  const tt = useT();
   const { me } = useMe();
   const people = usePeople();
   const ref = taskId || taskKey || "";
@@ -44,7 +46,7 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
   useRealtime<{ id?: string }>(RealtimeEvent.TaskChanged, (p) => {
     if (p?.id && (p.id === taskId || (d && p.id === d.id))) load();
   });
-  if (d === false) return <View style={{ marginTop: 4, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.well }}><Text style={{ color: c.muted, fontSize: 13 }}>Task {taskKey} — you don’t have access, or it was deleted.</Text></View>;
+  if (d === false) return <View style={{ marginTop: 4, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.well }}><Text style={{ color: c.muted, fontSize: 13 }}>{tt("chat.taskNoAccess", { key: taskKey })}</Text></View>;
   const t = d;
   const done = t?.status === "done";
   const bar = !t ? c.border : done ? c.online : t.status === "in_review" ? c.away : t.status === "in_progress" ? c.info : t.status === "blocked" ? c.danger : c.offline;
@@ -52,9 +54,9 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
   const tz = me?.timezone ?? "Asia/Kolkata";
   const who = t?.assigneeIds[0];
   const open = () => router.push({ pathname: "/task/[key]", params: { key: t?.key ?? taskKey ?? ref } });
-  const markDone = () => t && void rpc("task.status", t.id, "done").then(load).catch((e: unknown) => Alert.alert("Couldn't update", e instanceof Error ? e.message : "Try again"));
+  const markDone = () => t && void rpc("task.status", t.id, "done").then(load).catch((e: unknown) => Alert.alert(tt("common.couldntUpdate"), e instanceof Error ? e.message : tt("common.tryAgain")));
   return (
-    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`Task ${t?.key ?? taskKey}: ${t?.title ?? fallbackTitle ?? ""}`}
+    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={tt("chat.taskA11y", { key: t?.key ?? taskKey, title: t?.title ?? fallbackTitle ?? "" })}
       style={{ marginTop: 4, flexDirection: "row", borderRadius: 12, overflow: "hidden", borderWidth: 1, borderColor: c.border, backgroundColor: c.raised, width: 290, maxWidth: "100%" }}>
       <View style={{ width: 4, backgroundColor: bar }} />
       <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
@@ -65,21 +67,22 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
           {t ? <StatusPill status={t.status} /> : null}
         </View>
         <Text style={{ fontSize: 15, fontWeight: "700", lineHeight: 20, color: done ? c.text2 : c.text, textDecorationLine: done ? "line-through" : "none" }} numberOfLines={3}>
-          {t?.title ?? fallbackTitle ?? "Loading…"}
+          {t?.title ?? fallbackTitle ?? tt("chat.loadingDots")}
         </Text>
         {t && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               {who ? <Avatar id={who} name={people.name(who)} size={20} /> : null}
-              <Text style={{ fontSize: 13, color: c.text2 }} numberOfLines={1}>{who ? `${people.name(who)}${t.assigneeIds.length > 1 ? ` +${t.assigneeIds.length - 1}` : ""}` : "Unassigned"}</Text>
+              <Text style={{ fontSize: 13, color: c.text2 }} numberOfLines={1}>{who ? `${people.name(who)}${t.assigneeIds.length > 1 ? ` +${t.assigneeIds.length - 1}` : ""}` : tt("chat.unassigned")}</Text>
             </View>
             {t.dueAt ? <Pill icon="calendar" label={fmtDue(t.dueAt, t.dueAllDay, tz)} tone={done ? "success" : late ? "danger" : "warning"} /> : null}
           </View>
         )}
         {t && (
           <View style={{ flexDirection: "row", gap: 6, justifyContent: "flex-end" }}>
-            <Btn label="Open" kind="g" height={32} size={13} onPress={open} />
-            {!done && t.status !== "in_review" && <Btn label={t.requiresReview ? "Send for review" : "Mark done"} kind="p" icon="check" height={32} size={13} onPress={markDone} />}
+            <Btn label={tt("common.open")} kind="g" height={32} size={13} onPress={open} />
+            {!done && t.status !== "in_review" && <Btn label={tt(t.requiresReview ? "chat.sendForReview" : "chat.markDone")}
+ kind="p" icon="check" height={32} size={13} onPress={markDone} />}
           </View>
         )}
       </View>

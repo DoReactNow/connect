@@ -15,6 +15,7 @@ import { MeProvider, PAUSE_TEXT, useMe } from "@/lib/me";
 import { handlePushResponse, registerForPush } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { RealtimeProvider } from "@/lib/realtime";
+import { setLanguage } from "@/lib/i18n/core";
 
 // Store screenshots from a test build: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar.
 // (Release builds never show it.)
@@ -90,6 +91,9 @@ function Root({ themeReady }: { themeReady: boolean }) {
   }, [isPending, themeReady]);
   if (isPending || !themeReady) return null;
   const signedIn = !!session;
+  // Sign-in screens are English (the server doesn't know the person yet); MeProvider sets their language after
+  if (!signedIn) setLanguage("en");
+
   // One stack; guards decide which screens exist (sign-in / blocked by IP rules / the app).
   const stack = (
     <Stack screenOptions={{ headerShown: false, headerBackTitle: "Back", headerTransparent: false }}>

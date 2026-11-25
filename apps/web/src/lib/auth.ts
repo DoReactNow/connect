@@ -3,6 +3,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { expo } from "@better-auth/expo";
 import { emailOTP, organization, twoFactor } from "better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { sso } from "@better-auth/sso";
 import { and, asc, eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { logError } from "@connect/shared";
@@ -67,6 +69,48 @@ function twoStep() {
   return tf;
 }
 
+// ---------- Single sign-on (R2-8, @better-auth/sso) ----------
+
+/** SSO provider ids, trusted for linking to an existing account with the same email. Only owners can add providers,
+ *  only for their organisation's own domains (Settings → Single sign-on), so their email claims can be trusted. */
+let ssoIdsCache: { at: number; ids: string[] } | null = null;
+async function ssoProviderIds() {
+  if (ssoIdsCache && Date.now() - ssoIdsCache.at < 60_000) return ssoIdsCache.ids;
+  const rows = await db.select({ id: schema.ssoProviders.providerId }).from(schema.ssoProviders);
+  ssoIdsCache = { at: Date.now(), ids: rows.map((r) => r.id) };
+  return ssoIdsCache.ids;
+}
+export const clearSsoCache = () => void (ssoIdsCache = null);
+
+/** Is there any SSO provider at all (shows "Continue with SSO" on the sign-in page)? */
+export async function ssoAvailable() {
+  return (await ssoProviderIds()).length > 0;
+}
+
+const domainOf = (email: unknown) => (typeof email === "string" ? email.trim().toLowerCase().split("@")[1] ?? "" : "");
+
+/**
+ * "Require SSO for this domain": people with that email domain can't sign in with a code or a password — except
+ * the organisation's owners, so a broken identity provider can't lock everyone out (same idea as D09).
+ */
+async function ssoRequiredFor(email: unknown): Promise<boolean> {
+  const domain = domainOf(email);
+  if (!domain) return false;
+  const rows = await db.select({ orgId: schema.ssoProviders.organizationId, domain: schema.ssoProviders.domain }).from(schema.ssoProviders).where(eq(schema.ssoProviders.requireSso, true));
+  const hit = rows.find((r) => r.domain.split(",").map((d) => d.trim().toLowerCase()).includes(domain));
+  if (!hit?.orgId) return false;
+  const u = await db.query.users.findFirst({ where: eq(schema.users.email, String(email).trim().toLowerCase()), columns: { id: true } });
+  if (u) {
+    const m = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, hit.orgId), eq(schema.members.userId, u.id)), columns: { role: true } });
+    if (m?.role === "owner") return false;
+  }
+  return true;
+}
+
+const CODE_OR_PASSWORD = new Set(["/sign-in/email", "/sign-in/email-otp", "/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/email-otp/reset-password"]);
+// Provider set-up goes only through Settings → Single sign-on (server code checks owner + verified domain first).
+const SSO_ADMIN_PATHS = ["/sso/register", "/sso/update-provider", "/sso/delete-provider", "/sso/request-domain-verification", "/sso/verify-domain"];
+
 export const auth = betterAuth({
   appName: "Connect",
   baseURL: process.env.BETTER_AUTH_URL,
@@ -89,6 +133,7 @@ export const auth = betterAuth({
       member: schema.members,
       invitation: schema.invitations,
       twoFactor: schema.twoFactors,
+      ssoProvider: schema.ssoProviders,
     },
   }),
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 }, // 30 days unused; "last used" refreshed hourly (Settings → Security → Session timeout reads it)
@@ -96,7 +141,7 @@ export const auth = betterAuth({
   // people still join by invite / company domain with an email code; anyone can then set a password with
   // "Forgot / set password" (email code → new password).
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 8, maxPasswordLength: 128, revokeSessionsOnPasswordReset: true },
-  account: { accountLinking: { enabled: true, trustedProviders: ["google", "microsoft", "email-otp"] } },
+  account: { accountLinking: { enabled: true, trustedProviders: async () => ["google", "microsoft", "email-otp", ...(await ssoProviderIds())] } },
   socialProviders: socialProviders(),
   rateLimit: {
     enabled: true,
@@ -132,8 +177,19 @@ export const auth = betterAuth({
       roles,
       allowUserToCreateOrganization: false, // orgs are created by seed/admin until self-serve sign-up (Phase 6)
     }),
+    // SAML / OIDC single sign-on (R2-8). New people join their org through autoJoinByDomain (organization_domains),
+    // not the plugin's own provisioning, so the default role and audit log stay the same as for email sign-ups.
+    sso({ organizationProvisioning: { disabled: true }, providersLimit: 20 }),
     nextCookies(), // must be last
   ],
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      const path = ctx.path ?? "";
+      if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in Connect → Settings → Single sign-on" });
+      if (CODE_OR_PASSWORD.has(path) && (await ssoRequiredFor((ctx.body as { email?: unknown } | undefined)?.email)))
+        throw new APIError("FORBIDDEN", { message: "Your company signs in with single sign-on. Use “Continue with SSO”." });
+    }),
+  },
   databaseHooks: {
     user: {
       create: {

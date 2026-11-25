@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { btn, field } from "./ui";
+import { useT } from "@/lib/i18n/client";
 
 type ConfirmOpts = { title: string; body?: React.ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
 type PromptOpts = { title: string; body?: React.ReactNode; label?: string; initial?: string; placeholder?: string; confirmLabel?: string; required?: boolean };
@@ -51,6 +52,7 @@ export function DialogHost() {
 }
 
 function DialogBox({ req, onDone }: { req: Req; onDone: (v: boolean | string | null) => void }) {
+  const t = useT();
   const boxRef = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState(req.kind === "prompt" ? req.initial ?? "" : "");
   const cancel = () => onDone(req.kind === "confirm" ? false : null);
@@ -79,7 +81,7 @@ function DialogBox({ req, onDone }: { req: Req; onDone: (v: boolean | string | n
     }
   };
   const danger = req.kind === "confirm" && req.danger;
-  const label = req.confirmLabel ?? (req.kind === "prompt" ? "Save" : danger ? "Delete" : "OK");
+  const label = req.confirmLabel ?? (req.kind === "prompt" ? t("common.save") : danger ? t("common.delete") : t("common.ok"));
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/30 p-4 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
       <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby={req.body ? "dlg-body" : undefined} onKeyDown={onKey}
@@ -93,7 +95,7 @@ function DialogBox({ req, onDone }: { req: Req; onDone: (v: boolean | string | n
           </label>
         )}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={cancel} className={`${btn.secondary} h-9 px-3.5 text-[13px]`}>{(req.kind === "confirm" && req.cancelLabel) || "Cancel"}</button>
+          <button type="button" onClick={cancel} className={`${btn.secondary} h-9 px-3.5 text-[13px] whitespace-nowrap`}>{(req.kind === "confirm" && req.cancelLabel) || t("common.cancel")}</button>
           <button type="button" data-autofocus onClick={ok} disabled={req.kind === "prompt" && req.required !== false && !value.trim()}
             className={danger ? "inline-flex h-9 items-center justify-center rounded-md bg-danger px-3.5 text-[13px] font-semibold text-white transition-opacity hover:opacity-90" : `${btn.primary} h-9 px-3.5 text-[13px]`}>
             {label}

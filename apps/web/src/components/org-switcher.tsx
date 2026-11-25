@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Icon } from "./icons";
+import { useT } from "@/lib/i18n/client";
 
 function initials(name: string) {
   return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -21,6 +22,7 @@ const pill = "tnum inline-flex h-[18px] min-w-[18px] items-center justify-center
  */
 export function OrgSwitcher({ current, variant = "bar" }: { current: { id: string; name: string }; variant?: "bar" | "rail" }) {
   const router = useRouter();
+  const t = useT();
   const { data: authOrgs } = authClient.useListOrganizations();
   const [orgs, setOrgs] = useState<Org[] | null>(null);
   const [open, setOpen] = useState(false);
@@ -65,7 +67,7 @@ export function OrgSwitcher({ current, variant = "bar" }: { current: { id: strin
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={variant === "rail" ? `Switch organisation: ${current.name}${elsewhere ? `, ${elsewhere} unread in other organisations` : ""}` : undefined}
+        aria-label={variant === "rail" ? `${t("nav.orgSwitchLabel", { name: current.name })}${elsewhere ? `, ${t("nav.orgUnreadElsewhere", { count: elsewhere })}` : ""}` : undefined}
         title={variant === "rail" ? current.name : undefined}
         className={variant === "rail"
           ? "relative inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-brand text-[14px] font-extrabold text-on-brand hover:bg-brand-hover"
@@ -88,8 +90,8 @@ export function OrgSwitcher({ current, variant = "bar" }: { current: { id: strin
         )}
       </button>
       {open && (
-        <div role="menu" aria-label="Switch organisation" className={`absolute z-40 w-[320px] max-w-[calc(100vw-24px)] rounded-2xl border border-border bg-surface p-2 shadow-overlay dark:bg-raised ${variant === "rail" ? "top-0 left-full ml-2" : "left-0 mt-2"}`}>
-          <div className="px-2.5 pt-2 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Your organisations</div>
+        <div role="menu" aria-label={t("nav.switchOrg")} className={`absolute z-40 w-[320px] max-w-[calc(100vw-24px)] rounded-2xl border border-border bg-surface p-2 shadow-overlay dark:bg-raised ${variant === "rail" ? "top-0 left-full ml-2" : "left-0 mt-2"}`}>
+          <div className="px-2.5 pt-2 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{t("nav.yourOrgs")}</div>
           {list.map((o) => {
             const cur = o.id === current.id;
             return (
@@ -98,19 +100,19 @@ export function OrgSwitcher({ current, variant = "bar" }: { current: { id: strin
                 <span className={`inline-flex h-9 w-9 flex-none items-center justify-center rounded-[10px] text-[13px] font-extrabold ${cur ? "bg-brand text-on-brand" : tone(o.id)}`}>{initials(o.name)}</span>
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-[14px] font-bold text-text">{o.name}</span>
-                  <span className="tnum truncate text-[12px] text-text2">{o.slug}{o.members ? ` · ${o.members} ${o.members === 1 ? "member" : "members"}` : ""}</span>
+                  <span className="tnum truncate text-[12px] text-text2">{o.slug}{o.members ? ` · ${t("nav.members", { count: o.members })}` : ""}</span>
                 </span>
-                {!cur && o.unread > 0 && <span className={pill} aria-label={`${o.unread} unread`}>{o.unread > 99 ? "99+" : o.unread}</span>}
+                {!cur && o.unread > 0 && <span className={pill} aria-label={t("nav.unread", { count: o.unread })}>{o.unread > 99 ? "99+" : o.unread}</span>}
                 {cur && <Icon name="check" size={16} strokeWidth={2} className="text-brand-text" />}
               </button>
             );
           })}
           <div role="separator" className="my-1.5 h-px bg-border" />
           <Link href="/create-organisation" role="menuitem" onClick={() => setOpen(false)} className="flex h-[38px] w-full items-center gap-3 rounded-[10px] px-2.5 text-[14px] text-text hover:bg-hover">
-            <Icon name="userplus" size={17} className="text-text2" />Join another organisation
+            <Icon name="userplus" size={17} className="text-text2" />{t("nav.joinOrg")}
           </Link>
           <Link href="/create-organisation" role="menuitem" onClick={() => setOpen(false)} className="flex h-[38px] w-full items-center gap-3 rounded-[10px] px-2.5 text-[14px] text-text hover:bg-hover">
-            <Icon name="plus" size={17} className="text-text2" />Create organisation
+            <Icon name="plus" size={17} className="text-text2" />{t("nav.createOrgShort")}
           </Link>
         </div>
       )}

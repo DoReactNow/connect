@@ -1,5 +1,6 @@
 import { Alert, Linking, Platform } from "react-native";
 import { showSheet } from "./sheet";
+import { t } from "./i18n/core";
 
 /**
  * Call a customer (decision 4): offer RingCentral when it's installed, the phone's dialer, and — on Android — the
@@ -14,12 +15,13 @@ export async function callNumber(phone: string, after?: () => void) {
       await Linking.openURL(url);
       after?.();
     } catch {
-      Alert.alert("Couldn't start the call", "That calling app isn't available on this phone.");
+      Alert.alert(t("lead.couldntCall"), t("lead.noCallApp"));
     }
   };
   const options: { label: string; url: string }[] = [];
   if (hasRc || Platform.OS === "android") options.push({ label: "RingCentral", url: rc });
-  options.push({ label: Platform.OS === "ios" ? "Phone" : "Phone / other calling app", url: `tel:${num}` });
+  options.push({ label: Platform.OS === "ios" ? t("lead.phoneApp") : t("lead.phoneOther"), url: `tel:${num}` });
   if (options.length === 1) return open(options[0]!.url);
-  showSheet(`Call ${phone} with…`, options.map((o) => ({ label: o.label, icon: "call" as const, onPress: () => void open(o.url) })));
+  showSheet(t("lead.callWith", { phone }),
+ options.map((o) => ({ label: o.label, icon: "call" as const, onPress: () => void open(o.url) })));
 }

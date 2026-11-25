@@ -12,6 +12,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
     "@better-auth/expo": "1.7.27",
+    "@better-auth/sso": "1.7.27",
     "@connect/db": "workspace:*",
     "@connect/shared": "workspace:*",
     "@connect/tokens": "workspace:*",

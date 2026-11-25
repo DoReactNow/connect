@@ -6,10 +6,12 @@ import { Icon } from "@/components/icons";
 import { Logo } from "@/components/logo";
 import { btn } from "@/components/ui";
 import { desktop } from "./bridge";
+import { useT } from "@/lib/i18n/client";
 
 const KEY = "connect-update-later";
 
 export function UpdateCard() {
+  const tr = useT();
   const [version, setVersion] = useState<string | null>(null);
 
   useEffect(() => {
@@ -43,18 +45,18 @@ export function UpdateCard() {
       <div className="flex gap-3">
         <Logo size={40} withName={false} />
         <div className="min-w-0 flex-1">
-          <div id="update-title" className="text-[15px] font-bold">Connect {version} is ready</div>
-          <div id="update-body" className="mt-0.5 text-[13px] leading-[19px] text-text2">The new version installs when Connect restarts.</div>
+          <div id="update-title" className="text-[15px] font-bold">{tr("nav.desktop.updateReady", { version })}</div>
+          <div id="update-body" className="mt-0.5 text-[13px] leading-[19px] text-text2">{tr("nav.desktop.updateBody")}</div>
         </div>
-        <button type="button" aria-label="Dismiss" onClick={later} className="-mt-1 -mr-1 inline-flex h-[26px] w-[26px] items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text">
+        <button type="button" aria-label={tr("common.dismiss")} onClick={later} className="-mt-1 -mr-1 inline-flex h-[26px] w-[26px] items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text">
           <Icon name="x" size={14} />
         </button>
       </div>
       <div className="mt-3.5 flex gap-2">
-        <button type="button" onClick={() => desktop()?.restartToUpdate?.()} className={`${btn.primary} h-[34px] flex-1 px-3 text-[13px]`}>Restart to update</button>
-        <button type="button" onClick={later} className={`${btn.secondary} h-[34px] px-4 text-[13px]`}>Later</button>
+        <button type="button" onClick={() => desktop()?.restartToUpdate?.()} className={`${btn.primary} h-[34px] flex-1 px-3 text-[13px] whitespace-nowrap`}>{tr("nav.desktop.restartToUpdate")}</button>
+        <button type="button" onClick={later} className={`${btn.secondary} h-[34px] px-4 text-[13px] whitespace-nowrap`}>{tr("nav.desktop.later")}</button>
       </div>
-      <div className="mt-2.5 text-[12px] text-muted">Restart takes a few seconds.</div>
+      <div className="mt-2.5 text-[12px] text-muted">{tr("nav.desktop.restartTakes")}</div>
     </div>
   );
 }

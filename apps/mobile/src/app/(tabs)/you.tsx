@@ -3,19 +3,21 @@ import { useEffect, useState } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
-import { Avatar, Group, Pill, Row, TopBar } from "@/components/kit";
+import { Avatar, Group, Pill, PresenceDot, Row, TopBar } from "@/components/kit";
 import { Screen } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
-import { liveStatusText, PAUSE_TEXT, pausedUntil, useMe } from "@/lib/me";
+import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useMe } from "@/lib/me";
 import { registerForPush, setAppBadge, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { fmtTime } from "@/lib/dates";
+import { clearCache } from "@/lib/cache";
+import { getAppearancePrefs, setAppearancePrefs } from "@/lib/appearance-prefs";
+import { LANG_NAME, LANGS, useT } from "@/lib/i18n";
 
-const ROLES: Record<string, string> = { owner: "Owner", admin: "Admin", manager: "Manager", member: "Member", guest: "Guest" };
-const THEMES: Record<ThemePref, string> = { system: "System", light: "Light", dark: "Dark" };
+const ROLE_KEYS = ["owner", "admin", "manager", "member", "guest"];
 
 /**
  * You (design MYou): profile card with the status button, then grouped rows — custom status, Pause notifications,
@@ -23,16 +25,25 @@ const THEMES: Record<ThemePref, string> = { system: "System", light: "Light", da
  */
 export default function You() {
   const c = useTheme();
+  const t = useT();
   const { me, reload } = useMe();
+  const roleName = (r: string) => (ROLE_KEYS.includes(r) ? t(`you.roles.${r as "owner"}`) : r);
+  const themeName = (v: ThemePref) => t(`you.themes.${v}`);
   const appearance = useAppearance();
   const [health, setHealth] = useState<PushHealth | null>(null);
   useEffect(() => {
     void registerForPush().then(setHealth);
   }, []);
   if (!me) return <Screen />;
-  const fail = (e: unknown) => Alert.alert("Couldn't save", e instanceof Error ? e.message : "Try again");
+  const fail = (e: unknown) => Alert.alert(t("common.couldntSave"), e instanceof Error ? e.message : t("common.tryAgain"));
   const st = me.status.status;
-  const tone = st === "available" ? { bg: c.successTint, fg: c.success, dot: c.online, label: "Available" } : st === "away" ? { bg: c.warnTint, fg: c.warning, dot: c.away, label: "Away" } : { bg: c.dangerTint, fg: c.danger, dot: c.busy, label: "Do not disturb" };
+  // R2-3: Available, Away, Busy, Do not disturb, Invisible (others see me Offline)
+  const tone =
+    st === "away" ? { bg: c.warnTint, fg: c.warning, dot: "away" as const }
+    : st === "busy" || st === "dnd" ? { bg: c.dangerTint, fg: c.danger, dot: "busy" as const }
+    : st === "invisible" ? { bg: c.hover, fg: c.text2, dot: "invisible" as const }
+    : { bg: c.successTint, fg: c.success, dot: "online" as const };
+  const toneLabel = statusLabel(st);
   const custom = liveStatusText(me);
   const paused = pausedUntil(me);
   const tz = me.timezone;
@@ -49,93 +60,120 @@ export default function You() {
     return 24 * 60 - (Number(p.hour) * 60 + Number(p.minute)) + 8 * 60;
   };
   const pauseSheet = () =>
-    showSheet("Pause notifications", [
-      { label: "For 30 minutes", icon: "pause", onPress: () => pause(30) },
-      { label: "For 1 hour", icon: "pause", onPress: () => pause(60) },
-      { label: "For 3 hours", icon: "pause", onPress: () => pause(180) },
-      { label: "Until tomorrow morning", hint: "8:00 AM", icon: "moon", onPress: () => pause(untilMorning()) },
-      ...(paused ? [{ label: "Resume notifications", icon: "bell" as const, onPress: () => pause(null) }] : []),
-    ], { subtitle: "New-lead alerts still come through." });
+    showSheet(t("you.pauseNotifications"), [
+      { label: t("you.for30m"), icon: "pause", onPress: () => pause(30) },
+      { label: t("you.for1h"), icon: "pause", onPress: () => pause(60) },
+      { label: t("you.for3h"), icon: "pause", onPress: () => pause(180) },
+      { label: t("you.untilMorning"), hint: "8:00 AM", icon: "moon", onPress: () => pause(untilMorning()) },
+      ...(paused ? [{ label: t("you.resume"), icon: "bell" as const, onPress: () => pause(null) }] : []),
+    ], { subtitle: t("you.pauseSubtitle") });
   const issue = health && !health.registered;
   const healthSheet = () =>
     health?.registered
-      ? Alert.alert("Notifications are working", "This phone gets push notifications from Connect.")
-      : Alert.alert("Not receiving push", `${health?.reason ?? "Notifications are off."}${Platform.OS === "android" ? "\n\nXiaomi, Oppo, Vivo, Realme: also allow Connect to run in the background (Settings → Apps → Connect → Battery → No restrictions)." : ""}`, [
-          { text: "Not now", style: "cancel" },
-          { text: "Try again", onPress: () => void registerForPush().then(setHealth) },
-          { text: "Open Settings", onPress: () => void Linking.openSettings() },
+      ? Alert.alert(t("you.healthOk"), t("you.healthOkBody"))
+      : Alert.alert(t("you.notReceiving"), `${health?.reason ?? t("you.notificationsOff")}${Platform.OS === "android" ? `\n\n${t("you.androidBattery")}` : ""}`, [
+          { text: t("you.notNow"), style: "cancel" },
+          { text: t("common.tryAgain"), onPress: () => void registerForPush().then(setHealth) },
+          { text: t("you.openSettings"), onPress: () => void Linking.openSettings() },
         ]);
   const themeSheet = () =>
-    showSheet("Appearance", (["system", "light", "dark"] as ThemePref[]).map((v) => ({
-      label: THEMES[v],
+    showSheet(t("you.appearance"), (["system", "light", "dark"] as ThemePref[]).map((v) => ({
+      label: themeName(v),
       icon: v === "dark" ? "moon" as const : v === "light" ? "smile" as const : "monitor" as const,
       checked: appearance.pref === v,
       onPress: () => {
         appearance.setPref(v);
         void rpc("me.theme", v).then(() => reload()).catch(fail);
       },
-    })), { subtitle: "System follows your phone. The website uses this too." });
-  const orgSheet = () => showSheet("Switch organisation", me.orgs.map((o) => ({ label: o.name, icon: "building" as const, checked: o.id === me.org.id, right: ROLES[o.role], onPress: () => void authClient.organization.setActive({ organizationId: o.id }).then(() => reload()) })));
+    })), { subtitle: t("you.appearanceSubtitle") });
+  const prefSheet = <K extends "density" | "textSize" | "accent">(title: string, key: K, rpcName: string, options: { v: string; label: string }[]) =>
+    showSheet(title, options.map((o) => ({
+      label: o.label,
+      checked: ((me as unknown as Record<string, string | undefined>)[key] ?? options[key === "density" ? 0 : key === "textSize" ? 1 : 0]!.v) === o.v,
+      onPress: () => {
+        setAppearancePrefs({ ...getAppearancePrefs(), [key]: o.v });
+        void rpc(rpcName, o.v).then(() => reload()).catch(fail);
+      },
+    })), { subtitle: t("you.sameEverywhere") });
+  // Language (English / हिन्दी): saved on the account, then "me" reloads and the whole app switches
+  const lang = me.language === "hi" ? "hi" : "en";
+  const languageSheet = () =>
+    showSheet(t("you.language"), LANGS.map((v) => ({
+      label: LANG_NAME[v],
+      icon: "globe" as const,
+      checked: lang === v,
+      onPress: () => {
+        if (v === lang) return;
+        void rpc("me.language", v).then(() => reload()).catch((e: unknown) => Alert.alert(t("you.couldntChangeLanguage"), e instanceof Error ? e.message : t("common.tryAgain")));
+      },
+    })), { subtitle: t("you.languageSubtitle") });
+  const orgSheet = () => showSheet(t("you.switchOrg"), me.orgs.map((o) => ({ label: o.name, icon: "building" as const, checked: o.id === me.org.id, right: roleName(o.role), onPress: () => void authClient.organization.setActive({ organizationId: o.id }).then(() => reload()) })));
   const signOut = () =>
-    Alert.alert("Sign out of Connect?", "You’ll stop getting notifications on this phone.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: () => void unregisterPush().then(() => authClient.signOut()) },
+    Alert.alert(t("you.signOutAsk"), t("you.signOutBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("you.signOut"), style: "destructive", onPress: () => void unregisterPush().then(() => authClient.signOut()).then(() => clearCache()) },
     ]);
   // Delete my account (App Store / Google Play rule): signs out everywhere now; an admin removes the personal data
   const deleteAccount = () =>
     Alert.alert(
-      "Delete your account?",
-      "You’ll be signed out on every device and switched off in every organisation straight away. Your admin then removes your name, email, password, phones and profile — or it happens automatically after 30 days. Messages and tasks you wrote stay with your company as “Deleted user”.",
+      t("you.deleteAsk"),
+      t("you.deleteBody"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: "Delete my account",
+          text: t("you.deleteMine"),
           style: "destructive",
           onPress: () =>
             void rpc("me.deleteAccount")
               .then(() => setAppBadge(0))
               .then(() => authClient.signOut())
-              .catch((e: unknown) => Alert.alert("Couldn’t delete your account", e instanceof Error ? e.message : "Try again")),
+              .then(() => clearCache())
+              .catch((e: unknown) => Alert.alert(t("you.couldntDelete"), e instanceof Error ? e.message : t("common.tryAgain"))),
         },
       ],
     );
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
-        <TopBar title="You" />
+        <TopBar title={t("you.title")} />
         <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
           {/* Profile card: avatar with presence, name, role · organisation, status button */}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14, margin: 16, padding: 16, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
-            <Avatar id={me.user.id} name={me.user.name || me.user.email} size={60} presence={st === "away" ? "away" : st === "dnd" ? "busy" : "online"} />
+            <Avatar id={me.user.id} name={me.user.name || me.user.email} size={60} presence={tone.dot} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={{ color: c.text, fontSize: 19, fontWeight: "800" }} numberOfLines={1}>{me.user.name || me.user.email}</Text>
-              <Text style={{ color: c.text2, fontSize: 13 }} numberOfLines={1}>{ROLES[me.role] ?? me.role} · {me.org.name}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Status: ${tone.label}. Change`} onPress={() => router.push("/status")}
+              <Text style={{ color: c.text2, fontSize: 13 }} numberOfLines={1}>{roleName(me.role)} · {me.org.name}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("you.statusA11y", { label: toneLabel })} onPress={() => router.push("/status")}
                 style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, marginTop: 8, height: 30, paddingHorizontal: 12, borderRadius: 999, backgroundColor: tone.bg }}>
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone.dot }} />
-                <Text style={{ color: tone.fg, fontSize: 13, fontWeight: "700" }}>{tone.label}</Text>
+                <PresenceDot presence={tone.dot} size={10} ring={tone.bg} />
+                <Text style={{ color: tone.fg, fontSize: 13, fontWeight: "700" }}>{toneLabel}</Text>
                 <Icon name="down" size={14} color={tone.fg} strokeWidth={2} />
               </Pressable>
             </View>
           </View>
 
           <Group>
-            <Row icon="smile" label={custom && !paused ? `${me.status.emoji ? `${me.status.emoji} ` : ""}${custom}` : "Set a custom status"} onPress={() => router.push("/status")} />
-            <Row icon="pause" label="Pause notifications" right={paused ? `Until ${timeOf(paused)}` : "Off"} onPress={pauseSheet} last />
+            <Row icon="smile" label={custom && !paused ? `${me.status.emoji ? `${me.status.emoji} ` : ""}${custom === PAUSE_TEXT ? t("you.pausedText") : custom}` : t("you.setCustomStatus")} onPress={() => router.push("/status")} />
+            <Row icon="calendar" label={t("you.outOfOffice")} right={me.status.oooLabel ? t("you.untilDate", { date: me.status.oooLabel }) : t("common.off")} onPress={() => router.push("/out-of-office" as never)} />
+            <Row icon="pause" label={t("you.pauseNotifications")} right={paused ? t("you.untilDate", { date: timeOf(paused) }) : t("common.off")} onPress={pauseSheet} last />
           </Group>
           <Group>
-            <Row icon="bell" label="Notifications" onPress={() => router.push("/notification-settings" as never)} />
-            <Row icon="circlecheck" label="Notification health" right={health ? <Pill align="center" label={issue ? "1 issue" : "OK"} tone={issue ? "warning" : "success"} /> : undefined} onPress={healthSheet} />
-            <Row icon="moon" label="Appearance" right={THEMES[appearance.pref]} onPress={themeSheet} last />
+            <Row icon="bell" label={t("you.notifications")} onPress={() => router.push("/notification-settings" as never)} />
+            <Row icon="circlecheck" label={t("you.notificationHealth")} right={health ? <Pill align="center" label={issue ? t("you.oneIssue") : t("you.ok")} tone={issue ? "warning" : "success"} /> : undefined} onPress={healthSheet} />
+            <Row icon="globe" label={t("you.language")} right={LANG_NAME[lang]} onPress={languageSheet} />
+            <Row icon="moon" label={t("you.appearance")} right={themeName(appearance.pref)} onPress={themeSheet} />
+            <Row icon="settings" label={t("you.textSize")} right={t(`you.sizes.${me.textSize ?? "default"}`)} onPress={() => prefSheet(t("you.textSize"), "textSize", "me.textSize", (["small", "default", "large"] as const).map((v) => ({ v, label: t(`you.sizes.${v}`) })))} />
+            <Row icon="settings" label={t("you.accent")} right={t(`you.accents.${me.accent ?? "indigo"}`)} onPress={() => prefSheet(t("you.accent"), "accent", "me.accent", (["indigo", "blue", "green", "amber", "rose"] as const).map((v) => ({ v, label: t(`you.accents.${v}`) })))} last />
           </Group>
           <Group>
-            {me.orgs.length > 1 ? <Row icon="building" label="Switch organisation" right={`${me.orgs.length} orgs`} onPress={orgSheet} /> : null}
-            <Row icon="settings" label="Settings" hint="Time zone, password, two-step sign-in, app lock" onPress={() => router.push("/settings" as never)} />
-            <Row icon="help" label="Help & feedback" onPress={() => router.push("/help" as never)} last />
+            {me.orgs.length > 1 ? <Row icon="building" label={t("you.switchOrg")} right={t("you.nOrgs", { count: me.orgs.length })} onPress={orgSheet} /> : null}
+            <Row icon="settings" label={t("you.settings")} hint={t("you.settingsHint")} onPress={() => router.push("/settings" as never)} />
+            <Row icon="help" label={t("you.help")} onPress={() => router.push("/help" as never)} last />
           </Group>
           <Group>
-            <Row icon="logout" label="Sign out" danger onPress={signOut} />
-            <Row icon="x" label="Delete my account" danger onPress={deleteAccount} last />
+            <Row icon="logout" label={t("you.signOut")} danger onPress={signOut} />
+            <Row icon="x" label={t("you.deleteMine")} danger onPress={deleteAccount} last />
+
           </Group>
         </ScrollView>
       </SafeAreaView>

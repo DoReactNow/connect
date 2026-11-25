@@ -1,7 +1,8 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
+import { hasPermission } from "@connect/db/people";
 import {
   ChatError,
   createSection,
@@ -32,6 +33,7 @@ import {
 } from "@connect/db/chat";
 import { RealtimeEvent, rooms } from "@connect/shared";
 import { chatAction } from "@/lib/chat";
+import { setStatusAction, type StatusInput } from "../status-actions";
 
 export async function sendMessageAction(input: { conversationId: string; body: string; threadRootId?: string | null; attachmentIds?: string[]; clientId?: string; quoteId?: string | null; alsoToChannel?: boolean }) {
   const { conversationId, body, threadRootId, attachmentIds, clientId, quoteId, alsoToChannel } = input; // never pass internal fields through
@@ -44,7 +46,7 @@ export async function editMessageAction(messageId: string, body: string) {
   return chatAction(({ tx, fx, ctx }) => editMessage(tx, fx, messageId, ctx.user.id, body));
 }
 export async function deleteMessageAction(messageId: string) {
-  return chatAction(({ tx, fx, ctx }) => deleteMessage(tx, fx, messageId, ctx.user.id, isAdminRole(ctx.role)));
+  return chatAction(async ({ tx, fx, ctx }) => deleteMessage(tx, fx, messageId, ctx.user.id, isAdminRole(ctx.role) || (await hasPermission(tx, ctx.org.id, ctx.user.id, "delete_any_message"))));
 }
 export async function reactAction(messageId: string, emoji: string) {
   return chatAction(({ tx, fx, ctx }) => toggleReaction(tx, fx, messageId, ctx.user.id, emoji));
@@ -61,7 +63,10 @@ export async function myRemindersAction(messageId?: string | null) {
   return chatAction(({ tx, ctx }) => listMyReminders(tx, ctx.org.id, ctx.user.id, { messageId: messageId ? String(messageId) : undefined }));
 }
 export async function pinAction(messageId: string, pinned: boolean) {
-  return chatAction(({ tx, fx, ctx }) => setPinned(tx, fx, messageId, ctx.user.id, pinned));
+  return chatAction(async ({ tx, fx, ctx }) => {
+    if (!(await hasPermission(tx, ctx.org.id, ctx.user.id, "pin_messages"))) throw new ChatError("You can't pin messages here", 403);
+    return setPinned(tx, fx, messageId, ctx.user.id, pinned);
+  });
 }
 export async function markReadAction(conversationId: string, seq: number) {
   return chatAction(({ tx, fx, ctx }) => markRead(tx, fx, conversationId, ctx.user.id, Math.floor(seq)));
@@ -77,7 +82,11 @@ export async function forwardMessageAction(input: { messageId: string; conversat
   return r.ok ? { ok: true as const, data: { count: r.data.length } } : r;
 }
 export async function createChannelAction(input: { name: string; kind: "channel" | "private"; topic?: string; memberIds?: string[] }) {
-  const r = await chatAction(({ tx, fx, ctx }) => createChannel(tx, fx, { ...input, organizationId: ctx.org.id, createdBy: ctx.user.id, creatorRole: ctx.role }));
+  const r = await chatAction(async ({ tx, fx, ctx }) => {
+    // Custom roles (R2-5): "Create channels" can be switched off for a role (Settings → Chat can still limit it to admins)
+    if (!(await hasPermission(tx, ctx.org.id, ctx.user.id, "create_channels"))) throw new ChatError("Your role can’t create channels — ask an admin", 403);
+    return createChannel(tx, fx, { ...input, organizationId: ctx.org.id, createdBy: ctx.user.id, creatorRole: ctx.role });
+  });
   if (r.ok) {
     const { org, user } = await import("@/lib/session").then((m) => m.requireOrg());
     await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "chat.channel_created", targetType: "conversation", targetId: r.data.id, data: { name: r.data.name, kind: r.data.kind } });
@@ -189,19 +198,9 @@ export async function removeMemberAction(conversationId: string, userId: string)
   });
 }
 
-/** Availability + custom status (shown next to your name). */
-export async function setMyStatusAction(input: { status: "available" | "away" | "dnd"; text?: string | null; emoji?: string | null; expiresInMinutes?: number | null }) {
-  return chatAction(async ({ tx, fx, ctx }) => {
-    if (!["available", "away", "dnd"].includes(input.status)) throw new ChatError("Unknown status");
-    const text = input.text?.trim().slice(0, 80) || null;
-    const expires = input.expiresInMinutes ? new Date(Date.now() + Math.min(input.expiresInMinutes, 60 * 24 * 14) * 60000) : null;
-    const values = { status: input.status, statusText: text, statusEmoji: input.emoji?.slice(0, 8) || null, statusExpiresAt: text ? expires : null, updatedAt: new Date() };
-    await tx
-      .insert(schema.memberStatus)
-      .values({ organizationId: ctx.org.id, userId: ctx.user.id, ...values })
-      .onConflictDoUpdate({ target: [schema.memberStatus.organizationId, schema.memberStatus.userId], set: values });
-    fx.emits.push({ rooms: [rooms.org(ctx.org.id)], event: RealtimeEvent.PresenceUpdate, payload: { userId: ctx.user.id, custom: { status: values.status, text, emoji: values.statusEmoji, expiresAt: expires?.toISOString() ?? null } } });
-  });
+/** Availability + custom status (shown next to your name). Kept for the phone's "me.status" and older callers — see status-actions.ts. */
+export async function setMyStatusAction(input: StatusInput) {
+  return setStatusAction(input);
 }
 
 // ───── Drafts that follow you between devices + custom sidebar sections (web + phone) ─────
@@ -225,4 +224,116 @@ export async function moveSectionAction(id: string, dir: number) {
 /** Put a conversation in one of my sections (null = back to Channels / Direct messages). */
 export async function setConversationSectionAction(conversationId: string, sectionId: string | null) {
   return chatAction(({ tx, fx, ctx }) => setConversationSection(tx, fx, ctx.org.id, ctx.user.id, String(conversationId), sectionId ? String(sectionId) : null));
+}
+
+// ───── Round 2: scheduled send, polls, edit history, translate, file links, custom emoji (web + phone) ─────
+
+/** Schedule a text message: when = "30m" | "tomorrow" | "monday" | "local:YYYY-MM-DDTHH:mm" (my time zone) | ISO. */
+export async function scheduleMessageAction(input: { conversationId: string; body: string; when: string; threadRootId?: string | null }) {
+  const { scheduleMessage } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => scheduleMessage(tx, fx, { conversationId: String(input.conversationId), authorId: ctx.user.id, body: String(input.body ?? ""), when: String(input.when ?? ""), threadRootId: input.threadRootId ? String(input.threadRootId) : null }));
+}
+/** My scheduled messages (waiting + recently failed), optionally for one conversation. */
+export async function myScheduledAction(conversationId?: string | null) {
+  const { listScheduled } = await import("@connect/db/chat");
+  return chatAction(({ tx, ctx }) => listScheduled(tx, ctx.org.id, ctx.user.id, { conversationId: conversationId ? String(conversationId) : undefined }));
+}
+export async function updateScheduledAction(id: string, patch: { body?: string; when?: string }) {
+  const { updateScheduled } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => updateScheduled(tx, fx, ctx.user.id, String(id), { body: patch?.body !== undefined ? String(patch.body) : undefined, when: patch?.when ? String(patch.when) : undefined }));
+}
+export async function cancelScheduledAction(id: string) {
+  const { cancelScheduled } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => cancelScheduled(tx, fx, ctx.user.id, String(id)));
+}
+export async function sendScheduledNowAction(id: string) {
+  const { sendScheduledNow } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => sendScheduledNow(tx, fx, ctx.user.id, String(id)));
+}
+
+/** New poll: 2–10 answers, optional several answers / anonymous / closing time (ISO). */
+export async function createPollAction(input: { conversationId: string; question: string; options: string[]; multiple?: boolean; anonymous?: boolean; closesAt?: string | null }) {
+  const { createPoll } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) =>
+    createPoll(tx, fx, {
+      conversationId: String(input.conversationId),
+      authorId: ctx.user.id,
+      question: String(input.question ?? ""),
+      options: Array.isArray(input.options) ? input.options.map(String) : [],
+      multiple: Boolean(input.multiple),
+      anonymous: Boolean(input.anonymous),
+      closesAt: input.closesAt ? String(input.closesAt) : null,
+    }),
+  );
+}
+/** My whole answer to a poll ([] takes my vote back). */
+export async function votePollAction(pollId: string, optionIds: string[]) {
+  const { votePoll } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => votePoll(tx, fx, String(pollId), ctx.user.id, Array.isArray(optionIds) ? optionIds.map(String) : []));
+}
+export async function closePollAction(pollId: string) {
+  const { closePoll } = await import("@connect/db/chat");
+  return chatAction(({ tx, fx, ctx }) => closePoll(tx, fx, String(pollId), ctx.user.id, isAdminRole(ctx.role)));
+}
+/** My own answers (needed for anonymous polls, where the results don't list voters). */
+export async function myPollVotesAction(pollId: string) {
+  const { getPollForViewer } = await import("@connect/db/chat");
+  return chatAction(({ tx, ctx }) => getPollForViewer(tx, String(pollId), ctx.user.id));
+}
+
+/** "edited" → every version of a message, newest first. */
+export async function messageEditsAction(messageId: string) {
+  const { listMessageEdits } = await import("@connect/db/chat");
+  return chatAction(({ tx, ctx }) => listMessageEdits(tx, String(messageId), ctx.user.id));
+}
+
+/** Translate a message for me (not saved, nobody else sees it). Only when the AI key is set. */
+export async function translateMessageAction(messageId: string, lang: string) {
+  const { aiConfigured, translateText, TRANSLATE_LANGS } = await import("@/lib/translate");
+  if (!aiConfigured()) return { ok: false as const, error: "Translation isn't set up on this server", status: 404 };
+  const l = (Object.hasOwn(TRANSLATE_LANGS, lang) ? lang : "en") as keyof typeof TRANSLATE_LANGS;
+  const r = await chatAction(async ({ tx, ctx }) => {
+    const { readableConversation } = await import("@connect/db/chat");
+    if (!/^[0-9a-f-]{36}$/i.test(String(messageId))) throw new ChatError("Message not found", 404);
+    const m = await tx.query.messages.findFirst({ where: eq(schema.messages.id, String(messageId)) });
+    if (!m || m.deletedAt || !m.body || !(await readableConversation(tx, m.conversationId, ctx.user.id))) throw new ChatError("Message not found", 404);
+    const { rateLimit } = await import("@/lib/rate-limit");
+    if (!(await rateLimit(`translate:${ctx.user.id}`, 30, 60)).ok) throw new ChatError("Too many translations — wait a minute", 429);
+    // Mentions → names (the reader sees names; the AI never needs ids)
+    const ids = [...m.body.matchAll(/<@([A-Za-z0-9_-]+)>/g)].map((x) => x[1]!);
+    const people = ids.length ? await tx.select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, ids)) : [];
+    const nm = new Map(people.map((p) => [p.id, p.name || p.email]));
+    return m.body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${nm.get(id) ?? "someone"}`);
+  });
+  if (!r.ok) return r;
+  const t = await translateText(r.data, l);
+  return t.ok ? { ok: true as const, data: { text: t.text, lang: l } } : { ok: false as const, error: t.error, status: 502 };
+}
+
+/** Phone: a 10-minute link to one file for the in-app browser (PDFs, voice messages). */
+export async function fileLinkAction(attachmentId: string) {
+  const { signFileLink } = await import("@/lib/file-links");
+  return chatAction(async ({ tx, ctx }) => {
+    const { readableConversation } = await import("@connect/db/chat");
+    const id = String(attachmentId);
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ChatError("File not found", 404);
+    const a = await tx.query.attachments.findFirst({ where: eq(schema.attachments.id, id) });
+    if (!a || (!a.messageId && a.uploaderId !== ctx.user.id) || !(await readableConversation(tx, a.conversationId, ctx.user.id))) throw new ChatError("File not found", 404);
+    return { url: await signFileLink(ctx.user.id, ctx.org.id, id) };
+  });
+}
+
+/** Owners/admins: remove a custom emoji (old messages then show :name: as text). */
+export async function deleteCustomEmojiAction(name: string) {
+  const { deleteCustomEmoji } = await import("@connect/db/chat");
+  const r = await chatAction(async ({ tx, ctx }) => {
+    if (!isAdminRole(ctx.role)) throw new ChatError("Only owners and admins can remove emoji", 403);
+    const key = await deleteCustomEmoji(tx, ctx.org.id, String(name));
+    return { key, orgId: ctx.org.id, userId: ctx.user.id };
+  });
+  if (!r.ok) return r;
+  const { removeFile } = await import("@/lib/storage");
+  await removeFile(r.data.key).catch(() => {});
+  await audit(getDb(), { organizationId: r.data.orgId, actorUserId: r.data.userId, action: "chat.emoji_deleted", targetType: "custom_emoji", targetId: String(name), data: { name: String(name) } });
+  return { ok: true as const, data: null };
 }

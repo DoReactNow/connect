@@ -6,7 +6,7 @@
  *  - Downloads: saved straight to the Downloads folder (never overwriting), a Downloads window
  *    (static/downloads.html, ⌘⇧J / Ctrl+Shift+J) with Open / Show in folder / Cancel, and a "Downloaded" notice.
  */
-import { app, BrowserWindow, clipboard, ipcMain, Menu, Notification, powerMonitor, session, shell, WebContentsView, type DownloadItem, type MenuItemConstructorOptions, type WebContents } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, Menu, Notification, powerMonitor, session, shell, webContents as allWebContents, WebContentsView, type DownloadItem, type MenuItemConstructorOptions, type Session, type WebContents } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,16 +17,22 @@ const toolPrefs = () => ({ preload: path.join(__dirname, "tools-preload.js"), co
 
 // ---------- settings (userData/settings.json) ----------
 
-type Settings = { openAtLogin?: boolean; spellLanguages?: string[] };
+export type Settings = {
+  openAtLogin?: boolean;
+  spellLanguages?: string[];
+  /** Accounts side by side (accounts.ts → normalizeAccounts); missing = one account in the default session. */
+  accounts?: unknown;
+  activeAccount?: string;
+};
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-function readSettings(): Settings {
+export function readSettings(): Settings {
   try {
     return JSON.parse(fs.readFileSync(settingsFile(), "utf8")) as Settings;
   } catch {
     return {};
   }
 }
-function writeSettings(s: Settings) {
+export function writeSettings(s: Settings) {
   try {
     fs.writeFileSync(settingsFile(), JSON.stringify(s));
   } catch {}
@@ -51,11 +57,26 @@ export function setSpellLanguages(codes: string[]) {
 }
 export function applySpellLanguages() {
   if (process.platform === "darwin") return;
-  const available = new Set(session.defaultSession.availableSpellCheckerLanguages);
-  const pick = spellLanguages().filter((c) => available.has(c));
-  try {
-    session.defaultSession.setSpellCheckerLanguages(pick.length ? pick : ["en-US"]);
-  } catch {}
+  for (const s of sessions()) {
+    const available = new Set(s.availableSpellCheckerLanguages);
+    const pick = spellLanguages().filter((c) => available.has(c));
+    try {
+      s.setSpellCheckerLanguages(pick.length ? pick : ["en-US"]);
+    } catch {}
+  }
+}
+
+// ---------- sessions (one per account; main.ts registers each) ----------
+
+const extraSessions = new Set<Session>();
+const sessions = () => [session.defaultSession, ...extraSessions];
+let downloadsReady = false;
+/** A new account's session: same spelling languages and the same Downloads handling as the default one. */
+export function registerSession(s: Session) {
+  if (s === session.defaultSession || extraSessions.has(s)) return;
+  extraSessions.add(s);
+  applySpellLanguages();
+  if (downloadsReady) watchDownloads(s);
 }
 
 /**
@@ -104,7 +125,8 @@ const idleListeners = new Set<(v: boolean) => void>();
 function setIdle(v: boolean) {
   if (v === idle) return;
   idle = v;
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("connect:idle", v);
+  // Every page, including the accounts' views inside the main window (they aren't windows of their own)
+  for (const wc of allWebContents.getAllWebContents()) if (!wc.isDestroyed()) wc.send("connect:idle", v);
   idleListeners.forEach((l) => l(v));
 }
 const check = () => setIdle(powerMonitor.getSystemIdleTime() >= IDLE_SECONDS || powerMonitor.getSystemIdleState(IDLE_SECONDS) === "locked");
@@ -150,6 +172,13 @@ export const startedHidden = () => process.argv.includes("--hidden") || (isMac &
 // ---------- find in page ----------
 
 const finders = new WeakMap<BrowserWindow, WebContentsView>();
+/** Which page the find bar searches (the active account's view in the main window, else the window itself). */
+const findTargets = new WeakMap<BrowserWindow, WebContents>();
+const watchedPages = new WeakSet<WebContents>();
+const pageOf = (win: BrowserWindow) => {
+  const p = findTargets.get(win);
+  return p && !p.isDestroyed() ? p : win.webContents;
+};
 const FIND_W = 360;
 const FIND_H = 48;
 
@@ -159,36 +188,46 @@ function place(win: BrowserWindow, view: WebContentsView) {
   view.setBounds({ x: Math.max(8, w - FIND_W - 16), y: process.platform === "win32" ? 160 : 124, width: FIND_W, height: FIND_H });
 }
 
-export function openFind(win: BrowserWindow | null) {
+export function openFind(win: BrowserWindow | null, target?: WebContents | null) {
   if (!win || win.isDestroyed()) return;
+  const old = pageOf(win);
+  const page = target && !target.isDestroyed() ? target : win.webContents;
+  if (old !== page) old.stopFindInPage("clearSelection"); // switched account since last time
+  findTargets.set(win, page);
   let view = finders.get(win);
   if (!view) {
     view = new WebContentsView({ webPreferences: toolPrefs() });
     view.setBackgroundColor("#00000000");
     finders.set(win, view);
-    const page = win.webContents;
     const v = view;
-    page.on("found-in-page", (_e, r) => {
-      if (!v.webContents.isDestroyed()) v.webContents.send("connect:find-result", { active: r.activeMatchOrdinal, matches: r.matches });
-    });
     win.on("resize", () => place(win, v));
-    page.on("did-start-navigation", (_e, _url, inPlace, isMainFrame) => {
-      if (isMainFrame && !inPlace) closeFind(win); // a new page: old matches are gone
-    });
     void v.webContents.loadFile(path.join(STATIC, "find.html"));
   }
-  if (!win.contentView.children.includes(view)) win.contentView.addChildView(view);
+  if (!watchedPages.has(page)) {
+    watchedPages.add(page);
+    page.on("found-in-page", (_e, r) => {
+      const v = finders.get(win);
+      if (v && !v.webContents.isDestroyed() && pageOf(win) === page) v.webContents.send("connect:find-result", { active: r.activeMatchOrdinal, matches: r.matches });
+    });
+    page.on("did-start-navigation", (_e, _url, inPlace, isMainFrame) => {
+      if (isMainFrame && !inPlace && pageOf(win) === page) closeFind(win); // a new page: old matches are gone
+    });
+  }
+  // Always the top view (an account view may have been added after the find bar)
+  if (win.contentView.children.includes(view)) win.contentView.removeChildView(view);
+  win.contentView.addChildView(view);
   place(win, view);
   view.webContents.focus();
   view.webContents.send("connect:find-focus");
 }
 
-function closeFind(win: BrowserWindow) {
+export function closeFind(win: BrowserWindow) {
   const view = finders.get(win);
-  if (!view) return;
-  if (!win.webContents.isDestroyed()) win.webContents.stopFindInPage("clearSelection");
-  if (win.contentView.children.includes(view)) win.contentView.removeChildView(view);
-  win.webContents.focus();
+  if (!view || !win.contentView.children.includes(view)) return;
+  const page = pageOf(win);
+  if (!page.isDestroyed()) page.stopFindInPage("clearSelection");
+  win.contentView.removeChildView(view);
+  page.focus();
 }
 
 const winOfFinder = (wc: WebContents) => BrowserWindow.getAllWindows().find((w) => finders.get(w)?.webContents === wc) ?? null;
@@ -198,13 +237,14 @@ ipcMain.on("connect:find", (e, raw: unknown) => {
   const o = (raw ?? {}) as { text?: unknown; forward?: unknown; next?: unknown };
   const text = typeof o.text === "string" ? o.text.slice(0, 200) : "";
   if (!win) return;
+  const page = pageOf(win);
   if (!text) {
-    win.webContents.stopFindInPage("clearSelection");
+    page.stopFindInPage("clearSelection");
     e.sender.send("connect:find-result", { active: 0, matches: 0 });
     return;
   }
   // Electron: findNext = "start a new search" (typing); false = go to the next / previous match (Enter, arrows)
-  win.webContents.findInPage(text, { forward: o.forward !== false, findNext: !o.next });
+  page.findInPage(text, { forward: o.forward !== false, findNext: !o.next });
 });
 ipcMain.on("connect:find-close", (e) => {
   const win = winOfFinder(e.sender);
@@ -238,11 +278,15 @@ function freePath(dir: string, name: string) {
   return p;
 }
 
-export function setupDownloads(mainWindow: () => BrowserWindow | null) {
-  try {
-    downloads.push(...(JSON.parse(fs.readFileSync(dlFile(), "utf8")) as Dl[]).filter((d) => d && typeof d.path === "string"));
-  } catch {}
-  session.defaultSession.on("will-download", (_e, item) => {
+let mainWindowOf: () => BrowserWindow | null = () => null;
+let activePageOf: () => WebContents | null = () => null;
+const downloadStartListeners = new Set<(wc: WebContents | null) => void>();
+/** Called with the page a download started from (main.ts closes an empty file-preview window). */
+export const onDownloadStart = (l: (wc: WebContents | null) => void) => downloadStartListeners.add(l);
+
+function watchDownloads(s: Session) {
+  s.on("will-download", (_e, item, wc) => {
+    downloadStartListeners.forEach((l) => l(wc ?? null));
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
     const target = freePath(app.getPath("downloads"), item.getFilename());
     item.setSavePath(target); // straight to Downloads, no save dialog (like Slack and Cliq)
@@ -264,7 +308,7 @@ export function setupDownloads(mainWindow: () => BrowserWindow | null) {
       d.doneAt = Date.now();
       saveDownloads();
       pushDownloads();
-      const w = mainWindow();
+      const w = mainWindowOf();
       if (state === "completed") {
         if (isMac) app.dock?.downloadFinished(target);
         if (Notification.isSupported() && !(w?.isFocused() ?? false)) {
@@ -272,10 +316,21 @@ export function setupDownloads(mainWindow: () => BrowserWindow | null) {
           n.on("click", () => shell.showItemInFolder(target));
           n.show();
         }
-        w?.webContents.send("connect:download-done", { id, name: d.name });
+        (activePageOf() ?? w?.webContents)?.send("connect:download-done", { id, name: d.name });
       }
     });
   });
+}
+
+/** mainWindow: for "is it focused"; activePage: the page that shows the small "Downloaded" notice. */
+export function setupDownloads(mainWindow: () => BrowserWindow | null, activePage?: () => WebContents | null) {
+  mainWindowOf = mainWindow;
+  if (activePage) activePageOf = activePage;
+  try {
+    downloads.push(...(JSON.parse(fs.readFileSync(dlFile(), "utf8")) as Dl[]).filter((d) => d && typeof d.path === "string"));
+  } catch {}
+  downloadsReady = true;
+  for (const s of sessions()) watchDownloads(s);
 
   ipcMain.handle("connect:downloads-list", () => downloads);
   ipcMain.on("connect:download-open", (_e, id: unknown) => {

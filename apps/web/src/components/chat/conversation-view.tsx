@@ -9,10 +9,11 @@ import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { Modal } from "../modal";
 import { btn, field } from "../ui";
-import { Avatar, convTitle, sidebarRooms, useChat, usePresenceOf, type ConvRow } from "./chat-shell";
+import { Avatar, convTitle, dotLabel, OooBadge, sidebarRooms, StatusDot, useChat, usePresenceOf, type ConvRow } from "./chat-shell";
 import { Composer } from "./composer";
 import { hoveredMessage, MessageItem, plainLine } from "./message-item";
 import { ProfilePanel } from "./profile-panel";
+import { addBookmarkFlow, BookmarksBar } from "./bookmarks-bar";
 import type { TaskRow } from "@connect/db/tasks";
 import { PeoplePicker } from "./new-conversation";
 import { TaskMetaProvider } from "../tasks/task-meta";
@@ -23,6 +24,16 @@ import { CreateTaskModal } from "../tasks/create-task-modal";
 import { useTaskList, useTasks } from "../tasks/task-ui";
 import { confirmDialog, promptDialog } from "../dialog";
 import { toast } from "../toast";
+import { useTimePrefs } from "../time-prefs";
+import { tNow, useT } from "@/lib/i18n/client";
+
+/** Fills {key}-style slots in a translated sentence with React nodes (e.g. bold keyboard hints). */
+function rich(text: string, nodes: Record<string, React.ReactNode>) {
+  return text.split(/(\{\w+\})/).map((part, i) => {
+    const m = /^\{(\w+)\}$/.exec(part);
+    return m && m[1] && m[1] in nodes ? <span key={i}>{nodes[m[1]]}</span> : part;
+  });
+}
 
 export interface ConversationInfo {
   id: string;
@@ -49,13 +60,13 @@ function upsert(list: ChatMessagePayload[], m: ChatMessagePayload) {
   return next.sort((a, b) => a.seq - b.seq);
 }
 
-const dayLabel = (iso: string) => {
+const dayLabel = (iso: string, locale = "en-IN") => {
   const d = new Date(iso);
   const today = new Date();
   const y = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return "Today";
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+  if (d.toDateString() === today.toDateString()) return tNow("common.today");
+  if (d.toDateString() === y.toDateString()) return tNow("common.yesterday");
+  return d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
 };
 
 export function ConversationView({ info, initial, pinned, focusId, openThreadId }: { info: ConversationInfo; initial: ChatMessagePayload[]; pinned: ChatMessagePayload[]; focusId?: string | null; openThreadId?: string | null }) {
@@ -63,6 +74,8 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const { me, names, people, conversations, markLocallyRead, setActive, refresh } = useChat();
   const presenceOf = usePresenceOf();
   const { socket } = useRealtime();
+  const t = useT();
+  const { locale } = useTimePrefs();
   const [messages, setMessages] = useState(initial);
   const [hasMore, setHasMore] = useState(initial.length >= 50);
   const [readSeqs, setReadSeqs] = useState(info.readSeqs);
@@ -283,11 +296,11 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const readers = myLast ? info.memberIds.filter((u) => u !== me.id && (readSeqs[u] ?? 0) >= myLast.seq) : [];
   const readLabel = myLast
     ? info.kind === "dm"
-      ? readers.length ? "Seen" : "Sent"
-      : readers.length ? `Seen by ${readers.length}` : "Sent"
+      ? readers.length ? t("chat.conv.seen") : t("chat.conv.sent")
+      : readers.length ? t("chat.conv.seenBy", { count: readers.length }) : t("chat.conv.sent")
     : null;
 
-  const typingNames = Object.keys(typing).map((u) => names.get(u)?.split(" ")[0] ?? "Someone");
+  const typingNames = Object.keys(typing).map((u) => names.get(u)?.split(" ")[0] ?? t("chat.someone"));
 
   const rendered = useMemo(() => {
     const out: React.ReactNode[] = [];
@@ -298,13 +311,13 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
         out.push(
           <div key={`d-${m.id}`} role="separator" className="my-3.5 flex items-center gap-3">
             <span className="h-px flex-1 bg-border" />
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-text2">{dayLabel(m.createdAt)}</span>
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-text2">{dayLabel(m.createdAt, locale)}</span>
             <span className="h-px flex-1 bg-border" />
           </div>,
         );
       if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
         dividerShown = true;
-        out.push(<div key={`n-${m.id}`} role="separator" aria-label="New messages" className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />New messages</div>);
+        out.push(<div key={`n-${m.id}`} role="separator" aria-label={t("chat.conv.newMessages")} className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />{t("chat.conv.newMessages")}</div>);
       }
       const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString());
       out.push(
@@ -314,7 +327,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
       prev = m;
     }
     return out;
-  }, [messages, me.id, focusId, myLast?.id, readLabel, openProfile]);
+  }, [messages, me.id, focusId, myLast?.id, readLabel, openProfile, t, locale]);
   const quiet = !hasMore && !messages.some((m) => m.kind !== "system");
 
   const tabCls = (t: typeof tab) => `inline-flex h-10 items-center gap-1.5 border-b-2 px-0.5 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
@@ -326,40 +339,42 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border">
         <header className="border-b border-border bg-surface px-5 pt-3.5">
           <div className="flex items-center gap-3">
-            <Link href="/chat" aria-label="Back to chats" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover md:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
-            {dmOther && <button type="button" onClick={() => openProfile(dmOther)} aria-label="Profile" className="rounded-full"><Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} /></button>}
+            <Link href="/chat" data-back-to-chats aria-label={t("chat.conv.backToChats")} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover md:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+            {dmOther && <button type="button" onClick={() => openProfile(dmOther)} aria-label={t("chat.conv.profile")} className="rounded-full"><Avatar person={people.get(dmOther)} size={32} presence={presenceOf(dmOther)} /></button>}
             <div className="min-w-0 flex-1">
               <h1 className="flex items-center gap-1.5 text-[18px] leading-6 font-bold">
-                {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span role="img" aria-label="Private" className="text-text2"><Icon name="lock" size={17} strokeWidth={2} /></span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
+                {!dmOther && (info.kind === "group" ? <Icon name="users" size={19} strokeWidth={2} className="text-text2" /> : info.kind === "private" ? <span role="img" aria-label={t("chat.conv.private")} className="text-text2"><Icon name="lock" size={17} strokeWidth={2} /></span> : <Icon name="hash" size={19} strokeWidth={2} className="text-text2" />)}
                 {dmOther ? <button type="button" onClick={() => openProfile(dmOther)} className="truncate hover:underline">{title}</button> : <span className="truncate">{title}</span>}
-                {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold text-muted">Archived</span>}
-                {conv?.muted && <span role="img" aria-label="Muted" title="Muted" className="text-muted"><Icon name="belloff" size={15} strokeWidth={2} /></span>}
+                {dmOther && <OooBadge userId={dmOther} />}
+                {info.archived && <span className="rounded-full bg-well px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap text-muted">{t("chat.conv.archived")}</span>}
+                {conv?.muted && <span role="img" aria-label={t("chat.conv.muted")} title={t("chat.conv.muted")} className="text-muted"><Icon name="belloff" size={15} strokeWidth={2} /></span>}
                 <ConversationOptions info={info} open={options} setOpen={setOptions} muted={conv?.muted ?? info.muted} onDetails={toggleDetails} />
               </h1>
               {info.topic && <p className="mt-0.5 truncate text-[13px] text-text2">{info.topic}</p>}
               {dmOther && !info.topic && <DmStatus userId={dmOther} />}
             </div>
-            <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label={`${info.memberIds.length} members`} className="hidden items-center gap-1.5 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover sm:inline-flex">
+            <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label={t("chat.conv.members", { count: info.memberIds.length })} className="hidden items-center gap-1.5 rounded-[10px] py-1 pr-2 pl-1 hover:bg-hover sm:inline-flex">
               <span className="flex -space-x-1.5">
                 {info.memberIds.slice(0, 3).map((u) => <span key={u} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(u)} size={26} /></span>)}
               </span>
               <span className="tnum text-[13px] font-semibold text-text2">{info.memberIds.length}</span>
             </button>
             <span className="flex gap-0.5">
-              <Link href={`/search?in=${info.id}`} aria-label="Search in this conversation" title="Search in this conversation" className={ib}><Icon name="search" size={18} /></Link>
-              <button type="button" onClick={() => setTab("pins")} aria-label="Pinned messages" title="Pinned" className={ib}><Icon name="pin" size={18} /></button>
-              {info.kind !== "dm" && <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label="Add people" title="Add people" className={ib}><Icon name="userplus" size={18} /></button>}
+              <Link href={`/search?in=${info.id}`} aria-label={t("chat.conv.searchIn")} title={t("chat.conv.searchIn")} className={ib}><Icon name="search" size={18} /></Link>
+              <button type="button" onClick={() => setTab("pins")} aria-label={t("chat.conv.pinnedMessages")} title={t("chat.conv.pinned")} className={ib}><Icon name="pin" size={18} /></button>
+              {info.kind !== "dm" && <button type="button" onClick={() => { setThread(null); setProfileId(null); setDetails(true); }} aria-label={t("chat.conv.addPeople")} title={t("chat.conv.addPeople")} className={ib}><Icon name="userplus" size={18} /></button>}
               {(() => {
                 const shown = dmOther ? Boolean(profileId) : details && !profileId;
-                return <button type="button" onClick={toggleDetails} aria-label={shown ? "Hide details panel" : "Show details panel"} aria-pressed={shown} title="Details" className={`${ib} ${shown ? "bg-tint text-brand-text hover:bg-tint hover:text-brand-text" : ""}`}><Icon name="panel" size={18} /></button>;
+                return <button type="button" onClick={toggleDetails} aria-label={shown ? t("chat.conv.hideDetails") : t("chat.conv.showDetails")} aria-pressed={shown} title={t("chat.conv.details")} className={`${ib} ${shown ? "bg-tint text-brand-text hover:bg-tint hover:text-brand-text" : ""}`}><Icon name="panel" size={18} /></button>;
               })()}
             </span>
           </div>
-          <div role="tablist" aria-label="Conversation views" className="mt-2 flex gap-[22px]">
-            <button type="button" role="tab" aria-selected={tab === "messages"} className={tabCls("messages")} onClick={() => setTab("messages")}>Messages</button>
-            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>Tasks {openTasks ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{openTasks}</span> : null}</button>
-            <button type="button" role="tab" aria-selected={tab === "files"} className={tabCls("files")} onClick={() => setTab("files")}>Files</button>
-            <button type="button" role="tab" aria-selected={tab === "pins"} className={tabCls("pins")} onClick={() => setTab("pins")}>Pins {pins.length ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{pins.length}</span> : null}</button>
+          <BookmarksBar conversationId={info.id} canAdd={info.isMember && !info.archived} />
+          <div role="tablist" aria-label={t("chat.conv.tabsAria")} className="mt-2 flex gap-[22px] overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
+            <button type="button" role="tab" aria-selected={tab === "messages"} className={tabCls("messages")} onClick={() => setTab("messages")}>{t("chat.conv.tabMessages")}</button>
+            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>{t("chat.conv.tabTasks")} {openTasks ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{openTasks}</span> : null}</button>
+            <button type="button" role="tab" aria-selected={tab === "files"} className={tabCls("files")} onClick={() => setTab("files")}>{t("chat.conv.tabFiles")}</button>
+            <button type="button" role="tab" aria-selected={tab === "pins"} className={tabCls("pins")} onClick={() => setTab("pins")}>{t("chat.conv.tabPins")} {pins.length ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{pins.length}</span> : null}</button>
           </div>
         </header>
 
@@ -368,7 +383,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             <div
               ref={scroller}
               role="log"
-              aria-label={`Messages in ${title}`}
+              aria-label={t("chat.conv.messagesIn", { name: title })}
               className="flex-1 overflow-y-auto bg-well px-4 pt-2 pb-3 sm:px-6"
               onScroll={(e) => {
                 const el = e.currentTarget;
@@ -377,7 +392,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
               }}
             >
               {hasMore ? (
-                <div className="py-3 text-center"><button type="button" onClick={() => void loadOlder()} className={`${btn.secondary} h-8 px-3 text-[13px]`}>Load earlier messages</button></div>
+                <div className="py-3 text-center"><button type="button" onClick={() => void loadOlder()} className={`${btn.secondary} h-8 px-3 text-[13px]`}>{t("chat.conv.loadEarlier")}</button></div>
               ) : (
                 <StartOfConversation info={info} title={title} quiet={quiet} onAddPeople={() => { setThread(null); setProfileId(null); setDetails(true); }} onProfile={dmOther ? () => openProfile(dmOther) : undefined} />
               )}
@@ -388,17 +403,17 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
                 {typingNames.length ? (
                   <>
                     <span aria-hidden className="flex gap-0.5">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted" style={{ animationDelay: `${i * 120}ms` }} />)}</span>
-                    <span><strong className="font-semibold">{typingNames.slice(0, 3).join(", ")}</strong> {typingNames.length > 1 ? "are" : "is"} typing…</span>
+                    <span><strong className="font-semibold">{typingNames.slice(0, 3).join(", ")}</strong> {typingNames.length > 1 ? t("chat.conv.areTyping") : t("chat.conv.isTyping")}</span>
                   </>
                 ) : null}
               </div>
               {info.archived ? (
-                <p className="rounded-md bg-well p-3 text-center text-[13px] text-muted">This channel is archived. You can read it, but not post.</p>
+                <p className="rounded-md bg-well p-3 text-center text-[13px] text-muted">{t("chat.conv.archivedNotice")}</p>
               ) : info.isMember ? (
                 <Composer
                   conversationId={info.id}
                   memberIds={info.memberIds}
-                  placeholder={`Message ${info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title}`}
+                  placeholder={t("chat.conv.messagePlaceholder", { name: info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title })}
                   onOptimistic={(m) => { atBottom.current = true; setMessages((l) => [...l, m]); }}
                   onSent={(m, clientId) => setMessages((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m) : l.filter((x) => x.clientId !== clientId)))}
                   autoFocus
@@ -416,7 +431,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
           <FilesTab conversationId={info.id} />
         ) : (
           <div className="flex-1 overflow-y-auto py-2">
-            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} onProfile={openProfile} />) : <p className="p-8 text-center text-[13px] text-muted">Nothing pinned yet. Hover a message, open More (…) and choose “Pin to conversation”.</p>}
+            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} onProfile={openProfile} />) : <p className="p-8 text-center text-[13px] text-muted">{t("chat.conv.noPins")}</p>}
           </div>
         )}
       </div>
@@ -427,7 +442,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
       {taskFrom && (
         <CreateTaskModal
           onClose={() => setTaskFrom(null)}
-          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? "Someone", where: where }}
+          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? t("chat.someone"), where: where }}
         />
       )}
     </div>
@@ -439,6 +454,7 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
   const router = useRouter();
   const { pinnedConvs, togglePinConv, refresh, sections, conversations } = useChat();
   const [sectionPick, setSectionPick] = useState(false);
+  const t = useT();
   const mySection = conversations.find((c) => c.id === info.id)?.section_id ?? null;
   const [, start] = useTransition();
   const ref = useRef<HTMLSpanElement>(null);
@@ -454,29 +470,30 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
   const pinnedHere = pinnedConvs.includes(info.id);
   return (
     <span ref={ref} className="relative inline-flex">
-      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Conversation options" className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={t("chat.options.aria")} className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
         <Icon name="down" size={15} strokeWidth={2} />
       </button>
       {open && (
         <div role="menu" className="absolute top-full left-0 z-30 mt-1 w-[230px] rounded-xl border border-border bg-raised p-1 text-left shadow-overlay">
-          {item(info.kind === "dm" ? "View profile" : "Details and members", onDetails)}
-          {info.isMember && item(pinnedHere ? "Unpin from chat list" : "Pin to top of chat list", () => togglePinConv(info.id))}
+          {item(info.kind === "dm" ? t("chat.options.viewProfile") : t("chat.options.detailsMembers"), onDetails)}
+          {info.isMember && item(pinnedHere ? t("chat.options.unpin") : t("chat.options.pin"), () => togglePinConv(info.id))}
           {info.isMember && (
             <button type="button" role="menuitem" onClick={() => setSectionPick(!sectionPick)} aria-expanded={sectionPick} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
-              <span className="flex-1">Move to section</span><Icon name={sectionPick ? "down" : "right"} size={14} className="text-muted" />
+              <span className="flex-1">{t("chat.options.moveToSection")}</span><Icon name={sectionPick ? "down" : "right"} size={14} className="text-muted" />
             </button>
           )}
           {info.isMember && sectionPick && (
             <div className="mb-1 ml-2 border-l border-border pl-1">
-              {sections.map((sec) => <span key={sec.id}>{item(`${mySection === sec.id ? "✓ " : ""}${sec.name}`, () => start(async () => { const r = await setConversationSectionAction(info.id, mySection === sec.id ? null : sec.id); if (!r.ok) toast.error(r.error, "Couldn’t move it — try again"); void refresh(); }))}</span>)}
-              {mySection && item("Back to the usual list", () => start(async () => { const r = await setConversationSectionAction(info.id, null); if (!r.ok) toast.error(r.error, "Couldn’t move it — try again"); void refresh(); }))}
-              {item("New section…", async () => { const n = await promptDialog({ title: "New section", label: "Section name", placeholder: "e.g. Night shift", confirmLabel: "Create" }); if (n?.trim()) start(async () => { const r = await createSectionAction(n); if (r.ok) await setConversationSectionAction(info.id, r.data.id); else toast.error(r.error); void refresh(); }); })}
+              {sections.map((sec) => <span key={sec.id}>{item(`${mySection === sec.id ? "✓ " : ""}${sec.name}`, () => start(async () => { const r = await setConversationSectionAction(info.id, mySection === sec.id ? null : sec.id); if (!r.ok) toast.error(r.error, t("chat.moveFailed")); void refresh(); }))}</span>)}
+              {mySection && item(t("chat.options.backToList"), () => start(async () => { const r = await setConversationSectionAction(info.id, null); if (!r.ok) toast.error(r.error, t("chat.moveFailed")); void refresh(); }))}
+              {item(t("chat.options.newSection"), async () => { const n = await promptDialog({ title: t("chat.options.newSectionTitle"), label: t("chat.sections.name"), placeholder: t("chat.options.sectionPlaceholder"), confirmLabel: t("common.create") }); if (n?.trim()) start(async () => { const r = await createSectionAction(n); if (r.ok) await setConversationSectionAction(info.id, r.data.id); else toast.error(r.error); void refresh(); }); })}
             </div>
           )}
-          {info.isMember && item(muted ? "Unmute" : "Mute (only @mentions notify)", () => start(async () => { const r = await muteAction(info.id, !muted); if (!r.ok) toast.error(r.error, muted ? "Couldn’t unmute — try again" : "Couldn’t mute — try again"); void refresh(); }))}
-          {item("Copy link", () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`).then(() => toast("Link copied", { tone: "success" }), () => toast("Couldn’t copy the link", { tone: "error" })))}
-          {item("Search in this conversation", () => router.push(`/search?in=${info.id}`))}
-          {info.isMember && info.kind !== "dm" && !info.isDefault && item("Leave", async () => { if (await confirmDialog({ title: "Leave this conversation?", body: "You can join again later if it’s a public channel.", confirmLabel: "Leave", danger: true })) start(async () => { const r = await leaveAction(info.id); if (r.ok) { void refresh(); router.push("/chat"); } else toast.error(r.error); }); }, true)}
+          {info.isMember && item(muted ? t("chat.options.unmute") : t("chat.options.mute"), () => start(async () => { const r = await muteAction(info.id, !muted); if (!r.ok) toast.error(r.error, muted ? t("chat.unmuteFailed") : t("chat.muteFailed")); void refresh(); }))}
+          {info.isMember && !info.archived && item(t("chat.options.addBookmark"), () => void addBookmarkFlow(info.id))}
+          {item(t("chat.options.copyLink"), () => void navigator.clipboard.writeText(`${location.origin}/chat/${info.id}`).then(() => toast(t("chat.linkCopied"), { tone: "success" }), () => toast(t("chat.copyLinkFailed"), { tone: "error" })))}
+          {item(t("chat.conv.searchIn"), () => router.push(`/search?in=${info.id}`))}
+          {info.isMember && info.kind !== "dm" && !info.isDefault && item(t("chat.options.leave"), async () => { if (await confirmDialog({ title: t("chat.options.leaveTitle"), body: t("chat.options.leaveBody"), confirmLabel: t("chat.options.leave"), danger: true })) start(async () => { const r = await leaveAction(info.id); if (r.ok) { void refresh(); router.push("/chat"); } else toast.error(r.error); }); }, true)}
         </div>
       )}
     </span>
@@ -486,14 +503,16 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
 /** Top of the history. A channel with no messages yet gets the design's empty state (p4.py → empties: icon tile + actions). */
 function StartOfConversation({ info, title, quiet, onAddPeople, onProfile }: { info: ConversationInfo; title: string; quiet: boolean; onAddPeople: () => void; onProfile?: () => void }) {
   const { names, isOrgAdmin, me } = useChat();
+  const t = useT();
+  const { locale } = useTimePrefs();
   const channel = info.kind === "channel" || info.kind === "private";
   const creator = names.get(info.createdBy ?? "") ?? null;
   const made = new Date(info.createdAt);
-  const madeLabel = made.toDateString() === new Date().toDateString() ? "today" : `on ${made.toLocaleDateString("en-IN", { day: "numeric", month: "long" })}`;
-  const heading = info.kind === "dm" ? `Your conversation with ${title}` : info.kind === "group" ? "This is the start of your group" : `This is the start of #${info.name}`;
+  const madeLabel = made.toDateString() === new Date().toDateString() ? t("chat.start.today") : t("chat.start.onDate", { date: made.toLocaleDateString(locale, { day: "numeric", month: "long" }) });
+  const heading = info.kind === "dm" ? t("chat.start.dmHeading", { name: title }) : info.kind === "group" ? t("chat.start.groupHeading") : t("chat.start.channelHeading", { name: info.name ?? "" });
   const body = info.topic ?? (channel
-    ? `${creator ? `${creator} created this channel ${madeLabel}. ` : ""}${info.kind === "channel" ? "Everyone in the organisation can find and join it." : "Only the people added can see it."} Share files, give feedback and track tasks here.`
-    : "Only the people here can see these messages.");
+    ? `${creator ? `${t("chat.start.createdBy", { name: creator, when: madeLabel })} ` : ""}${info.kind === "channel" ? t("chat.start.publicBody") : t("chat.start.privateBody")} ${t("chat.start.shareHere")}`
+    : t("chat.start.onlyPeopleHere"));
   const canAdmin = info.kind !== "dm" && (isOrgAdmin || info.myRole === "admin");
   if (!quiet)
     return (
@@ -512,10 +531,10 @@ function StartOfConversation({ info, title, quiet, onAddPeople, onProfile }: { i
       <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">{body}</p>
       <div className="mt-[18px] flex flex-wrap justify-center gap-2">
         {info.kind !== "dm" && info.isMember && (info.kind !== "private" || canAdmin) && (
-          <button type="button" onClick={onAddPeople} className={`${btn.primary} h-[34px] px-3.5 text-[13px]`}><Icon name="userplus" size={15} strokeWidth={2} />Add people</button>
+          <button type="button" onClick={onAddPeople} className={`${btn.primary} h-[34px] px-3.5 text-[13px]`}><Icon name="userplus" size={15} strokeWidth={2} />{t("chat.conv.addPeople")}</button>
         )}
-        {canAdmin && !info.topic && <button type="button" onClick={onAddPeople} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>Set a topic</button>}
-        {onProfile && info.memberIds.some((u) => u !== me.id) && <button type="button" onClick={onProfile} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View profile</button>}
+        {canAdmin && !info.topic && <button type="button" onClick={onAddPeople} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>{t("chat.start.setTopic")}</button>}
+        {onProfile && info.memberIds.some((u) => u !== me.id) && <button type="button" onClick={onProfile} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>{t("chat.options.viewProfile")}</button>}
       </div>
     </div>
   );
@@ -526,17 +545,22 @@ function DmStatus({ userId }: { userId: string }) {
   const presenceOf = usePresenceOf();
   const s = statuses[userId];
   const p = presenceOf(userId);
-  const label = p === "dnd" ? "Do not disturb" : p === "online" ? "Online" : p === "idle" ? "Away" : "Offline";
-  return <p className="text-[12px] text-text2">{label}{s?.text ? ` · ${s.emoji ?? ""} ${s.text}` : ""}</p>;
+  const label = dotLabel(p, tNow("chat.status.online"));
+  return (
+    <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-text2">
+      <span className="truncate">{label}{s?.text ? ` · ${s.emoji ?? ""} ${s.text}` : ""}</span>
+    </p>
+  );
 }
 
 function JoinBar({ conversationId, name, onJoined }: { conversationId: string; name: string; onJoined: () => void }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
   return (
     <div className="flex items-center justify-between gap-3 rounded-md bg-well p-3">
-      <span className="text-[13px] text-text2">You’re viewing #{name}.</span>
-      <button type="button" disabled={pending} onClick={() => start(async () => { const r = await joinChannelAction(conversationId); if (r.ok) onJoined(); else setError(r.error); })} className={`${btn.primary} h-9 px-4 text-sm`}>Join channel</button>
+      <span className="text-[13px] text-text2">{t("chat.join.viewing", { name })}</span>
+      <button type="button" disabled={pending} onClick={() => start(async () => { const r = await joinChannelAction(conversationId); if (r.ok) onJoined(); else setError(r.error); })} className={`${btn.primary} h-9 px-4 text-sm whitespace-nowrap`}>{t("chat.join.join")}</button>
       {error && <span className="text-[13px] text-danger">{error}</span>}
     </div>
   );
@@ -549,6 +573,7 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
   const [following, setFollowing] = useState<boolean | null>(null);
   const [taskFrom, setTaskFrom] = useState<ChatMessagePayload | null>(null);
   const { names, people } = useChat();
+  const t = useT();
   const [, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -589,26 +614,26 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
   }, [replies.length]);
   return (
     // Design p2.py → thread_panel: title + #channel, Following toggle, parent on the well, "N replies" rule, compact reply box
-    <aside className="flex w-full max-w-[380px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label="Thread">
+    <aside className="flex w-full max-w-[380px] min-w-[300px] flex-col overflow-hidden bg-surface max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label={t("chat.thread.title")}>
       <div className="flex items-center gap-2 border-b border-border py-3 pr-3 pl-4">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-bold">Thread</h2>
+          <h2 className="text-[15px] font-bold">{t("chat.thread.title")}</h2>
           <div className="truncate text-[12px] text-text2">{where}</div>
         </div>
         {following !== null && (
-          <button type="button" onClick={toggleFollow} aria-pressed={following} title={following ? "You get notified about new replies" : "Get notified about new replies"}
-            className={`inline-flex h-[30px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold ${following ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
-            <Icon name="bell" size={14} strokeWidth={2} />{following ? "Following" : "Follow"}
+          <button type="button" onClick={toggleFollow} aria-pressed={following} title={following ? t("chat.thread.followingTitle") : t("chat.thread.followTitle")}
+            className={`inline-flex h-[30px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold whitespace-nowrap ${following ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+            <Icon name="bell" size={14} strokeWidth={2} />{following ? t("chat.thread.following") : t("chat.thread.follow")}
           </button>
         )}
-        <button type="button" onClick={onClose} aria-label="Close thread" className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
+        <button type="button" onClick={onClose} aria-label={t("chat.thread.close")} className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
       </div>
       <div className="flex-1 overflow-y-auto">
         <div className="border-b border-border bg-well px-4 pt-3 pb-1.5">
-          {root ? <MessageItem m={root} compact={false} inThread onProfile={onProfile} onCreateTask={setTaskFrom} /> : <p className="p-4 text-[13px] text-muted">Loading…</p>}
+          {root ? <MessageItem m={root} compact={false} inThread onProfile={onProfile} onCreateTask={setTaskFrom} /> : <p className="p-4 text-[13px] text-muted">{t("common.loading")}</p>}
         </div>
         {replies.length > 0 && (
-          <div className="flex items-center gap-2.5 px-4 pt-2.5 text-[12px] font-bold text-text2">{replies.length} {replies.length === 1 ? "reply" : "replies"}<span className="h-px flex-1 bg-border" /></div>
+          <div className="flex items-center gap-2.5 px-4 pt-2.5 text-[12px] font-bold text-text2">{t("chat.thread.replies", { count: replies.length })}<span className="h-px flex-1 bg-border" /></div>
         )}
         <div className="px-4 pt-1 pb-2">
           {replies.map((m, i) => <MessageItem key={m.clientId ?? m.id} m={m} inThread onProfile={onProfile} onCreateTask={setTaskFrom} compact={Boolean(i && replies[i - 1]!.authorId === m.authorId && !replies[i - 1]!.deletedAt)} />)}
@@ -621,9 +646,9 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
             conversationId={info.id}
             threadRootId={rootId}
             memberIds={info.memberIds}
-            placeholder="Reply…"
+            placeholder={t("chat.thread.replyPlaceholder")}
             variant="compact"
-            alsoSendLabel={info.kind === "dm" ? "the conversation" : where}
+            alsoSendLabel={info.kind === "dm" ? t("chat.conv.theConversation") : where}
             onOptimistic={(m) => { setReplies((l) => [...l, m]); if (following === false) setFollowing(true); }}
             onSent={(m, clientId) => setReplies((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : l.filter((x) => x.clientId !== clientId)))}
             autoFocus
@@ -633,7 +658,7 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
       {taskFrom && (
         <CreateTaskModal
           onClose={() => setTaskFrom(null)}
-          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? "Someone", where: `a thread in ${where}` }}
+          from={{ messageId: taskFrom.id, text: plainLine(taskFrom.body, names), authorId: taskFrom.authorId, authorName: people.get(taskFrom.authorId ?? "")?.name ?? t("chat.someone"), where: t("chat.conv.threadIn", { where }) }}
         />
       )}
     </aside>
@@ -643,13 +668,15 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
 function FilesTab({ conversationId }: { conversationId: string }) {
   const [files, setFiles] = useState<{ id: string; name: string; mime: string; size: number; createdAt: string; uploaderId: string | null }[] | null>(null);
   const { names } = useChat();
+  const t = useT();
+  const { locale } = useTimePrefs();
   useEffect(() => {
     void fetch(`/api/chat/search?in=${conversationId}`, { cache: "no-store" }).then(async (r) => {
       if (r.ok) setFiles(((await r.json()) as { files: NonNullable<typeof files> }).files);
     });
   }, [conversationId]);
-  if (!files) return <p className="p-8 text-center text-[13px] text-muted">Loading…</p>;
-  if (!files.length) return <p className="p-8 text-center text-[13px] text-muted">No files shared here yet. Drag a file into the message box (up to 2 MB).</p>;
+  if (!files) return <p className="p-8 text-center text-[13px] text-muted">{t("common.loading")}</p>;
+  if (!files.length) return <p className="p-8 text-center text-[13px] text-muted">{t("chat.files.empty")}</p>;
   return (
     <ul className="flex-1 overflow-y-auto p-4">
       {files.map((f) => (
@@ -657,9 +684,9 @@ function FilesTab({ conversationId }: { conversationId: string }) {
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-tint text-[11px] font-bold text-brand-text uppercase">{f.name.split(".").pop()?.slice(0, 4)}</span>
           <div className="min-w-0 flex-1">
             <a href={`/api/chat/files/${f.id}`} target="_blank" rel="noreferrer" className="block truncate font-semibold text-brand-text hover:underline">{f.name}</a>
-            <div className="text-[12px] text-muted">{names.get(f.uploaderId ?? "") ?? "Someone"} · {new Date(f.createdAt).toLocaleDateString("en-IN")} · {Math.max(1, Math.round(f.size / 1024))} KB</div>
+            <div className="text-[12px] text-muted">{names.get(f.uploaderId ?? "") ?? t("chat.someone")} · {new Date(f.createdAt).toLocaleDateString(locale)} · {Math.max(1, Math.round(f.size / 1024))} KB</div>
           </div>
-          <a href={`/api/chat/files/${f.id}?download=1`} className="text-[13px] font-semibold text-brand-text">Download</a>
+          <a href={`/api/chat/files/${f.id}?download=1`} className="text-[13px] font-semibold whitespace-nowrap text-brand-text">{t("chat.files.download")}</a>
         </li>
       ))}
     </ul>
@@ -670,6 +697,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
   const router = useRouter();
   const { me, people, isOrgAdmin, refresh, statuses } = useChat();
   const presenceOf = usePresenceOf();
+  const t = useT();
   const [assignTo, setAssignTo] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -682,7 +710,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
     start(async () => {
       setError(null);
       const r = await fn();
-      if (!r.ok) setError(r.error ?? "Failed");
+      if (!r.ok) setError(r.error ?? t("chat.details.failed"));
       else {
         after?.();
         void refresh();
@@ -690,10 +718,10 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
       }
     });
   return (
-    <aside className="w-full max-w-[340px] min-w-[280px] overflow-y-auto bg-surface p-5 pt-3 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label="Details">
+    <aside className="w-full max-w-[340px] min-w-[280px] overflow-y-auto bg-surface p-5 pt-3 max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:bottom-0 max-md:z-30 max-md:max-w-none md:rounded-2xl md:border md:border-border md:max-xl:absolute md:max-xl:inset-y-0 md:max-xl:right-0 md:max-xl:z-20 md:max-xl:shadow-overlay" aria-label={t("chat.conv.details")}>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-[15px] font-bold">{info.kind === "dm" ? "Profile" : "Details"}</h2>
-        <button type="button" onClick={onClose} aria-label="Close details" className="-mr-2 inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
+        <h2 className="text-[15px] font-bold">{info.kind === "dm" ? t("chat.details.profile") : t("chat.details.details")}</h2>
+        <button type="button" onClick={onClose} aria-label={t("chat.details.close")} className="-mr-2 inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover"><Icon name="x" size={17} /></button>
       </div>
       {info.kind === "dm" && (() => {
         // Design: profile card — banner, 72px avatar, name, role, status chips, Message / Assign / Email
@@ -701,28 +729,29 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
         const p = people.get(otherId);
         const pres = presenceOf(otherId);
         const st = statuses[otherId];
-        const label = pres === "dnd" ? "Do not disturb" : pres === "online" ? "Available" : pres === "idle" ? "Away" : "Offline";
+        const label = dotLabel(pres);
         return (
           <div className="-mx-5 mb-4 border-b border-border px-5 pb-4">
             <div className="-mx-2 h-[88px] rounded-[14px] bg-[linear-gradient(120deg,var(--brand-100),var(--brand-200))] dark:bg-[linear-gradient(120deg,var(--brand-900),var(--brand-800))]" />
             <div className="-mt-9">
               <span className="inline-flex rounded-full ring-4 ring-surface"><Avatar person={p} size={72} presence={pres} /></span>
-              <div className="mt-2.5 text-[20px] leading-[26px] font-bold">{p?.name ?? "Former member"}</div>
+              <div className="mt-2.5 text-[20px] leading-[26px] font-bold">{p?.name ?? t("chat.formerMember")}</div>
               <div className="mt-0.5 text-[13px] text-text2 capitalize">{p?.role ?? ""}</div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                <span className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold ${pres === "online" ? "bg-success-tint text-success" : "bg-hover text-text2"}`}>
-                  <span className={`h-[7px] w-[7px] rounded-full ${pres === "online" ? "bg-online" : pres === "idle" ? "bg-away" : pres === "dnd" ? "bg-busy" : "bg-offline"}`} />{label}
+                <span className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-[12px] font-bold ${pres === "online" ? "bg-success-tint text-success" : pres === "busy" || pres === "dnd" ? "bg-danger-tint text-danger" : "bg-hover text-text2"}`}>
+                  <StatusDot dot={pres} size={9} ring="border-transparent" />{label}
                 </span>
                 {st?.text && <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-hover px-2.5 text-[12px] font-semibold text-text">{st.emoji} {st.text}</span>}
+                {st?.oooLabel && <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-warn-tint px-2.5 text-[12px] font-bold text-warning"><Icon name="clock" size={13} strokeWidth={2.2} />{t("chat.status.outOfOfficeUntil", { date: st.oooLabel })}</span>}
               </div>
               <div className="mt-3.5 grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setAssignTo(otherId)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />Assign</button>
-                {p?.email && <a href={`mailto:${p.email}`} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="mail" size={15} />Email</a>}
+                <button type="button" onClick={() => setAssignTo(otherId)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.details.assign")}</button>
+                {p?.email && <a href={`mailto:${p.email}`} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="mail" size={15} />{t("chat.details.email")}</a>}
               </div>
               {p?.email && (
                 <div className="mt-4">
-                  <h3 className="mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Contact</h3>
-                  <div className="flex items-center gap-2.5 py-1 text-[13px]"><Icon name="mail" size={16} className="text-muted" /><span className="w-[84px] text-text2">Email</span><a href={`mailto:${p.email}`} className="min-w-0 flex-1 truncate font-medium text-brand-text">{p.email}</a></div>
+                  <h3 className="mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{t("chat.details.contact")}</h3>
+                  <div className="flex items-center gap-2.5 py-1 text-[13px]"><Icon name="mail" size={16} className="text-muted" /><span className="w-[84px] text-text2">{t("chat.details.email")}</span><a href={`mailto:${p.email}`} className="min-w-0 flex-1 truncate font-medium text-brand-text">{p.email}</a></div>
                 </div>
               )}
             </div>
@@ -733,37 +762,37 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
         <div className="mb-4 flex flex-col gap-2">
           {info.kind !== "group" && (
             <>
-              <label className="text-[12px] font-semibold text-muted" htmlFor="d-name">Name</label>
+              <label className="text-[12px] font-semibold text-muted" htmlFor="d-name">{t("chat.details.name")}</label>
               <input id="d-name" value={name} onChange={(e) => setName(e.target.value)} className={`${field} h-9 text-[14px]`} />
             </>
           )}
-          <label className="text-[12px] font-semibold text-muted" htmlFor="d-topic">Topic</label>
-          <input id="d-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className={`${field} h-9 text-[14px]`} placeholder="What's this about?" />
-          <button type="button" disabled={pending} onClick={() => run(() => updateConversationAction(info.id, { topic, ...(info.kind !== "group" ? { name } : {}) }))} className={`${btn.secondary} h-9 text-[13px]`}>Save</button>
+          <label className="text-[12px] font-semibold text-muted" htmlFor="d-topic">{t("chat.details.topic")}</label>
+          <input id="d-topic" value={topic} onChange={(e) => setTopic(e.target.value)} className={`${field} h-9 text-[14px]`} placeholder={t("chat.details.topicPlaceholder")} />
+          <button type="button" disabled={pending} onClick={() => run(() => updateConversationAction(info.id, { topic, ...(info.kind !== "group" ? { name } : {}) }))} className={`${btn.secondary} h-9 text-[13px]`}>{t("common.save")}</button>
         </div>
       )}
       {!canAdmin && info.topic && <p className="mb-4 text-[13px] text-text2">{info.topic}</p>}
 
       <div className="mb-2 flex items-center justify-between text-[12px] font-semibold text-muted">
-        Members ({info.memberIds.length})
-        {info.kind !== "dm" && info.isMember && (info.kind !== "private" || canAdmin) && <button type="button" onClick={() => setAdding(true)} className="text-brand-text">Add people</button>}
+        {t("chat.details.members", { count: info.memberIds.length })}
+        {info.kind !== "dm" && info.isMember && (info.kind !== "private" || canAdmin) && <button type="button" onClick={() => setAdding(true)} className="text-brand-text">{t("chat.conv.addPeople")}</button>}
       </div>
       <ul className="mb-4 flex flex-col gap-1">
         {info.memberIds.map((u) => (
           <li key={u} className="flex items-center gap-2 text-[14px]">
             <button type="button" onClick={() => onProfile(u)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left hover:text-brand-text">
               <Avatar person={people.get(u)} size={26} presence={presenceOf(u)} />
-              <span className="flex-1 truncate">{people.get(u)?.name ?? "Former member"}{u === me.id ? " (you)" : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">admin</span> : null}</span>
+              <span className="flex-1 truncate">{people.get(u)?.name ?? t("chat.formerMember")}{u === me.id ? ` ${t("chat.you")}` : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">{t("chat.details.admin")}</span> : null}</span>
             </button>
-            {canAdmin && u !== me.id && !info.isDefault && <button type="button" onClick={() => run(() => removeMemberAction(info.id, u))} className="text-[12px] text-danger">Remove</button>}
+            {canAdmin && u !== me.id && !info.isDefault && <button type="button" onClick={() => run(() => removeMemberAction(info.id, u))} className="text-[12px] text-danger">{t("chat.details.remove")}</button>}
           </li>
         ))}
       </ul>
 
       {info.isMember && (
         <div className="flex flex-col gap-2 border-t border-border pt-3">
-          <button type="button" onClick={() => run(() => muteAction(info.id, !muted))} className={`${btn.secondary} h-9 text-[13px]`}>{muted ? "Unmute" : "Mute (only @mentions notify)"}</button>
-          {info.kind !== "dm" && !info.isDefault && <button type="button" onClick={async () => { if (await confirmDialog({ title: "Leave this conversation?", body: "You can join again later if it’s a public channel.", confirmLabel: "Leave", danger: true })) run(() => leaveAction(info.id), () => router.push("/chat")); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>Leave</button>}
+          <button type="button" onClick={() => run(() => muteAction(info.id, !muted))} className={`${btn.secondary} h-9 text-[13px]`}>{muted ? t("chat.options.unmute") : t("chat.options.mute")}</button>
+          {info.kind !== "dm" && !info.isDefault && <button type="button" onClick={async () => { if (await confirmDialog({ title: t("chat.options.leaveTitle"), body: t("chat.options.leaveBody"), confirmLabel: t("chat.options.leave"), danger: true })) run(() => leaveAction(info.id), () => router.push("/chat")); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>{t("chat.options.leave")}</button>}
         </div>
       )}
       {canAdmin && info.kind !== "group" && (
@@ -771,20 +800,20 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
           {isOrgAdmin && info.kind === "channel" && (
             <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={info.isDefault} onChange={(e) => run(() => updateConversationAction(info.id, { isDefault: e.target.checked }))} className="h-4 w-4 accent-[var(--c-brand)]" />
-              Default channel (everyone joins automatically)
+              {t("chat.details.defaultChannel")}
             </label>
           )}
-          <button type="button" onClick={async () => { if (await confirmDialog(info.archived ? { title: "Unarchive this channel?", confirmLabel: "Unarchive" } : { title: "Archive this channel?", body: "People can still read it, but nobody can post.", confirmLabel: "Archive", danger: true })) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
-            {info.archived ? "Unarchive channel" : "Archive channel"}
+          <button type="button" onClick={async () => { if (await confirmDialog(info.archived ? { title: t("chat.details.unarchiveTitle"), confirmLabel: t("chat.details.unarchive") } : { title: t("chat.details.archiveTitle"), body: t("chat.details.archiveBody"), confirmLabel: t("chat.details.archive"), danger: true })) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
+            {info.archived ? t("chat.details.unarchiveChannel") : t("chat.details.archiveChannel")}
           </button>
         </div>
       )}
       {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
       {assignTo && <CreateTaskModal onClose={() => setAssignTo(null)} assigneeId={assignTo} />}
       {adding && (
-        <Modal title="Add people" onClose={() => setAdding(false)}>
+        <Modal title={t("chat.details.addPeopleTitle")} onClose={() => setAdding(false)}>
           <PeoplePicker selected={picked} onChange={setPicked} exclude={info.memberIds} />
-          <button type="button" disabled={!picked.length || pending} onClick={() => run(() => addMembersAction(info.id, picked), () => { setAdding(false); setPicked([]); })} className={`${btn.primary} mt-3 h-10 w-full text-sm`}>Add {picked.length || ""}</button>
+          <button type="button" disabled={!picked.length || pending} onClick={() => run(() => addMembersAction(info.id, picked), () => { setAdding(false); setPicked([]); })} className={`${btn.primary} mt-3 h-10 w-full text-sm`}>{picked.length ? t("chat.details.addCount", { count: picked.length }) : t("common.add")}</button>
         </Modal>
       )}
     </aside>
@@ -798,6 +827,7 @@ function ConversationTasks({ conversationId, where }: { conversationId: string; 
   const { me, projects } = useTasks();
   const { tasks } = useTaskList(`scope=conversation&conversationId=${conversationId}&doneDays=30`);
   const [chip, setChip] = useState<TaskChip>("open");
+  const t = useT();
   const quick = useRef<HTMLDivElement>(null);
   const now = Date.now();
   const all = tasks ?? [];
@@ -810,16 +840,16 @@ function ConversationTasks({ conversationId, where }: { conversationId: string; 
   };
   const project = projects.find((p) => p.channelId === conversationId && !p.archived);
   const doneWeek = all.filter((t) => t.completedAt && now - new Date(t.completedAt).getTime() < 7 * 86400000).length;
-  const label: Record<TaskChip, string> = { open: "Open", mine: "Mine", overdue: "Overdue", done: "Done" };
+  const label: Record<TaskChip, string> = { open: t("chat.tasks.open"), mine: t("chat.tasks.mine"), overdue: t("chat.tasks.overdue"), done: t("chat.tasks.done") };
   const list = sets[chip];
   const focusQuick = () => quick.current?.querySelector<HTMLInputElement>("input")?.focus();
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Filter tasks" className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label={t("chat.tasks.filterAria")} className="flex flex-wrap gap-1.5">
           {(Object.keys(label) as TaskChip[]).map((c) => (
             <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${chip === c ? "bg-tint text-brand-text" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold whitespace-nowrap ${chip === c ? "bg-tint text-brand-text" : "bg-surface text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
               {label[c]}
               {tasks && sets[c].length ? <span className={`tnum text-[11px] ${chip === c ? "text-brand-text" : "text-muted"}`}>{sets[c].length}</span> : null}
             </button>
@@ -828,13 +858,13 @@ function ConversationTasks({ conversationId, where }: { conversationId: string; 
         <span className="flex-1" />
         {project && (
           <Link href={`/tasks/p/${project.id}`} className="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-text hover:underline">
-            Linked project: {project.name}<Icon name="right" size={14} strokeWidth={2} />
+            {t("chat.tasks.linkedProject", { name: project.name })}<Icon name="right" size={14} strokeWidth={2} />
           </Link>
         )}
       </div>
-      <div ref={quick} className="mb-2"><QuickAdd conversationId={conversationId} projectId={project?.id ?? null} placeholder={`Add a task to ${project?.name ?? where}…`} /></div>
+      <div ref={quick} className="mb-2"><QuickAdd conversationId={conversationId} projectId={project?.id ?? null} placeholder={t("chat.tasks.addTo", { name: project?.name ?? where })} /></div>
       {!tasks ? (
-        <p className="p-4 text-[13px] text-muted">Loading…</p>
+        <p className="p-4 text-[13px] text-muted">{t("common.loading")}</p>
       ) : list.length ? (
         <ul className="rounded-xl border border-border bg-surface p-1">{list.map((t) => <TaskRowView key={t.id} t={t} showProject={!project} />)}</ul>
       ) : (
@@ -842,18 +872,18 @@ function ConversationTasks({ conversationId, where }: { conversationId: string; 
         <div className="flex flex-col items-center rounded-xl border border-border bg-surface px-6 py-10 text-center">
           <span className="inline-flex h-16 w-16 items-center justify-center rounded-[20px] bg-tint text-brand-text"><Icon name="circlecheck" size={28} /></span>
           <h2 className="mt-[18px] mb-1.5 text-[18px] font-bold">
-            {chip === "open" ? (all.length ? "You’re all caught up" : "No tasks here yet") : chip === "mine" ? "Nothing assigned to you here" : chip === "overdue" ? "Nothing overdue" : "Nothing done in the last 30 days"}
+            {chip === "open" ? (all.length ? t("chat.tasks.caughtUp") : t("chat.tasks.none")) : chip === "mine" ? t("chat.tasks.noneMine") : chip === "overdue" ? t("chat.tasks.noneOverdue") : t("chat.tasks.noneDone")}
           </h2>
-          <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">Hover a message and press <strong className="font-semibold text-text">T</strong>, or type <strong className="font-semibold text-text">/task</strong> in the message box. Tasks made here post a card in {where}.</p>
+          <p className="max-w-[340px] text-[14px] leading-[21px] text-text2">{rich(t("chat.tasks.help", { where }), { key: <strong className="font-semibold text-text">T</strong>, command: <strong className="font-semibold text-text">/task</strong> })}</p>
           <div className="mt-[18px] flex flex-wrap justify-center gap-2">
-            {chip !== "done" && sets.done.length > 0 && <button type="button" onClick={() => setChip("done")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View done</button>}
-            {chip !== "open" && open.length > 0 && <button type="button" onClick={() => setChip("open")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>View open</button>}
-            <button type="button" onClick={focusQuick} className={`${btn.ghost} h-[34px] px-3.5 text-[13px]`}><Icon name="plus" size={15} />New task</button>
+            {chip !== "done" && sets.done.length > 0 && <button type="button" onClick={() => setChip("done")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>{t("chat.tasks.viewDone")}</button>}
+            {chip !== "open" && open.length > 0 && <button type="button" onClick={() => setChip("open")} className={`${btn.secondary} h-[34px] px-3.5 text-[13px]`}>{t("chat.tasks.viewOpen")}</button>}
+            <button type="button" onClick={focusQuick} className={`${btn.ghost} h-[34px] px-3.5 text-[13px]`}><Icon name="plus" size={15} />{t("chat.tasks.newTask")}</button>
           </div>
         </div>
       )}
       {tasks && all.length > 0 && (
-        <p className="tnum mx-1 mt-2.5 text-[12px] text-muted">{open.length} open · {doneWeek} done this week · tasks created from messages link back to the message</p>
+        <p className="tnum mx-1 mt-2.5 text-[12px] text-muted">{t("chat.tasks.summary", { open: open.length, done: doneWeek })}</p>
       )}
     </div>
   );

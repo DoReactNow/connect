@@ -16,23 +16,36 @@ import { userTimezone } from "@/lib/tasks";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
 import { sendTestNotification } from "./actions";
+import { getT } from "@/lib/i18n/server";
+import type { TFn, TKey } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
-const fmt = (d: Date, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { timeZone: tz, ...o }).format(d);
+// Day/month names follow the interface language (L = "en-IN" or Hindi with Western digits); same-day check stays en-IN
+const fmt = (d: Date, tz: string, o: Intl.DateTimeFormatOptions, L = "en-IN") => new Intl.DateTimeFormat(L, { timeZone: tz, ...o }).format(d);
 const sameDay = (a: Date, b: Date, tz: string) => fmt(a, tz, { dateStyle: "short" }) === fmt(b, tz, { dateStyle: "short" });
-function when(d: Date, tz: string, now: Date, clock: Clock) {
-  return sameDay(d, now, tz) ? fmtTime(d, clock, tz) : fmt(d, tz, { day: "numeric", month: "short" });
+type Fx = { t: TFn; L: string };
+function when(d: Date, tz: string, now: Date, clock: Clock, L: string) {
+  return sameDay(d, now, tz) ? fmtTime(d, clock, tz, L) : fmt(d, tz, { day: "numeric", month: "short" }, L);
 }
 /** "Due today 6:00 PM", "Due Fri 27 Nov", "Overdue". */
-function dueText(d: Date, tz: string, now: Date, clock: Clock) {
-  if (d < now) return "Overdue";
-  return sameDay(d, now, tz) ? `Due today ${fmtTime(d, clock, tz)}` : `Due ${fmt(d, tz, { weekday: "short", day: "numeric", month: "short" })}`;
+function dueText(d: Date, tz: string, now: Date, clock: Clock, { t, L }: Fx) {
+  if (d < now) return t("home.overdue");
+  return sameDay(d, now, tz) ? t("home.dueTodayAt", { time: fmtTime(d, clock, tz, L) }) : t("home.dueOn", { date: fmt(d, tz, { weekday: "short", day: "numeric", month: "short" }, L) });
 }
-function ago(d: Date, now: Date) {
+function ago(d: Date, now: Date, t: TFn) {
   const m = Math.max(0, Math.round((now.getTime() - d.getTime()) / 60000));
-  return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hours ago` : `${Math.round(m / 1440)} days ago`;
+  return m < 60 ? t("home.minAgo", { count: m }) : m < 1440 ? t("home.hoursAgo", { count: Math.round(m / 60) }) : t("home.daysAgo", { count: Math.round(m / 1440) });
 }
+/** The inbox's action text comes from @connect/db/home in English — show it in the interface language. */
+const ACTION_KEY: Record<string, TKey> = {
+  "mentioned you in": "home.actMention",
+  "mentioned you in a thread in": "home.actMentionThread",
+  "sent a task for your review": "home.actReview",
+  "assigned you": "home.actAssigned",
+  "Lead past the reply limit": "home.actLeadLate",
+  "Lead reply limit is close": "home.actLeadClose",
+};
 
 export default async function Home() {
   const { user, org, role } = await requireOrg();
@@ -40,7 +53,8 @@ export default async function Home() {
   const [leadsOn, tasksOn, aiOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), isFeatureOn(db, org.id, "ai_summaries")]);
   const now = new Date();
   const guest = role === "guest";
-  const { clock, weekStart } = await getTimePrefs(user.id);
+  const { clock, weekStart, locale: L } = await getTimePrefs(user.id);
+  const t = await getT();
   const data = await withOrg(org.id, async (tx) => {
     const v = await viewerFor(tx, org.id, user.id, role);
     const tz = await userTimezone(tx, user.id);
@@ -64,20 +78,21 @@ export default async function Home() {
   const digest = await getDigestPrefs(db, org.id, user.id);
   const { tz } = data;
   const hour = Number(fmt(now, tz, { hour: "numeric", hourCycle: "h23" }));
-  const greeting = hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const greetingKey: TKey = hour < 5 ? "home.workingLate" : hour < 12 ? "home.goodMorning" : hour < 17 ? "home.goodAfternoon" : "home.goodEvening";
   const openDue = data.due.filter((t) => !t.completedAt);
   const first = user.name?.split(" ")[0] || user.email;
 
   const H = ({ id, children }: { id: string; children: React.ReactNode }) => <h2 id={id} className="text-[15px] leading-[22px] font-bold">{children}</h2>;
   const cardCls = "rounded-2xl border border-border bg-surface";
   const head = "flex items-center gap-2 px-5 pt-[18px] pb-1.5";
+  const tr = t;
   const dueLabel = (t: (typeof data.due)[number]) => {
     const due = t.dueAt ? new Date(t.dueAt) : null;
     const late = due && !t.completedAt && due < now;
     const days = due ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
     return {
       late,
-      text: t.completedAt ? "Done" : late ? (days >= 1 ? `Overdue ${days}d` : "Overdue") : due && !t.dueAllDay ? fmtTime(due, clock, tz) : "Today",
+      text: t.completedAt ? tr("home.done") : late ? (days >= 1 ? tr("home.overdueDays", { count: days }) : tr("home.overdue")) : due && !t.dueAllDay ? fmtTime(due, clock, tz, L) : tr("home.today"),
       cls: t.completedAt ? "bg-success-tint text-success" : late ? "bg-danger-tint text-danger" : "bg-hover text-text2",
     };
   };
@@ -88,29 +103,29 @@ export default async function Home() {
     <div className="mx-auto max-w-[1240px] sm:px-2 sm:pt-2">
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex-1">
-          <h1 className="text-[24px] leading-[30px] font-bold sm:text-[28px] sm:leading-[34px]">{greeting}, {first}</h1>
+          <h1 className="text-[24px] leading-[30px] font-bold sm:text-[28px] sm:leading-[34px]">{t(greetingKey, { name: first })}</h1>
           <p className="tnum mt-1 text-[14px] text-text2">
-            {fmt(now, tz, { weekday: "long", day: "numeric", month: "long" })} · {data.inbox.length} {data.inbox.length === 1 ? "thing needs" : "things need"} you
-            {!guest && tasksOn ? `, ${openDue.length} ${openDue.length === 1 ? "task" : "tasks"} due today` : ""}
+            {fmt(now, tz, { weekday: "long", day: "numeric", month: "long" }, L)} · {t("home.thingsNeedYou", { count: data.inbox.length })}
+            {!guest && tasksOn ? `, ${t("home.tasksDueToday", { count: openDue.length })}` : ""}
           </p>
         </div>
         <div className="flex gap-2">
           <PaletteButton />
-          <Link href="/chat" className={`${btn.primary} h-[38px] shrink-0 gap-2 px-3.5 text-[13px]`}><Icon name="compose" size={16} strokeWidth={2} />New message</Link>
+          <Link href="/chat" className={`${btn.primary} h-[38px] shrink-0 gap-2 px-3.5 text-[13px]`}><Icon name="compose" size={16} strokeWidth={2} /><span className="whitespace-nowrap">{t("home.newMessage")}</span></Link>
         </div>
       </div>
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <NeedsYou items={data.inbox} tz={tz} now={now} clock={clock} />
+          <NeedsYou items={data.inbox} tz={tz} now={now} clock={clock} fx={{ t, L }} />
 
           {!guest && tasksOn && (
             <section className={cardCls} aria-labelledby="due-h">
               <header className={head}>
-                <H id="due-h">Tasks due today</H>
+                <H id="due-h">{t("home.tasksDueTodayTitle")}</H>
                 <Count n={openDue.length} />
                 <span className="flex-1" />
-                <Link href="/tasks" className="text-[13px] font-bold text-brand-text">Open My Tasks</Link>
+                <Link href="/tasks" className="shrink-0 text-[13px] font-bold whitespace-nowrap text-brand-text">{t("home.openMyTasks")}</Link>
               </header>
               <ul className="px-2 pt-1 pb-2.5">
                 {data.due.map((t) => {
@@ -126,21 +141,21 @@ export default async function Home() {
                           {t.projectName}
                         </span>
                       )}
-                      {t.priority && t.priority !== "none" && <span title={`${t.priority} priority`} className={`hidden sm:inline-flex ${prioColor[t.priority] ?? ""}`}><Icon name="flag" size={14} strokeWidth={2} /></span>}
+                      {t.priority && t.priority !== "none" && <span title={tr("home.priority", { priority: t.priority })} className={`hidden sm:inline-flex ${prioColor[t.priority] ?? ""}`}><Icon name="flag" size={14} strokeWidth={2} /></span>}
                       <span className="flex w-[108px] shrink-0 justify-end"><span className={`tnum rounded-full px-2 py-0.5 text-[12px] font-semibold ${d.cls}`}>{d.text}</span></span>
                     </li>
                   );
                 })}
-                {!data.due.length && <li className="px-3 py-6 text-center text-[13px] text-muted">Nothing due today.</li>}
+                {!data.due.length && <li className="px-3 py-6 text-center text-[13px] text-muted">{t("home.nothingDueToday")}</li>}
               </ul>
             </section>
           )}
 
           <section className={cardCls} aria-labelledby="cu-h">
             <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-5 pt-[18px] pb-3">
-              <H id="cu-h">Catch up</H>
+              <H id="cu-h">{t("home.catchUp")}</H>
               <span className="tnum text-[12px] text-muted">
-                {data.since ? `since you were last active · ${when(data.since, tz, now, clock)}` : "channels with unread messages"}
+                {data.since ? t("home.sinceLastActive", { when: when(data.since, tz, now, clock, L) }) : t("home.channelsUnread")}
               </span>
             </header>
             {data.channels.length ? (
@@ -150,23 +165,23 @@ export default async function Home() {
                     <div className="flex items-center gap-1.5">
                       {c.kind === "private" ? <Icon name="lock" size={14} strokeWidth={2} className="text-text2" /> : <Icon name="hash" size={15} strokeWidth={2} className="text-text2" />}
                       <strong className="min-w-0 truncate text-[14px]">{c.name}</strong>
-                      <span className="tnum shrink-0 text-[12px] text-text2">{c.unread} new</span>
+                      <span className="tnum shrink-0 text-[12px] text-text2">{t("home.newCount", { count: c.unread })}</span>
                       {c.mentions > 0 && <Count n={c.mentions} />}
                       <span className="flex-1" />
                       <DismissCatchUp conversationId={c.id} name={c.name} lastMessageAt={c.lastMessageAt?.getTime() ?? 0} />
                     </div>
                     <CatchUpSummary conversationId={c.id} enabled={aiOn} auto={autoAi} version={`${c.unread}:${c.lastMessageAt?.getTime() ?? 0}`} />
-                    <div className="mt-auto pt-1"><Link href={c.url} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>Open channel</Link></div>
+                    <div className="mt-auto pt-1"><Link href={c.url} className={`${btn.secondary} h-[30px] px-3 text-[12px]`}>{t("home.openChannel")}</Link></div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="px-5 pb-5 text-[13px] text-muted">You’re all caught up.</p>
+              <p className="px-5 pb-5 text-[13px] text-muted">{t("home.allCaughtUp")}</p>
             )}
           </section>
 
           <section className={cardCls} aria-labelledby="th-h">
-            <header className={head}><H id="th-h">Threads you follow</H></header>
+            <header className={head}><H id="th-h">{t("home.threadsYouFollow")}</H></header>
             <ul className="px-2 pt-1 pb-2.5">
               {data.threads.map((t) => (
                 <li key={t.rootId} className="rounded-[10px] px-3 py-2.5 hover:bg-hover">
@@ -174,16 +189,16 @@ export default async function Home() {
                     <Icon name="thread" size={18} className="text-text2" />
                     <Link href={t.url} className="flex min-w-0 flex-1 flex-col">
                       <span className="text-[12px] text-text2">{t.conversationName}</span>
-                      <span className="truncate text-[14px] font-semibold hover:text-brand-text">{t.body || "(attachment)"}</span>
+                      <span className="truncate text-[14px] font-semibold hover:text-brand-text">{t.body || tr("home.attachment")}</span>
                     </Link>
                     <span className="flex -space-x-1.5">{t.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Initials id={a.id} name={a.name} size={22} /></span>)}</span>
-                    <span className="tnum shrink-0 rounded-full bg-tint px-2 py-0.5 text-[11px] font-bold text-brand-text">{t.newCount} new</span>
+                    <span className="tnum shrink-0 rounded-full bg-tint px-2 py-0.5 text-[11px] font-bold text-brand-text">{tr("home.newCount", { count: t.newCount })}</span>
                     <ThreadReadButton rootId={t.rootId} />
                   </div>
                   <div className="pl-[30px]"><CatchUpSummary conversationId={t.conversationId} threadRootId={t.rootId} enabled={aiOn && t.conversationName.startsWith("#")} /></div>
                 </li>
               ))}
-              {!data.threads.length && <li className="px-3 py-4 text-[13px] text-muted">No new replies in threads you follow.</li>}
+              {!data.threads.length && <li className="px-3 py-4 text-[13px] text-muted">{t("home.noThreadReplies")}</li>}
             </ul>
           </section>
         </div>
@@ -201,8 +216,8 @@ export default async function Home() {
       </div>
 
       <details className={`${cardCls} mt-5 p-4`}>
-        <summary className="cursor-pointer text-[14px] font-semibold">Desktop notifications on this device</summary>
-        <p className="mt-2 mb-3 text-[13px] text-text2">Turn on desktop notifications for this browser, then send yourself a test. More options in <Link href="/settings/notifications" className="font-semibold text-brand-text">Settings → Notifications</Link>.</p>
+        <summary className="cursor-pointer text-[14px] font-semibold">{t("home.desktopNotifs")}</summary>
+        <p className="mt-2 mb-3 text-[13px] text-text2">{t("home.desktopNotifsBody")} <Link href="/settings/notifications" className="font-semibold text-brand-text">{t("home.settingsNotifications")}</Link>.</p>
         <PushControls vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""} sendTest={sendTestNotification} />
       </details>
     </div>
@@ -213,7 +228,8 @@ function Count({ n }: { n: number }) {
   return <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold text-on-brand">{n}</span>;
 }
 
-function NeedsYou({ items, tz, now, clock }: { items: InboxItem[]; tz: string; now: Date; clock: Clock }) {
+function NeedsYou({ items, tz, now, clock, fx }: { items: InboxItem[]; tz: string; now: Date; clock: Clock; fx: Fx }) {
+  const { t, L } = fx;
   // Design: avatar with a small coloured badge for the kind (mention / DM / approval / task or lead)
   const badge: Record<InboxItem["kind"], { icon: IconName; cls: string }> = {
     mention: { icon: "at", cls: "bg-brand" },
@@ -226,10 +242,10 @@ function NeedsYou({ items, tz, now, clock }: { items: InboxItem[]; tz: string; n
   return (
     <section className="rounded-2xl border border-border bg-surface" aria-labelledby="ny-h">
       <header className="flex items-center gap-2 px-5 pt-[18px] pb-1.5">
-        <h2 id="ny-h" className="text-[15px] leading-[22px] font-bold">Needs you</h2>
+        <h2 id="ny-h" className="text-[15px] leading-[22px] font-bold">{t("home.needsYou")}</h2>
         <Count n={items.length} />
         <span className="flex-1" />
-        <Link href="/activity" className="text-[13px] font-bold text-brand-text">See all</Link>
+        <Link href="/activity" className="text-[13px] font-bold text-brand-text">{t("common.seeAll")}</Link>
       </header>
       <ul className="px-2 pt-1 pb-2.5">
         {items.map((it) => (
@@ -244,18 +260,18 @@ function NeedsYou({ items, tz, now, clock }: { items: InboxItem[]; tz: string; n
               <div className="flex items-baseline gap-2">
                 <p className="min-w-0 flex-1 truncate text-[14px] text-text">
                   {it.actorName && <strong>{it.actorName} </strong>}
-                  <span className={it.late ? "font-semibold text-danger" : ""}>{it.action}</span>
+                  <span className={it.late ? "font-semibold text-danger" : ""}>{ACTION_KEY[it.action] ? t(ACTION_KEY[it.action]!) : it.action}</span>
                   {it.context && (isTask(it.kind) ? <Link href={it.url} className="font-bold hover:text-brand-text"> {it.context}</Link> : <strong> {it.context}</strong>)}
                 </p>
-                <time className="tnum shrink-0 text-[12px] text-muted" dateTime={it.at.toISOString()}>{when(it.at, tz, now, clock)}</time>
+                <time className="tnum shrink-0 text-[12px] text-muted" dateTime={it.at.toISOString()}>{when(it.at, tz, now, clock, L)}</time>
               </div>
-              {it.body && <p className="mt-0.5 truncate text-[13px] text-text2">{it.kind === "mention" || it.kind === "dm" ? `“${it.body}”` : it.body}{it.kind === "dm" && it.dueAt ? ` · ${ago(it.dueAt, now)}` : ""}{it.kind === "lead" && it.dueAt ? ` · limit ${fmtTime(it.dueAt, clock, tz)}` : ""}{isTask(it.kind) && it.dueAt ? ` · ${dueText(it.dueAt, tz, now, clock)}` : ""}</p>}
+              {it.body && <p className="mt-0.5 truncate text-[13px] text-text2">{it.kind === "mention" || it.kind === "dm" ? `“${it.body}”` : it.body}{it.kind === "dm" && it.dueAt ? ` · ${ago(it.dueAt, now, t)}` : ""}{it.kind === "lead" && it.dueAt ? ` · ${t("home.limitAt", { time: fmtTime(it.dueAt, clock, tz, L) })}` : ""}{isTask(it.kind) && it.dueAt ? ` · ${dueText(it.dueAt, tz, now, clock, fx)}` : ""}</p>}
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                {it.kind === "review" && it.taskId ? <><MarkDoneButton taskId={it.taskId} approve /><DeclineButton taskId={it.taskId} title={it.body ?? it.context ?? "this task"} /></> : null}
-                {it.kind === "assigned" && it.taskId ? <><MarkDoneButton taskId={it.taskId} /><Link href={it.url} className={`${btn.secondary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>Open</Link></> : null}
+                {it.kind === "review" && it.taskId ? <><MarkDoneButton taskId={it.taskId} approve /><DeclineButton taskId={it.taskId} title={it.body ?? it.context ?? t("home.thisTask")} /></> : null}
+                {it.kind === "assigned" && it.taskId ? <><MarkDoneButton taskId={it.taskId} /><Link href={it.url} className={`${btn.secondary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>{t("common.open")}</Link></> : null}
                 {!isTask(it.kind) && (
                   <Link href={it.url} className={`${btn.primary} h-[30px] gap-1.5 px-2.5 text-[12px]`}>
-                    {it.kind === "mention" || it.kind === "dm" ? <><Icon name="reply" size={14} strokeWidth={2} />Reply</> : <><Icon name="phone" size={14} strokeWidth={2} />Open lead</>}
+                    {it.kind === "mention" || it.kind === "dm" ? <><Icon name="reply" size={14} strokeWidth={2} />{t("home.reply")}</> : <><Icon name="phone" size={14} strokeWidth={2} />{t("home.openLead")}</>}
                   </Link>
                 )}
                 <SnoozeMenu itemKey={it.key} />
@@ -263,7 +279,7 @@ function NeedsYou({ items, tz, now, clock }: { items: InboxItem[]; tz: string; n
             </div>
           </li>
         ))}
-        {!items.length && <li className="px-3 py-8 text-center text-[13px] text-muted">Nothing needs you right now.</li>}
+        {!items.length && <li className="px-3 py-8 text-center text-[13px] text-muted">{t("home.nothingNeedsYou")}</li>}
       </ul>
     </section>
   );

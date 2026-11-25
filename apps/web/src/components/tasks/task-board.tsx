@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { QuickAdd } from "./quick-add";
 import { Face, LabelChip, PRIORITY, STATUS, STATUS_DOT, STATUS_ORDER, fmtDue, useTasks } from "./task-ui";
 import { useTimePrefs } from "@/components/time-prefs";
+import { useT } from "@/lib/i18n/client";
 
 /**
  * Columns by status; drag a card to move it (with review on, "Done" goes to "In review" first). Design board
@@ -15,6 +16,7 @@ import { useTimePrefs } from "@/components/time-prefs";
 export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; setTasks: (t: TaskRow[]) => void; projectId?: string }) {
   const { tz, openTask, people } = useTasks();
   const { clock } = useTimePrefs();
+  const tr = useT();
   const [over, setOver] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
@@ -50,10 +52,10 @@ export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; se
           >
             <h3 className="flex items-center gap-2 px-1 py-0.5">
               <span className={`h-2 w-2 rounded-full ${STATUS_DOT[c.s] ?? "bg-offline"}`} />
-              <span className="text-[14px] font-bold">{STATUS[c.s]!.label}</span>
+              <span className="truncate text-[14px] font-bold">{STATUS[c.s]!.label}</span>
               <span className="tnum text-[12px] font-semibold text-muted">{c.items.length}</span>
               <span className="flex-1" />
-              <button type="button" onClick={() => setAdding(c.s)} aria-label={`Add task to ${STATUS[c.s]!.label}`} className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg text-text2 hover:bg-hover"><Icon name="plus" size={15} /></button>
+              <button type="button" onClick={() => setAdding(c.s)} aria-label={tr("tasks.addTaskTo", { status: STATUS[c.s]!.label })} className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg text-text2 hover:bg-hover"><Icon name="plus" size={15} /></button>
             </h3>
             <ul className="flex min-h-[40px] flex-col gap-2.5">
               {c.items.map((t) => {
@@ -75,11 +77,11 @@ export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; se
                       {t.checklistTotal > 0 && <span aria-hidden className="block h-1 overflow-hidden rounded-full bg-hover"><span className="block h-full bg-online" style={{ width: `${pct}%` }} /></span>}
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         {due.text && <span className={`tnum inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-semibold ${due.late ? "bg-danger-tint text-danger" : due.today ? "bg-warn-tint text-warning" : "bg-hover text-text2"}`}><Icon name="calendar" size={12} strokeWidth={2} />{due.text}</span>}
-                        {t.priority !== "none" && <span title={`${PRIORITY[t.priority]!.label} priority`} className={PRIORITY[t.priority]!.cls}><Icon name="flag" size={13} strokeWidth={2} /></span>}
+                        {t.priority !== "none" && <span title={tr("tasks.priorityOf", { priority: PRIORITY[t.priority]!.label })} className={PRIORITY[t.priority]!.cls}><Icon name="flag" size={13} strokeWidth={2} /></span>}
                         {t.checklistTotal > 0 && <span className="tnum inline-flex items-center gap-1 text-[12px] text-text2"><Icon name="tasks" size={13} />{t.checklistDone}/{t.checklistTotal}</span>}
                         <span className="flex-1" />
-                        {t.attachments > 0 && <span title={`${t.attachments} attachment${t.attachments > 1 ? "s" : ""}`} className="tnum inline-flex items-center gap-[3px] text-[12px] text-muted"><Icon name="link" size={12} />{t.attachments}</span>}
-                        {t.comments > 0 && <span title={`${t.comments} comment${t.comments > 1 ? "s" : ""}`} className="tnum inline-flex items-center gap-[3px] text-[12px] text-muted"><Icon name="chat" size={12} />{t.comments}</span>}
+                        {t.attachments > 0 && <span title={tr("tasks.attachments", { count: t.attachments })} className="tnum inline-flex items-center gap-[3px] text-[12px] text-muted"><Icon name="link" size={12} />{t.attachments}</span>}
+                        {t.comments > 0 && <span title={tr("tasks.comments", { count: t.comments })} className="tnum inline-flex items-center gap-[3px] text-[12px] text-muted"><Icon name="chat" size={12} />{t.comments}</span>}
                         {who && <Face id={who} name={people.get(who)?.name ?? "?"} size={22} />}
                         {t.assigneeIds.length > 1 && <span className="tnum -ml-1 text-[11px] text-muted">+{t.assigneeIds.length - 1}</span>}
                       </span>
@@ -90,16 +92,16 @@ export function TaskBoard({ tasks, setTasks, projectId }: { tasks: TaskRow[]; se
             </ul>
             {adding === c.s ? (
               <div>
-                <QuickAdd projectId={projectId} status={c.s} autoFocus placeholder={`Add to ${STATUS[c.s]!.label}…`} />
-                <button type="button" onClick={() => setAdding(null)} className="mt-1 px-1 text-[12px] font-semibold text-text2 hover:text-text">Done adding</button>
+                <QuickAdd projectId={projectId} status={c.s} autoFocus placeholder={tr("tasks.addToStatus", { status: STATUS[c.s]!.label })} />
+                <button type="button" onClick={() => setAdding(null)} className="mt-1 px-1 text-[12px] font-semibold text-text2 hover:text-text">{tr("tasks.doneAdding")}</button>
               </div>
             ) : (
-              <button type="button" onClick={() => setAdding(c.s)} className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2 text-[13px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={14} />Add task</button>
+              <button type="button" onClick={() => setAdding(c.s)} className="flex h-[34px] items-center gap-1.5 rounded-[10px] px-2 text-[13px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={14} />{tr("tasks.addTask")}</button>
             )}
           </section>
         ))}
       </div>
-      <p className="text-[12px] text-muted">Drag cards between columns. Keyboard: open a task and change its status there.</p>
+      <p className="text-[12px] text-muted">{tr("tasks.boardHint")}</p>
     </div>
   );
 }

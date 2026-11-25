@@ -5,12 +5,19 @@ import { io, type Socket } from "socket.io-client";
 import { api } from "./api";
 import { API_URL } from "./config";
 import { useMe } from "./me";
+import { flush as flushOutbox } from "./outbox";
 import { resynced } from "./resync";
+import { t } from "./i18n/core";
+
 
 /** Same live connection the website uses (new messages, lead and task changes, notifications). */
 const Ctx = createContext<Socket | null>(null);
 type Dot = "online" | "away" | "busy" | "offline";
+/** Detailed state for labels: Busy and Do not disturb told apart; "invisible" only for yourself (R2-3). */
+export type DotDetail = "online" | "away" | "busy" | "dnd" | "offline" | "invisible";
 const PresenceCtx = createContext<(id: string | null | undefined) => Dot | null>(() => null);
+const DetailCtx = createContext<(id: string | null | undefined) => DotDetail | null>(() => null);
+const OooCtx = createContext<Record<string, string>>({});
 const RT_URL = process.env.EXPO_PUBLIC_REALTIME_URL ?? (__DEV__ ? "http://localhost:4001" : API_URL);
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
@@ -33,6 +40,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     let connectedBefore = false;
     const onConnect = () => {
       if (connectedBefore) resynced();
+      else void flushOutbox(); // messages queued offline in an earlier session go out once the app is connected
       connectedBefore = true;
     };
     s.on("connect", onConnect);
@@ -58,14 +66,26 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const { me } = useMe();
   const [live, setLive] = useState<Record<string, PresenceState>>({});
   const [own, setOwn] = useState<Record<string, string>>({});
+  const [ooo, setOoo] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (me?.statuses) setOwn(me.statuses);
-  }, [me?.statuses]);
+    if (me?.statuses) setOwn({ ...me.statuses, ...(me.user?.id ? { [me.user.id]: me.status.status } : {}) });
+  }, [me?.statuses, me?.user?.id, me?.status.status]);
+  useEffect(() => {
+    if (me?.ooo) setOoo(me.ooo);
+  }, [me?.ooo]);
+  const meId = me?.user?.id;
   useEffect(() => {
     const load = () => s.emit(RealtimeEvent.PresenceList, null, (p: Record<string, PresenceState>) => setLive(p ?? {}));
-    const onUpdate = (p: { userId: string; state?: PresenceState; custom?: { status?: string } }) => {
+    const onUpdate = (p: { userId: string; state?: PresenceState; custom?: { status?: string; oooLabel?: string | null } }) => {
       if (p.state) setLive((prev) => ({ ...prev, [p.userId]: p.state! }));
       if (p.custom?.status) setOwn((prev) => ({ ...prev, [p.userId]: p.custom!.status! }));
+      if (p.custom && "oooLabel" in p.custom)
+        setOoo((prev) => {
+          const n = { ...prev };
+          if (p.custom!.oooLabel) n[p.userId] = p.custom!.oooLabel;
+          else delete n[p.userId];
+          return n;
+        });
     };
     s.on("connect", load);
     s.on(RealtimeEvent.PresenceUpdate, onUpdate);
@@ -75,16 +95,27 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       s.off(RealtimeEvent.PresenceUpdate, onUpdate);
     };
   }, [s]);
-  const dotOf = (id: string | null | undefined): Dot | null => {
+  const detailOf = (id: string | null | undefined): DotDetail | null => {
     if (!id) return null;
-    if (own[id] === "dnd") return "busy";
+    if (own[id] === "invisible" && id === meId) return "invisible"; // others never get "invisible" (the server masks it)
+    if (own[id] === "dnd") return "dnd";
+    if (own[id] === "busy") return "busy";
     const p = live[id] ?? "offline";
     if (p === "offline") return "offline";
     return own[id] === "away" || p === "idle" ? "away" : "online";
   };
+  // Avatar dots: Busy and Do not disturb share the red dash; Invisible (me) shows as offline in lists
+  const dotOf = (id: string | null | undefined): Dot | null => {
+    const d = detailOf(id);
+    return d === "dnd" ? "busy" : d === "invisible" ? "offline" : d;
+  };
   return (
     <Ctx.Provider value={s}>
-      <PresenceCtx.Provider value={dotOf}>{children}</PresenceCtx.Provider>
+      <PresenceCtx.Provider value={dotOf}>
+        <DetailCtx.Provider value={detailOf}>
+          <OooCtx.Provider value={ooo}>{children}</OooCtx.Provider>
+        </DetailCtx.Provider>
+      </PresenceCtx.Provider>
     </Ctx.Provider>
   );
 }
@@ -143,8 +174,14 @@ export function useTyping(conversationId: string | undefined, me: string | undef
   return { typingIds: Object.keys(typing), ping };
 }
 
-/** Dot colour for a person's avatar: online / away / busy (do not disturb) / offline. */
+/** Dot colour for a person's avatar: online / away / busy (Busy or Do not disturb) / offline. */
 export const usePresence = () => useContext(PresenceCtx);
+/** Detailed state for labels ("Busy" vs "Do not disturb"; "Invisible" for yourself). */
+export const usePresenceDetail = () => useContext(DetailCtx);
+/** "28 Nov" if this person is out of office (else undefined). */
+export const useOoo = () => useContext(OooCtx);
+export const presenceDetailLabel = (d: DotDetail | null | undefined) => (d ? t(`status.kinds.${d}`) : null);
+
 
 /** Listen to one realtime event while the screen is mounted. */
 export function useRealtime<T = unknown>(event: (typeof RealtimeEvent)[keyof typeof RealtimeEvent], handler: (p: T) => void) {

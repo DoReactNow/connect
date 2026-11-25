@@ -13,13 +13,15 @@ import { openUrl } from "@/lib/open-url";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { useApi } from "@/lib/use-api";
-import { fmtTime } from "@/lib/dates";
+import { fmtDate, fmtTime } from "@/lib/dates";
+
 import { useDebounced } from "@/lib/debounce";
+import { useT } from "@/lib/i18n";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
 type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number; reactions?: number };
 type Reminder = { id: string; label: string; authorName: string; where: string; text: string; url: string };
-const TYPES = [["all", "All"], ["mentions", "Mentions"], ["threads", "Threads"], ["dms", "DMs"], ["tasks", "Tasks"], ["leads", "Leads"], ["reactions", "Reactions"]] as const;
+const TYPES = [["all", "activity.types.all"], ["mentions", "activity.types.mentions"], ["threads", "activity.types.threads"], ["dms", "activity.types.dms"], ["tasks", "activity.types.tasks"], ["leads", "activity.types.leads"], ["reactions", "activity.types.reactions"]] as const;
 /** "Ravi reacted 👍 to your message" → "👍" (design: the reaction's emoji is the avatar badge). */
 const reactionEmoji = (n: Item) => (n.kind === "chat.reaction" ? (n.title.match(/ reacted (.+?) to your message$/)?.[1] ?? null) : null);
 
@@ -30,6 +32,7 @@ const reactionEmoji = (n: Item) => (n.kind === "chat.reaction" ? (n.title.match(
  */
 export function ActivityList({ tab }: { tab?: boolean }) {
   const c = useTheme();
+  const t = useT();
   const { me, meta } = useMe();
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
   const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
@@ -49,7 +52,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
   const todayK = dayKey(new Date().toISOString());
   const yestK = dayKey(new Date(Date.now() - 86400000).toISOString());
-  const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? "Today" : k === yestK ? "Yesterday" : new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "long", day: "numeric", month: "short" }).format(new Date(iso)); };
+  const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? t("time.today") : k === yestK ? t("time.yesterday") : fmtDate(iso, { weekday: "long", day: "numeric", month: "short" }, tz); };
   const items = (data?.items ?? []).map((n) => (readNow.has(n.id) ? { ...n, read: true } : n));
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
   // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
@@ -65,9 +68,9 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const unread = data?.counts.all ?? 0;
   const reminders = type === "all" ? (data?.reminders ?? []) : [];
   const cancelReminder = (r: Reminder) =>
-    Alert.alert("Cancel this reminder?", `${r.label} · ${r.authorName} in ${r.where}`, [
-      { text: "Keep", style: "cancel" },
-      { text: "Cancel reminder", style: "destructive", onPress: () => void rpc("chat.cancelReminder", r.id).then(() => refresh()).catch((e: unknown) => Alert.alert("Couldn't cancel", e instanceof Error ? e.message : "Try again")) },
+    Alert.alert(t("activity.cancelReminderAsk"), t("activity.reminderLine", { label: r.label, author: r.authorName, where: r.where }), [
+      { text: t("activity.keep"), style: "cancel" },
+      { text: t("activity.cancelReminder"), style: "destructive", onPress: () => void rpc("chat.cancelReminder", r.id).then(() => refresh()).catch((e: unknown) => Alert.alert(t("activity.couldntCancel"), e instanceof Error ? e.message : t("common.tryAgain"))) },
     ]);
   const markAll = async () => {
     setMarking(true);
@@ -82,16 +85,16 @@ export function ActivityList({ tab }: { tab?: boolean }) {
       await refresh();
       badgesChanged();
     } catch (e) {
-      Alert.alert("Couldn't mark read", e instanceof Error ? e.message : "Try again");
+      Alert.alert(t("activity.couldntMarkRead"), e instanceof Error ? e.message : t("common.tryAgain"));
     } finally {
       setMarking(false);
     }
   };
-  const markBtn = <Btn label="Mark all read" kind="g" height={36} disabled={!unread} busy={marking} onPress={() => void markAll()} />;
+  const markBtn = <Btn label={t("activity.markAllRead")} kind="g" height={36} disabled={!unread} busy={marking} onPress={() => void markAll()} />;
   // Virtualised list: Reminders first, then one section per day (Today, Yesterday, Monday 23 Nov…)
   type Row = { type: "reminder"; r: Reminder } | { type: "item"; n: Item };
   const sections: { key: string; title: string; data: Row[] }[] = [];
-  if (reminders.length) sections.push({ key: "reminders", title: "Reminders", data: reminders.map((r) => ({ type: "reminder", r })) });
+  if (reminders.length) sections.push({ key: "reminders", title: t("activity.reminders"), data: reminders.map((r) => ({ type: "reminder", r })) });
   for (const n of items) {
     const d = label(n.at);
     const lastSec = sections[sections.length - 1];
@@ -103,11 +106,11 @@ export function ActivityList({ tab }: { tab?: boolean }) {
       <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
         <Icon name="bell" size={19} color={c.brand} strokeWidth={2} />
       </View>
-      <Pressable onPress={() => openUrl(r.url)} accessibilityRole="button" accessibilityLabel={`Reminder ${r.label}: ${r.text}`} style={{ flex: 1, minWidth: 0 }}>
-        <T size={14} numberOfLines={1}>{`${r.label} · ${r.authorName} in ${r.where}`}</T>
+      <Pressable onPress={() => openUrl(r.url)} accessibilityRole="button" accessibilityLabel={t("activity.reminderA11y", { label: r.label, text: r.text })} style={{ flex: 1, minWidth: 0 }}>
+        <T size={14} numberOfLines={1}>{t("activity.reminderLine", { label: r.label, author: r.authorName, where: r.where })}</T>
         <T size={13} tone="text2" numberOfLines={1} style={{ marginTop: 2 }}>{r.text}</T>
       </Pressable>
-      <Btn label="Cancel" kind="g" height={32} onPress={() => cancelReminder(r)} />
+      <Btn label={t("common.cancel")} kind="g" height={32} onPress={() => cancelReminder(r)} />
     </View>
   );
   const itemRow = (n: Item) => {
@@ -116,7 +119,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
     const actor = n.kind.startsWith("lead.") || n.kind.startsWith("system.") ? null : actorOf(n.title);
     const rest = actor ? n.title.slice(actor.name.length) : null;
     return (
-      <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : "Unread: "}${n.title}`}
+      <Pressable onPress={() => open(n)} accessibilityRole="button" accessibilityLabel={`${n.read ? "" : t("activity.unreadPrefix")}${n.title}`}
         style={({ pressed }) => ({ flexDirection: "row", alignItems: "flex-start", gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.hover : n.read ? "transparent" : c.tint })}>
         {actor ? (
           <View>
@@ -139,14 +142,14 @@ export function ActivityList({ tab }: { tab?: boolean }) {
         </View>
         <View style={{ alignItems: "flex-end", gap: 6 }}>
           <T size={12} tone="muted">{fmtTime(n.at, tz)}</T>
-          {!n.read && <View accessibilityLabel="Unread" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
+          {!n.read && <View accessibilityLabel={t("activity.unread")} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: c.brand }} />}
         </View>
       </Pressable>
     );
   };
   return (
     <>
-      {tab ? <TopBar title="Activity" org={me?.org.name} right={markBtn} /> : <Stack.Screen options={{ headerRight: () => markBtn }} />}
+      {tab ? <TopBar title={t("activity.title")} org={me?.org.name} right={markBtn} /> : <Stack.Screen options={{ headerRight: () => markBtn }} />}
       <SectionList
         sections={sections}
         keyExtractor={(row) => (row.type === "reminder" ? `r:${row.r.id}` : row.n.id)}
@@ -157,15 +160,15 @@ export function ActivityList({ tab }: { tab?: boolean }) {
         initialNumToRender={14}
         ListHeaderComponent={
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
-            {shown.map(([k, l]) => <Chip key={k} label={l} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
+            {shown.map(([k, l]) => <Chip key={k} label={t(l)} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
           </ScrollView>
         }
         renderSectionHeader={({ section }) => <SectionLabel>{section.title}</SectionLabel>}
         renderItem={({ item: row }) => (row.type === "reminder" ? reminderRow(row.r) : itemRow(row.n))}
         ListFooterComponent={
-          loading && !data ? <ListSkeleton rows={6} avatar={40} label="Loading activity" />
-          : error && !data ? <Empty title="Couldn't load activity" body={error} action={{ label: "Try again", onPress: () => void reload() }} />
-          : !loading && !items.length && !reminders.length ? <Empty title="You’re all caught up" />
+          loading && !data ? <ListSkeleton rows={6} avatar={40} label={t("activity.loading")} />
+          : error && !data ? <Empty title={t("activity.couldntLoad")} body={error} action={{ label: t("common.tryAgain"), onPress: () => void reload() }} />
+          : !loading && !items.length && !reminders.length ? <Empty title={t("activity.caughtUp")} />
           : undefined
         }
       />

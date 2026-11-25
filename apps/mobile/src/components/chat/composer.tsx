@@ -1,3 +1,4 @@
+import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
@@ -10,6 +11,11 @@ import { showSheet } from "@/lib/sheet";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { pickAndUpload, type Uploaded } from "@/lib/upload";
 import { getDraft, getTeams, saveDraft, draftTarget } from "@/lib/chat-extras";
+import { RealtimeEvent } from "@connect/shared";
+import { useRealtime } from "@/lib/realtime";
+import { rpc } from "@/lib/rpc";
+import { useT } from "@/lib/i18n";
+import { go, openNewPoll, pickGif, pickScheduleTime, SCHEDULE_PRESETS, useChatExtras, type ScheduledItem } from "./round2";
 
 /** "@Ravi Kumar" typed or picked → the <@id> token the server reads as a mention (longest names first). */
 export function toMentions(text: string, people: { id: string; name: string }[]) {
@@ -24,9 +30,9 @@ export function toMentions(text: string, people: { id: string; name: string }[])
 /** "@Night sales" picked from the Mention sheet → <!team:id|Night sales> (an @group: the team's members get notified). */
 export function toTeamMentions(text: string, teams: { id: string; name: string }[]) {
   let out = text;
-  for (const t of [...teams].sort((a, b) => b.name.length - a.name.length)) {
-    const esc = t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp(`(^|\\s)@${esc}(?=$|[\\s.,!?:;])`, "g"), `$1<!team:${t.id}|${t.name}>`);
+  for (const tm of [...teams].sort((a, b) => b.name.length - a.name.length)) {
+    const esc = tm.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(^|\\s)@${esc}(?=$|[\\s.,!?:;])`, "g"), `$1<!team:${tm.id}|${tm.name}>`);
   }
   return out;
 }
@@ -44,6 +50,7 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
   quote?: { author: string; text: string } | null; onCancelQuote?: () => void;
 }) {
   const c = useTheme();
+  const t = useT();
   const insets = useSafeAreaInsets();
   const people = usePeople();
   const { me } = useMe();
@@ -53,12 +60,21 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
   useEffect(() => {
     if (editing) return;
     const body = text.trim() ? toTeamMentions(toMentions(text.trim(), people.list), getTeams()) : "";
-    const t = setTimeout(() => saveDraft(conversationId, threadRootId, body), 1500);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => saveDraft(conversationId, threadRootId, body), 1500);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, editing, conversationId, threadRootId]);
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [busy, setBusy] = useState(false);
+  const { features } = useChatExtras();
+  // Scheduled messages waiting in this box ("2 scheduled here · See all")
+  const [scheduledN, setScheduledN] = useState(0);
+  const countScheduled = () =>
+    void rpc<ScheduledItem[]>("chat.scheduled", conversationId)
+      .then((l) => setScheduledN(l.filter((x) => x.status === "pending" && (x.threadRootId ?? null) === (threadRootId ?? null)).length))
+      .catch(() => {});
+  useEffect(countScheduled, [conversationId, threadRootId]);
+  useRealtime<{ scheduled?: boolean }>(RealtimeEvent.ChatConversation, (p) => p?.scheduled && countScheduled());
   const input = useRef<TextInputInstance>(null);
   const attach = (kind: "photo" | "camera" | "file") =>
     void (async () => {
@@ -67,29 +83,31 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
         const f = await pickAndUpload(kind, conversationId);
         if (f) setFiles((x) => [...x, f]);
       } catch (e) {
-        Alert.alert("Couldn't attach", e instanceof Error ? e.message : "Try again");
+        Alert.alert(t("composer.couldntAttach"), e instanceof Error ? e.message : t("common.tryAgain"));
       } finally {
         setBusy(false);
       }
     })();
   const insert = (s: string) => {
-    setText((t) => (t && !/\s$/.test(t) ? `${t} ${s}` : `${t}${s}`));
+    setText((x) => (x && !/\s$/.test(x) ? `${x} ${s}` : `${x}${s}`));
     setTimeout(() => input.current?.focus(), 80);
   };
   const mention = () =>
-    showSheet("Mention someone", [
+    showSheet(t("composer.mentionSomeone"), [
       // @groups first (Teams): everyone in the team who's in this chat gets notified
-      ...getTeams().map((t) => ({ label: t.name, icon: "users" as const, hint: `Team · ${t.members} ${t.members === 1 ? "person" : "people"}`, onPress: () => insert(`@${t.name} `) })),
+      ...getTeams().map((tm) => ({ label: tm.name, icon: "users" as const, hint: t("composer.teamHint", { people: t("common.people", { count: tm.members }) }), onPress: () => insert(`@${tm.name} `) })),
       ...people.list.map((p) => ({ label: p.name, icon: "at" as const, onPress: () => insert(`@${p.name} `) })),
     ]);
   const openAttach = () =>
     showSheet(undefined, [], {
       tiles: [
-        { label: "Camera", icon: "camera", tone: "success", onPress: () => attach("camera") },
-        { label: "Photos", icon: "image", tone: "brand", onPress: () => attach("photo") },
-        { label: "File", icon: "file", tone: "info", onPress: () => attach("file") },
-        ...(taskOk ? [{ label: "Task", icon: "newtask" as const, tone: "warning" as const, onPress: () => router.push({ pathname: "/new-task", params: { conversationId } }) }] : []),
-        { label: "Mention", icon: "at", tone: "danger", onPress: mention },
+        { label: t("composer.camera"), icon: "camera", tone: "success", onPress: () => attach("camera") },
+        { label: t("composer.photos"), icon: "image", tone: "brand", onPress: () => attach("photo") },
+        { label: t("composer.file"), icon: "file", tone: "info", onPress: () => attach("file") },
+        ...(!threadRootId ? [{ label: t("composer.poll"), icon: "list" as const, tone: "success" as const, onPress: () => openNewPoll(conversationId) }] : []),
+        ...(features.gifs ? [{ label: t("composer.gif"), icon: "image" as const, tone: "brand" as const, onPress: () => pickGif((url) => void onSend(url, []).catch((e: unknown) => Alert.alert(t("composer.gifNotSent"), e instanceof Error ? e.message : t("common.tryAgain")))) }] : []),
+        ...(taskOk ? [{ label: t("composer.task"), icon: "newtask" as const, tone: "warning" as const, onPress: () => router.push({ pathname: "/new-task", params: { conversationId } }) }] : []),
+        { label: t("composer.mention"), icon: "at", tone: "danger", onPress: mention },
       ],
     });
   const send = async () => {
@@ -101,23 +119,55 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
       setText("");
       setFiles([]);
     } catch (e) {
-      Alert.alert("Not sent", e instanceof Error ? e.message : "Try again");
+      Alert.alert(t("composer.notSent"), e instanceof Error ? e.message : t("common.tryAgain"));
     } finally {
       setBusy(false);
     }
   };
   const canSend = !!text.trim() || files.length > 0;
+  /** Long-press Send → Schedule (text only, up to 30 days, times in my own time zone). */
+  const schedule = () => {
+    if (editing) return;
+    if (files.length) return Alert.alert(t("composer.textOnly"), t("composer.textOnlyBody"));
+    const body = toTeamMentions(toMentions(text.trim(), people.list), getTeams());
+    if (!body) return Alert.alert(t("composer.writeFirst"), t("composer.writeFirstBody"));
+    if (/^\/task\s/i.test(body)) return Alert.alert(t("composer.noCommands"));
+    const at = (when: string) =>
+      void rpc<{ label: string }>("chat.schedule", { conversationId, body, when, threadRootId })
+        .then((r) => {
+          setText("");
+          saveDraft(conversationId, threadRootId, "");
+          countScheduled();
+          Alert.alert(t("composer.scheduled"), t("composer.scheduledBody", { when: /^\d/.test(r.label) ? t("composer.atTime", { label: r.label }) : r.label }));
+        })
+        .catch((e: unknown) => Alert.alert(t("composer.notScheduled"), e instanceof Error ? e.message : t("common.tryAgain")));
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    showSheet(
+      t("composer.scheduleMessage"),
+      [
+        ...SCHEDULE_PRESETS.map(([k, l]) => ({ label: t(l), icon: "clock" as const, onPress: () => at(k) })),
+        { label: t("composer.customTime"), icon: "calendar" as const, onPress: () => pickScheduleTime((w) => at(w)) },
+      ],
+      { subtitle: t("composer.scheduleSubtitle") },
+    );
+  };
   return (
     <View style={{ borderTopWidth: top ? 0 : 1, borderColor: c.border, backgroundColor: c.surface, paddingBottom: Math.max(insets.bottom, 8) }}>
       {top}
+      {scheduledN > 0 && !editing ? (
+        <Pressable accessibilityRole="button" onPress={() => go("/scheduled")} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingTop: 8 }}>
+          <Icon name="clock" size={13} color={c.brandText} />
+          <Text style={{ color: c.text2, fontSize: 12, flexShrink: 1 }} numberOfLines={1}>{t("composer.scheduledHere", { count: scheduledN })}<Text style={{ color: c.brandText, fontWeight: "700" }}>{t("common.seeAll")}</Text></Text>
+        </Pressable>
+      ) : null}
       {quote && !editing && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 12, marginTop: 8, paddingVertical: 6, paddingLeft: 8, paddingRight: 6, borderRadius: 8, backgroundColor: c.well }}>
           <View style={{ width: 3, alignSelf: "stretch", borderRadius: 2, backgroundColor: c.brand }} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ color: c.text, fontSize: 12, fontWeight: "700" }}>Replying to {quote.author}</Text>
+            <Text style={{ color: c.text, fontSize: 12, fontWeight: "700" }} numberOfLines={1}>{t("composer.replyingTo", { name: quote.author })}</Text>
             <Text style={{ color: c.text2, fontSize: 12 }} numberOfLines={1}>{quote.text}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Remove quote" onPress={onCancelQuote} hitSlop={8} style={{ padding: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("composer.removeQuote")} onPress={onCancelQuote} hitSlop={8} style={{ padding: 4 }}>
             <Icon name="x" size={16} color={c.text2} />
           </Pressable>
         </View>
@@ -125,14 +175,14 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
       {editing && (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingTop: 8 }}>
           <Icon name="edit" size={14} color={c.brandText} />
-          <Text style={{ flex: 1, color: c.brandText, fontSize: 13, fontWeight: "600" }}>Editing message</Text>
-          <Pressable onPress={onCancelEdit} hitSlop={8}><Text style={{ color: c.text2, fontSize: 13 }}>Cancel</Text></Pressable>
+          <Text style={{ flex: 1, color: c.brandText, fontSize: 13, fontWeight: "600" }}>{t("composer.editingMessage")}</Text>
+          <Pressable onPress={onCancelEdit} hitSlop={8}><Text style={{ color: c.text2, fontSize: 13 }}>{t("common.cancel")}</Text></Pressable>
         </View>
       )}
       {files.length > 0 && (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 12, paddingTop: 8 }}>
           {files.map((f) => (
-            <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={`Remove ${f.name}`} onPress={() => setFiles((x) => x.filter((y) => y.id !== f.id))} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: c.well, borderWidth: 1, borderColor: c.border }}>
+            <Pressable key={f.id} accessibilityRole="button" accessibilityLabel={t("composer.removeFile", { name: f.name })} onPress={() => setFiles((x) => x.filter((y) => y.id !== f.id))} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: c.well, borderWidth: 1, borderColor: c.border }}>
               <Icon name={f.mime.startsWith("image/") ? "image" : "file"} size={14} color={c.text2} />
               <Text style={{ color: c.text, fontSize: 12, maxWidth: 160 }} numberOfLines={1}>{f.name}</Text>
               <Icon name="x" size={13} color={c.muted} />
@@ -141,7 +191,7 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
         </View>
       )}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8 }}>
-        {!editing && <IconButton icon="plus" label="Add attachment" round filled="hover" onPress={openAttach} />}
+        {!editing && <IconButton icon="plus" label={t("composer.addAttachment")} round filled="hover" onPress={openAttach} />}
         <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", minHeight: 40, paddingLeft: 14, paddingRight: 4, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2 }}>
           <TextInput
             ref={input}
@@ -157,9 +207,10 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
             multiline
             style={{ flex: 1, minHeight: 38, maxHeight: 140, paddingTop: 9, paddingBottom: 9, color: c.text, fontSize: 15, letterSpacing: 0 }}
           />
-          <IconButton icon="smile" label="Emoji" size={32} onPress={() => pickEmoji("Emoji", (e) => insert(e))} />
+          <IconButton icon="smile" label={t("composer.emoji")} size={32} onPress={() => pickEmoji(t("composer.emoji"), (e) => insert(e), { custom: true })} />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? "Save" : "Send"} onPress={() => void send()} disabled={busy || !canSend}
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? t("common.save") : t("common.send")} accessibilityHint={editing ? undefined : t("composer.sendHint")}
+ onPress={() => void send()} onLongPress={schedule} delayLongPress={400} disabled={busy || !canSend}
           style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, backgroundColor: pressed ? c.brandHover : c.brand, alignItems: "center", justifyContent: "center", opacity: canSend || busy ? 1 : 0.5 })}>
           {busy ? <ActivityIndicator color={c.onBrand} /> : <Icon name={editing ? "check" : "send"} size={18} color={c.onBrand} strokeWidth={2} />}
         </Pressable>

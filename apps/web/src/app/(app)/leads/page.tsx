@@ -23,6 +23,8 @@ import { schema } from "@connect/db";
 import { eq } from "drizzle-orm";
 import { getTimePrefs } from "@/lib/time-prefs";
 import type { Clock } from "@/lib/time-format";
+import { getT } from "@/lib/i18n/server";
+import type { TFn, TKey } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -37,36 +39,40 @@ function qs(base: Record<string, string | undefined>, patch: Record<string, stri
 
 const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-function describe(e: { type: string; data: unknown; actor: string | null; actorName: string | null }, clock: Clock) {
+/** Lead status / kind / view in the person's language (lib/leads keeps the English maps for other callers). */
+const labelOf = (t: TFn, group: "status" | "kind" | "view", map: Record<string, string>, k: unknown) => (String(k) in map ? t(`leads.${group}.${String(k)}` as TKey) : String(k ?? ""));
+
+function describe(e: { type: string; data: unknown; actor: string | null; actorName: string | null }, clock: Clock, t: TFn, locale: string) {
   const d = (e.data ?? {}) as Record<string, unknown>;
-  const who = e.actorName || e.actor || "System";
+  const who = e.actorName || e.actor || t("leads.ev.system");
+  const st = (k: unknown) => labelOf(t, "status", STATUS_LABEL, k);
   switch (e.type) {
     case "received":
-      return `Received via ${e.actor ?? "website"} (${KIND_LABEL[String(d.kind)] ?? d.kind})${d.test ? " — test lead" : ""}`;
+      return t("leads.ev.received", { via: e.actor ?? t("leads.ev.website"), kind: labelOf(t, "kind", KIND_LABEL, d.kind) }) + (d.test ? t("leads.ev.testLead") : "");
     case "duplicate":
-      return `Same customer as ${d.label} in the last 24 h`;
+      return t("leads.ev.duplicate", { label: String(d.label ?? "") });
     case "assigned":
-      return `Assigned to ${d.toName ?? "someone"}${d.reason === "round_robin" ? " (round-robin)" : d.reason === "reassigned_after_miss" ? " (moved after missed limit)" : ` by ${who}`}`;
+      return t("leads.ev.assigned", { name: String(d.toName ?? t("leads.ev.someone")) }) + (d.reason === "round_robin" ? t("leads.ev.roundRobin") : d.reason === "reassigned_after_miss" ? t("leads.ev.afterMiss") : t("leads.ev.by", { name: who }));
     case "unassigned":
-      return `Unassigned by ${who}`;
+      return t("leads.ev.unassigned", { name: who });
     case "replied":
-      return `${who} replied${d.channel === "call" ? " by phone" : d.channel === "sms" ? " by text" : ""}${d.first && typeof d.minutes === "number" ? ` — first reply after ${d.minutes} min` : ""}`;
+      return t("leads.ev.replied", { name: who }) + (d.channel === "call" ? t("leads.ev.byPhone") : d.channel === "sms" ? t("leads.ev.byText") : "") + (d.first && typeof d.minutes === "number" ? t("leads.ev.firstAfter", { minutes: d.minutes }) : "");
     case "status":
-      return `${who}: ${STATUS_LABEL[String(d.from)] ?? d.from} → ${STATUS_LABEL[String(d.to)] ?? d.to}`;
+      return `${who}: ${st(d.from)} → ${st(d.to)}`;
     case "note":
       return `${who}: “${String(d.text ?? "")}”`;
     case "follow_up":
-      return d.at ? `${who} set a follow-up for ${fmtTime(String(d.at), TZ, true, clock)} IST` : `${who} cleared the follow-up`;
+      return d.at ? t("leads.ev.followUpSet", { name: who, time: fmtTime(String(d.at), TZ, true, clock, locale) }) : t("leads.ev.followUpCleared", { name: who });
     case "missed":
-      return `Past the ${d.limit}-minute limit (${d.assignee ? `with ${d.assignee}` : "unassigned"})${d.movedTo ? ` — moved to ${d.movedTo}` : ""}`;
+      return t("leads.ev.missed", { limit: String(d.limit ?? ""), who: d.assignee ? t("leads.ev.withName", { name: String(d.assignee) }) : t("leads.unassigned") }) + (d.movedTo ? t("leads.ev.movedTo", { name: String(d.movedTo) }) : "");
     case "site_update": {
-      const st = d.status as { to?: string } | undefined;
-      return `Updated on the website${st?.to ? `: status ${STATUS_LABEL[st.to] ?? st.to}` : ""}${d.statusIgnored ? " (Connect kept its status)" : ""}`;
+      const s = d.status as { to?: string } | undefined;
+      return t("leads.ev.siteUpdate") + (s?.to ? t("leads.ev.siteStatus", { status: st(s.to) }) : "") + (d.statusIgnored ? t("leads.ev.keptStatus") : "");
     }
     case "sync_failed":
-      return `Couldn't update the website: ${String(d.error ?? "")}`;
+      return t("leads.ev.syncFailed", { error: String(d.error ?? "") });
     case "deleted":
-      return "Removed on the website";
+      return t("leads.ev.deleted");
     default:
       return e.type;
   }
@@ -74,9 +80,10 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
 
 export default async function LeadsInbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const { org, user, canManage } = await requireLeads();
-  const { clock } = await getTimePrefs(user.id);
-  const onlyUserId = canManage ? undefined : user.id; // agents see only their own leads
+  const { org, user, canManage, onlyUserId: ctxOnly } = await requireLeads();
+  const { clock, locale } = await getTimePrefs(user.id);
+  const t = await getT();
+  const onlyUserId = ctxOnly; // agents see only their own leads (custom roles: "See all leads", R2-5)
   const allowed: readonly LeadView[] = canManage ? VIEWS : VIEWS.filter((v) => v !== "unassigned");
   const view = (allowed.includes(sp.view as LeadView) ? sp.view : "open") as LeadView;
   const base = { view: sp.view, source: sp.source, q: sp.q };
@@ -96,10 +103,10 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
   const canEdit = Boolean(lead && (canManage || lead.assignedTo === user.id));
 
   const statusTone: Record<string, string> = { new: "bg-tint text-brand-text", contacted: "bg-info-tint text-info", quoted: "bg-warn-tint text-warning", won: "bg-success-tint text-success", lost: "bg-danger-tint text-danger" };
-  const StatusPill = ({ s }: { s: string }) => <span className={`inline-flex h-[22px] items-center rounded-full px-2 text-[12px] font-semibold ${statusTone[s] ?? "bg-hover text-text2"}`}>{STATUS_LABEL[s] ?? s}</span>;
+  const StatusPill = ({ s }: { s: string }) => <span className={`inline-flex h-[22px] flex-none items-center whitespace-nowrap rounded-full px-2 text-[12px] font-semibold ${statusTone[s] ?? "bg-hover text-text2"}`}>{labelOf(t, "status", STATUS_LABEL, s)}</span>;
   const lab = "mt-[18px] mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase";
   const kv = (k: string, v: React.ReactNode) => (
-    <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none text-text2">{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
+    <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none truncate text-text2" title={k}>{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
   );
   const assignee = lead ? members.find((m) => m.userId === lead.assignedTo) : undefined;
   // "Auto-assigned · round-robin" / "Assigned by Priya" / "Moved after the reply limit" from the latest assignment event
@@ -108,39 +115,39 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
   const assignLine = !lead
     ? ""
     : !lead.assignedTo
-      ? "Nobody has this lead yet — assign it before the reply limit"
+      ? t("leads.nobodyYet")
       : reason === "round_robin"
-        ? "Auto-assigned · round-robin among people on shift"
+        ? t("leads.autoAssigned")
         : reason === "reassigned_after_miss"
-          ? "Moved here automatically after the reply limit was missed"
+          ? t("leads.movedAfterMiss")
           : lastAssign
-            ? `Assigned by ${lastAssign.actorName || lastAssign.actor || "a manager"}`
-            : "Assigned";
-  const chip = (on: boolean) => `inline-flex h-[30px] items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`;
+            ? t("leads.assignedBy", { name: lastAssign.actorName || lastAssign.actor || t("leads.aManager") })
+            : t("leads.assigned");
+  const chip = (on: boolean) => `inline-flex h-[30px] items-center whitespace-nowrap gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`;
 
   return (
     // Design board "Leads inbox": a 500px list card + the lead card, full height beside the rail (like Chat)
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
       {/* List */}
-      <section aria-label="Leads" className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[420px] lg:flex-none xl:w-[500px] md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
+      <section aria-label={t("leads.title")} className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[420px] lg:flex-none xl:w-[500px] md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[18px] leading-6 font-bold">Leads</h1>
+            <h1 className="text-[18px] leading-6 font-bold">{t("leads.title")}</h1>
             <LeadsShift orgId={org.id} userId={user.id} />
             <span className="flex-1" />
             <LeadsTabs active="inbox" canManage={canManage} />
-            {canManage && <Link href="/settings/lead-sources" title="Lead sources" className={`${btn.secondary} h-8 gap-1.5 px-2.5 text-[13px]`}><Icon name="settings" size={15} />Sources</Link>}
+            {canManage && <Link href="/settings/lead-sources" title={t("leads.leadSources")} className={`${btn.secondary} h-8 gap-1.5 whitespace-nowrap px-2.5 text-[13px]`}><Icon name="settings" size={15} />{t("leads.sources")}</Link>}
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Lead views">
+          <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label={t("leads.views")}>
             {(canManage ? (["open", "unassigned", "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
               <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={chip(view === v)}>
-                {!canManage && v === "open" ? "My open leads" : VIEW_LABEL[v]}
+                {!canManage && v === "open" ? t("leads.myOpen") : labelOf(t, "view", VIEW_LABEL, v)}
                 {counts[v] ? <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span> : null}
               </Link>
             ))}
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <Link href={qs(base, { source: undefined, id: undefined })} className={`${chip(!sp.source)} h-7`}>All sites</Link>
+            <Link href={qs(base, { source: undefined, id: undefined })} className={`${chip(!sp.source)} h-7`}>{t("leads.allSites")}</Link>
             {sources.map((s) => (
               <Link key={s.id} href={qs(base, { source: s.id, id: undefined })} title={s.name} className={`${chip(sp.source === s.id)} h-7 pr-2.5 pl-1`}>
                 <SiteBadge short={s.short} name={s.name} size={18} />{s.name}
@@ -150,26 +157,26 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           <form action="/leads" className="relative mt-2.5">
             {sp.view && <input type="hidden" name="view" value={sp.view} />}
             {sp.source && <input type="hidden" name="source" value={sp.source} />}
-            <label htmlFor="q" className="sr-only">Search leads</label>
+            <label htmlFor="q" className="sr-only">{t("leads.search")}</label>
             <Icon name="search" size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-            <input id="q" name="q" defaultValue={sp.q} placeholder="Search name, phone, vehicle" className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
+            <input id="q" name="q" defaultValue={sp.q} placeholder={t("leads.searchPh")} className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
           </form>
         </div>
         <ul className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
-          {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{canManage ? "No leads here." : "No leads assigned to you here. New leads appear once an admin assigns them to you."}</li>}
+          {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{canManage ? t("leads.noneHere") : t("leads.noneMine")}</li>}
           {rows.map((r) => (
             <li key={r.id}>
               <Link href={qs(base, { id: r.id })} aria-current={sp.id === r.id ? "true" : undefined} className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${sp.id === r.id ? "bg-tint" : "hover:bg-hover"}`}>
                 <SiteBadge short={r.sourceShort} size={30} />
                 <span className="flex min-w-0 flex-1 flex-col gap-px">
                   <span className="flex items-baseline gap-2">
-                    <strong className="truncate text-[14px]">{r.name || "Customer"}</strong>
+                    <strong className="truncate text-[14px]">{r.name || t("leads.customer")}</strong>
                     {r.state && <span className="text-[12px] text-muted">{r.state}</span>}
-                    {r.test && <span className="text-[11px] font-semibold text-muted">test</span>}
+                    {r.test && <span className="text-[11px] font-semibold text-muted">{t("leads.test")}</span>}
                     <span className="flex-1" />
-                    <span className="tnum shrink-0 text-[12px] text-muted">{fmtTime(r.receivedAt, TZ, false, clock)}</span>
+                    <span className="tnum shrink-0 text-[12px] text-muted">{fmtTime(r.receivedAt, TZ, false, clock, locale)}</span>
                   </span>
-                  <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || KIND_LABEL[r.kind]}</span>
+                  <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || labelOf(t, "kind", KIND_LABEL, r.kind)}</span>
                   <span className="mt-[5px] flex items-center gap-2">
                     {r.assigneeId ? (
                       <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-text">
@@ -177,7 +184,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                         <span className="truncate">{r.assignee}</span>
                       </span>
                     ) : (
-                      <span className="text-[12px] font-bold text-danger">Unassigned</span>
+                      <span className="whitespace-nowrap text-[12px] font-bold text-danger">{t("leads.unassigned")}</span>
                     )}
                     <span className="flex-1" />
                     <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />
@@ -193,20 +200,20 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       {/* Detail */}
       <main className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface md:rounded-2xl md:border md:border-border ${lead ? "flex" : "hidden lg:flex"}`}>
         {!detail || !lead ? (
-          <div className="flex h-full items-center justify-center text-[14px] text-muted">{sp.id ? "Lead not found." : "Select a lead to see it here."}</div>
+          <div className="flex h-full items-center justify-center text-[14px] text-muted">{sp.id ? t("leads.notFound") : t("leads.selectOne")}</div>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
-              <Link href={qs(base, { id: undefined })} aria-label="All leads" className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
+              <Link href={qs(base, { id: undefined })} aria-label={t("leads.allLeads")} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
               <SiteBadge short={detail.source.short} name={detail.source.name} size={40} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <h2 className="truncate text-[18px] font-bold">{lead.name || "Customer"}</h2>
+                  <h2 className="truncate text-[18px] font-bold">{lead.name || t("leads.customer")}</h2>
                   <StatusPill s={lead.status} />
                 </div>
                 <div className="tnum truncate text-[13px] text-text2">
-                  {leadLabel(lead)}{lead.ref ? ` · ${lead.ref}` : ""} · {KIND_LABEL[lead.kind]} from {detail.source.name} · {fmtTime(lead.receivedAt, TZ, true, clock)} IST
-                  {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone, false, clock)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
+                  {leadLabel(lead)}{lead.ref ? ` · ${lead.ref}` : ""} · {t("leads.fromSite", { kind: labelOf(t, "kind", KIND_LABEL, lead.kind), site: detail.source.name })} · {fmtTime(lead.receivedAt, TZ, true, clock, locale)} IST
+                  {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone, false, clock, locale)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
                 </div>
               </div>
               <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
@@ -214,18 +221,18 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
-              <div className={lab}>Request</div>
-              {kv("Part", lead.partType || "—")}
-              {kv("Vehicle", lead.vehicle || "—")}
-              {lead.vin && kv("VIN", <span className="font-mono text-[13px]">{lead.vin}</span>)}
-              {lead.message && kv("Customer note", <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
+              <div className={lab}>{t("leads.request")}</div>
+              {kv(t("leads.part"), lead.partType || "—")}
+              {kv(t("leads.vehicle"), lead.vehicle || "—")}
+              {lead.vin && kv(t("leads.vin"), <span className="font-mono text-[13px]">{lead.vin}</span>)}
+              {lead.message && kv(t("leads.customerNote"), <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
 
-              <div className={lab}>Contact</div>
-              {kv("Phone", lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
-              {kv("Email", lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
-              {kv("Location", <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {TZ_LABEL[lead.customerTimezone]} time ({fmtTime(new Date(), lead.customerTimezone, false, clock)} now)</span> : null}</>)}
+              <div className={lab}>{t("leads.contact")}</div>
+              {kv(t("leads.phone"), lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
+              {kv(t("leads.email"), lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
+              {kv(t("leads.location"), <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {t("leads.customerTime", { zone: TZ_LABEL[lead.customerTimezone] ?? lead.customerTimezone, time: fmtTime(new Date(), lead.customerTimezone, false, clock, locale) })}</span> : null}</>)}
 
-              <div className={lab}>Assignment</div>
+              <div className={lab}>{t("leads.assignment")}</div>
               <div className="flex flex-wrap items-center gap-2.5">
                 {assignee ? (
                   <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
@@ -233,7 +240,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-danger-tint text-danger"><Icon name="users" size={14} /></span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span className={`block text-[14px] font-semibold ${assignee ? "" : "text-danger"}`}>{assignee ? assignee.name || assignee.email : "Unassigned"}</span>
+                  <span className={`block text-[14px] font-semibold ${assignee ? "" : "text-danger"}`}>{assignee ? assignee.name || assignee.email : t("leads.unassigned")}</span>
                   <span className="block text-[12px] text-text2">{assignLine}</span>
                 </span>
                 {canManage && <AssignControl asButton leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
@@ -242,14 +249,14 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
 
               {detail.related.length > 0 && (
                 <p className="mt-3 text-[13px] text-text2">
-                  Same customer:{" "}
+                  {t("leads.sameCustomer")}{" "}
                   {detail.related.map((r, i) => (
-                    <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({STATUS_LABEL[r.status]})</span>
+                    <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({labelOf(t, "status", STATUS_LABEL, r.status)})</span>
                   ))}
                 </p>
               )}
 
-              <div className={lab}>Timeline</div>
+              <div className={lab}>{t("leads.timeline")}</div>
               <ol>
                 {detail.events.map((e) => {
                   const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
@@ -257,16 +264,16 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   return (
                     <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">
                       <Icon name={icon} size={15} className={`mt-0.5 ${tone}`} />
-                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e, clock)}</span>
-                      <span className="tnum shrink-0 text-muted">{fmtTime(e.at, TZ, false, clock)}</span>
+                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e, clock, t, locale)}</span>
+                      <span className="tnum shrink-0 text-muted">{fmtTime(e.at, TZ, false, clock, locale)}</span>
                     </li>
                   );
                 })}
                 {lead.timed && !lead.firstReplyAt && lead.status === "new" && lead.replyDueAt && (
                   <li className="flex gap-2.5 py-1.5 text-[13px] text-text2">
                     <Icon name="clock" size={15} className="mt-0.5 text-warning" />
-                    <span className="flex-1">Reassigns to the next person at {fmtTime(lead.replyDueAt, TZ, false, clock)} IST if there’s no reply</span>
-                    <span className="text-muted">pending</span>
+                    <span className="flex-1">{t("leads.reassignsAt", { time: fmtTime(lead.replyDueAt, TZ, false, clock, locale) })}</span>
+                    <span className="text-muted">{t("leads.pending")}</span>
                   </li>
                 )}
               </ol>
@@ -276,7 +283,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               {canEdit ? (
                 <UpdateForm key={lead.id + lead.status} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
               ) : (
-                <p className="text-[13px] text-muted">Only the assigned person or a manager can update this lead.</p>
+                <p className="text-[13px] text-muted">{t("leads.onlyAssigned")}</p>
               )}
             </div>
           </>

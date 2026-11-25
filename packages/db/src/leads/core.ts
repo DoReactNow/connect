@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import { isOnShift } from "./shift";
+import { takesLeads } from "../people/status";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DbLike = Db | Tx;
@@ -93,11 +94,11 @@ export async function displayName(db: DbLike, userId: string | null | undefined)
   return u ? u.name || u.email : null;
 }
 
-/** People who can take a lead from this source right now: rotation members, on shift, not Away. */
+/** People who can take a lead from this source right now: rotation members, on shift, not Away or Out of office (Busy / DND / Invisible still do — R2-3). */
 export async function availableRotation(db: DbLike, source: LeadSource, settings: LeadSettings, now = new Date()) {
   if (!isOnShift(settings, now)) return [];
   const rows = await db
-    .select({ userId: schema.leadSourceMembers.userId, status: schema.memberStatus.status })
+    .select({ userId: schema.leadSourceMembers.userId, st: schema.memberStatus })
     .from(schema.leadSourceMembers)
     .leftJoin(
       schema.memberStatus,
@@ -109,7 +110,7 @@ export async function availableRotation(db: DbLike, source: LeadSource, settings
     )
     .where(and(eq(schema.leadSourceMembers.sourceId, source.id), ne(schema.members.role, "guest"), isNull(schema.members.deactivatedAt))) // deactivated people get no leads
     .orderBy(asc(schema.leadSourceMembers.userId));
-  return rows.filter((r) => r.status !== "away").map((r) => r.userId);
+  return rows.filter((r) => takesLeads(r.st, now.getTime())).map((r) => r.userId);
 }
 
 /** Next person in the rotation after the source's cursor (skipping `exclude`). */

@@ -16,6 +16,7 @@
     "@socket.io/redis-emitter": "5.1.0",
     "bullmq": "6.7.8",
     "drizzle-orm": "0.45.4",
+    "fflate": "0.8.2",
     "ioredis": "5.11.1",
     "nodemailer": "8.0.11",
     "postgres": "3.4.9",

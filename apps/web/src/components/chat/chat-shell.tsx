@@ -13,6 +13,8 @@ import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(a
 import { createSectionAction, deleteSectionAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
 import { confirmDialog, promptDialog } from "@/components/dialog";
 import { toast } from "@/components/toast";
+import { ScheduledFilter, useScheduledCount } from "./scheduled-filter";
+import { tNow, useT } from "@/lib/i18n/client";
 
 export interface Person {
   id: string;
@@ -26,6 +28,9 @@ export interface CustomStatus {
   text: string | null;
   emoji: string | null;
   expiresAt: string | null;
+  /** Out of office until (ISO) + "28 Nov" — null when not out of office. */
+  oooUntil?: string | null;
+  oooLabel?: string | null;
 }
 export interface ConvRow {
   id: string;
@@ -88,9 +93,9 @@ export function useChat() {
 }
 
 export function convTitle(c: Pick<ConvRow, "kind" | "name" | "member_ids">, meId: string, names: Map<string, string>) {
-  if (c.kind === "channel" || c.kind === "private") return c.name ?? "channel";
+  if (c.kind === "channel" || c.kind === "private") return c.name ?? tNow("chat.channelFallback");
   const others = c.member_ids.filter((u) => u !== meId);
-  if (c.kind === "dm") return others.length ? (names.get(others[0]!) ?? "Someone") : `${names.get(meId) ?? "You"} (you)`;
+  if (c.kind === "dm") return others.length ? (names.get(others[0]!) ?? tNow("chat.someone")) : tNow("chat.youSuffix", { name: names.get(meId) ?? tNow("common.you") });
   return c.name || others.map((u) => names.get(u)?.split(" ")[0] ?? "?").join(", ");
 }
 
@@ -99,7 +104,28 @@ export function initials(name: string) {
 }
 
 const PALETTE = ["bg-brand-100 text-brand-800", "bg-success-tint text-success", "bg-warn-tint text-warning", "bg-info-tint text-info", "bg-danger-tint text-danger"];
-export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, "id" | "name"> | null; size?: number; presence?: PresenceState | "dnd" }) {
+/** What a person's dot shows (R2-3): live connection + their own status. "invisible" only ever shows for yourself. */
+export type Dot = PresenceState | "busy" | "dnd" | "invisible";
+export const dotLabel = (d: Dot | null | undefined, online?: string) =>
+  d === "online" ? (online ?? tNow("chat.status.available")) : d === "idle" ? tNow("chat.status.away") : d === "busy" ? tNow("chat.status.busy") : d === "dnd" ? tNow("chat.status.dnd") : d === "invisible" ? tNow("chat.status.invisible") : tNow("chat.status.offline");
+
+/**
+ * Presence dot. Shape tells the state too (not only colour), same as the phone: online filled green, away amber ring,
+ * busy / do not disturb red with a dash (the label tells them apart), invisible (yourself only) hollow grey ring, offline grey.
+ */
+export function StatusDot({ dot, size = 9, ring = "border-surface", className = "" }: { dot: Dot; size?: number; ring?: string; className?: string }) {
+  const hollow = dot === "idle" || dot === "invisible";
+  const fill = dot === "online" ? "bg-online" : dot === "busy" || dot === "dnd" ? "bg-busy" : dot === "idle" ? "bg-surface" : dot === "invisible" ? "bg-surface" : "bg-offline";
+  const inner = dot === "idle" ? "border-away" : "border-offline";
+  return (
+    <span aria-label={dotLabel(dot)} className={`inline-flex items-center justify-center rounded-full border-2 ${ring} ${fill} ${className}`} style={{ width: size, height: size }}>
+      {hollow && <span className={`rounded-full border-2 ${inner}`} style={{ width: Math.max(4, size - 4), height: Math.max(4, size - 4) }} />}
+      {(dot === "dnd" || dot === "busy") && <span className="rounded-[1px] bg-surface" style={{ width: Math.max(3, size * 0.45), height: Math.max(1.5, size * 0.14) }} />}
+    </span>
+  );
+}
+
+export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, "id" | "name"> | null; size?: number; presence?: Dot }) {
   const name = person?.name ?? "?";
   const tone = PALETTE[(person?.id ?? name).split("").reduce((a, c) => a + c.charCodeAt(0), 0) % PALETTE.length];
   return (
@@ -107,27 +133,36 @@ export function Avatar({ person, size = 32, presence }: { person?: Pick<Person, 
       <span className={`inline-flex h-full w-full items-center justify-center rounded-full font-bold ${tone}`} style={{ fontSize: Math.max(10, size * 0.38) }}>
         {initials(name)}
       </span>
-      {presence && (
-        <span
-          aria-label={presence}
-          className={`absolute -right-0.5 -bottom-0.5 rounded-full border-2 border-surface ${presence === "online" ? "bg-online" : presence === "idle" ? "bg-away" : presence === "dnd" ? "bg-busy" : "bg-offline"}`}
-          style={{ width: Math.max(9, size * 0.32), height: Math.max(9, size * 0.32) }}
-        />
-      )}
+      {presence && <StatusDot dot={presence} size={Math.max(9, size * 0.32)} className="absolute -right-0.5 -bottom-0.5" />}
     </span>
   );
 }
 
-/** Presence dot to show for a person: their own "do not disturb"/"away" wins over the connection state. */
+/** Presence dot to show for a person: their own Busy / Do not disturb / Away wins over the connection state; Invisible only for yourself. */
 export function usePresenceOf() {
-  const { presence, statuses } = useChat();
-  return (id: string): PresenceState | "dnd" => {
+  const { presence, statuses, me } = useChat();
+  return (id: string): Dot => {
     const s = statuses[id]?.status;
+    if (s === "invisible" && id === me.id) return "invisible";
     if (s === "dnd") return "dnd";
+    if (s === "busy") return "busy";
     const p = presence[id] ?? "offline";
     if (s === "away" && p !== "offline") return "idle";
     return p;
   };
+}
+
+/** "Out of office until 28 Nov" chip (DM header, profile). */
+export function OooBadge({ userId, short = false }: { userId: string; short?: boolean }) {
+  const { statuses } = useChat();
+  const t = useT();
+  const label = statuses[userId]?.oooLabel;
+  if (!label) return null;
+  return (
+    <span title={t("chat.status.outOfOfficeUntil", { date: label })} className="inline-flex h-[20px] shrink-0 items-center gap-1 rounded-full bg-warn-tint px-2 text-[11px] font-bold whitespace-nowrap text-warning">
+      <Icon name="clock" size={12} strokeWidth={2.2} />{short ? t("chat.status.awayUntil", { date: label }) : t("chat.status.outOfOfficeUntil", { date: label })}
+    </span>
+  );
 }
 
 export function ChatShell(props: {
@@ -210,7 +245,7 @@ export function ChatShell(props: {
       if (r.ok) setSaved(r.data);
       else {
         setSaved((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
-        toast.error(r.error, on ? "Couldn’t save the message — try again" : "Couldn’t remove it from Saved — try again");
+        toast.error(r.error, on ? tNow("chat.saveMessageFailed") : tNow("chat.unsaveFailed"));
       }
     });
   }, []);
@@ -222,7 +257,7 @@ export function ChatShell(props: {
       if (r.ok) setPinnedConvs(r.data);
       else {
         setPinnedConvs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
-        toast(on ? "Couldn’t pin — try again" : "Couldn’t unpin — try again", { tone: "error" });
+        toast(on ? tNow("chat.pinFailed") : tNow("chat.unpinFailed"), { tone: "error" });
       }
     });
   }, []);
@@ -345,18 +380,18 @@ export function ChatShell(props: {
   );
 }
 
-type Filter = "all" | "unread" | "mentions" | "threads" | "saved";
+type Filter = "all" | "unread" | "mentions" | "threads" | "saved" | "scheduled";
 type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
 type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
 
-function when(iso: string | null, clock: Clock) {
+function when(iso: string | null, clock: Clock, locale = "en-IN") {
   if (!iso) return "";
   const d = new Date(iso), now = new Date();
-  if (d.toDateString() === now.toDateString()) return fmtTime(d, clock);
+  if (d.toDateString() === now.toDateString()) return fmtTime(d, clock, undefined, locale);
   const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString("en-IN", { weekday: "short" });
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  if (d.toDateString() === y.toDateString()) return tNow("common.yesterday");
+  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString(locale, { weekday: "short" });
+  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
 /** "typing…" in the chat list: joins the rooms of the 10 most recent direct messages and groups. */
@@ -415,6 +450,7 @@ function useListTyping(conversations: ConvRow[], meId: string, activeId: string 
 
 /** Design Main board: "Set up Connect · 3 of 5 done" card at the bottom of the chat list (owners and admins). */
 function SetupCard({ onNewChannel, version }: { onNewChannel: () => void; version: number }) {
+  const t = useT();
   const [data, setData] = useState<{ show: boolean; steps: SetupStep[] } | null>(null);
   const [dismissed, setDismissed] = useState(true);
   useEffect(() => {
@@ -436,11 +472,11 @@ function SetupCard({ onNewChannel, version }: { onNewChannel: () => void; versio
   const next = data.steps.find((s) => !s.done)!;
   return (
     <div className="relative mx-3 mt-2 mb-3 rounded-[14px] bg-tint p-3.5">
-      <button type="button" aria-label="Dismiss setup checklist" onClick={() => { setDismissed(true); try { localStorage.setItem("connect.setupDismissed", "1"); } catch {} }}
+      <button type="button" aria-label={t("chat.setup.dismiss")} onClick={() => { setDismissed(true); try { localStorage.setItem("connect.setupDismissed", "1"); } catch {} }}
         className="absolute top-2 right-2 inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg text-text2 hover:bg-surface hover:text-text"><Icon name="x" size={15} /></button>
-      <div className="text-[14px] font-bold text-text">Set up Connect</div>
-      <div className="tnum mt-0.5 text-[12px] text-text2">{done} of {data.steps.length} done</div>
-      <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Setup progress" className="mt-2.5 mb-3 h-1.5 overflow-hidden rounded-full bg-surface">
+      <div className="text-[14px] font-bold text-text">{t("chat.setup.title")}</div>
+      <div className="tnum mt-0.5 text-[12px] text-text2">{t("chat.setup.progress", { done, total: data.steps.length })}</div>
+      <div role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={t("chat.setup.progressAria")} className="mt-2.5 mb-3 h-1.5 overflow-hidden rounded-full bg-surface">
         <span className="block h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
       </div>
       <div className="flex items-center gap-2 text-[13px] text-text">
@@ -460,7 +496,8 @@ type SavedItem = { message: ChatMessagePayload; conversation: { id: string; name
 /** Sidebar "Saved" filter: messages saved for later, newest first. Open one or remove it. */
 function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
   const { names, me, savedIds, toggleSaved } = useChat();
-  const { clock } = useTimePrefs();
+  const { clock, locale } = useTimePrefs();
+  const t = useT();
   const [items, setItems] = useState<SavedItem[] | null>(null);
   const key = [...savedIds].join(",");
   useEffect(() => {
@@ -468,9 +505,9 @@ function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
     void fetch("/api/chat/saved", { cache: "no-store" }).then(async (r) => r.ok && live && setItems(((await r.json()) as { items: SavedItem[] }).items));
     return () => { live = false; };
   }, [key]);
-  if (!items) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Loading…</p>;
-  if (!items.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Nothing saved yet. Use a message’s ⋯ menu → Save for later.</p>;
-  const where = (c: SavedItem["conversation"]) => (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : "Direct message");
+  if (!items) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("common.loading")}</p>;
+  if (!items.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("chat.saved.empty")}</p>;
+  const where = (c: SavedItem["conversation"]) => (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : t("chat.saved.directMessage"));
   return (
     <ul className="flex flex-col gap-0.5 pt-2">
       {items.map(({ message: m, conversation }) => (
@@ -478,12 +515,12 @@ function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
           <button type="button" onClick={() => onOpen(`/chat/${conversation.id}?m=${m.threadRootId ?? m.id}`)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 pr-8 text-left hover:bg-hover">
             <span className="flex items-center gap-1.5 text-[12px] text-text2">
               <Icon name="star" size={13} className="text-warning" />
-              <span className="flex-1 truncate font-semibold">{where(conversation)} · {m.authorId === me.id ? "You" : (names.get(m.authorId ?? "") ?? "Someone")}</span>
-              <span className="tnum text-[11px] text-muted">{when(m.createdAt, clock)}</span>
+              <span className="flex-1 truncate font-semibold">{where(conversation)} · {m.authorId === me.id ? t("common.you") : (names.get(m.authorId ?? "") ?? t("chat.someone"))}</span>
+              <span className="tnum text-[11px] text-muted">{when(m.createdAt, clock, locale)}</span>
             </span>
-            <span className="line-clamp-2 text-[13px] text-text">{m.body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? "someone"}`).replace(/[*_~`]/g, "") || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "Message")}</span>
+            <span className="line-clamp-2 text-[13px] text-text">{m.body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? t("chat.someoneLower")}`).replace(/[*_~`]/g, "") || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : t("chat.saved.message"))}</span>
           </button>
-          <button type="button" onClick={() => { toggleSaved(m.id); setItems((l) => l?.filter((x) => x.message.id !== m.id) ?? l); }} aria-label="Remove from saved" title="Remove from saved"
+          <button type="button" onClick={() => { toggleSaved(m.id); setItems((l) => l?.filter((x) => x.message.id !== m.id) ?? l); }} aria-label={t("chat.saved.remove")} title={t("chat.saved.remove")}
             className="absolute top-2 right-1.5 hidden h-6 w-6 items-center justify-center rounded-md text-text2 group-hover:inline-flex hover:bg-surface hover:text-text focus:inline-flex"><Icon name="x" size={14} /></button>
         </li>
       ))}
@@ -493,7 +530,8 @@ function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
 
 function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   const { people } = useChat();
-  const { clock } = useTimePrefs();
+  const { clock, locale } = useTimePrefs();
+  const t = useT();
   const { socket } = useRealtime();
   const [threads, setThreads] = useState<ThreadItem[] | null>(null);
   const [tick, setTick] = useState(0);
@@ -508,22 +546,22 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
     socket.on(RealtimeEvent.ChatMessage, on);
     return () => { socket.off(RealtimeEvent.ChatMessage, on); };
   }, [socket]);
-  if (!threads) return <p className="px-2 pt-6 text-center text-[13px] text-muted">Loading…</p>;
-  if (!threads.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">No new replies in threads you follow.</p>;
+  if (!threads) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("common.loading")}</p>;
+  if (!threads.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("chat.threads.empty")}</p>;
   return (
     <ul className="flex flex-col gap-0.5 pt-2">
-      {threads.map((t) => (
-        <li key={t.rootId}>
-          <button type="button" onClick={() => onOpen(t.url)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
+      {threads.map((th) => (
+        <li key={th.rootId}>
+          <button type="button" onClick={() => onOpen(th.url)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 text-left hover:bg-hover">
             <span className="flex items-center gap-1.5 text-[12px] text-text2">
               <Icon name="thread" size={13} className="text-muted" />
-              <span className="flex-1 truncate font-semibold">{t.conversationName}</span>
-              <span className="tnum text-[11px] text-muted">{when(t.lastReplyAt, clock)}</span>
+              <span className="flex-1 truncate font-semibold">{th.conversationName}</span>
+              <span className="tnum text-[11px] text-muted">{when(th.lastReplyAt, clock, locale)}</span>
             </span>
-            <span className="line-clamp-2 text-[13px] text-text">{t.body || "Thread"}</span>
+            <span className="line-clamp-2 text-[13px] text-text">{th.body || t("chat.threads.thread")}</span>
             <span className="flex items-center gap-2">
-              <span className="flex -space-x-1.5">{t.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(a.id) ?? a} size={18} /></span>)}</span>
-              <span className="text-[12px] font-bold text-brand-text">{t.newCount} new {t.newCount === 1 ? "reply" : "replies"}</span>
+              <span className="flex -space-x-1.5">{th.authors.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-surface"><Avatar person={people.get(a.id) ?? a} size={18} /></span>)}</span>
+              <span className="text-[12px] font-bold text-brand-text">{t("chat.threads.newReplies", { count: th.newCount })}</span>
             </span>
           </button>
         </li>
@@ -534,13 +572,14 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
 
 /** "+ New section" under the chat list. */
 function NewSectionLink({ onDone }: { onDone: () => void }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const [err, setErr] = useState<string | null>(null);
   if (!editing)
     return (
       <button type="button" onClick={() => setEditing(true)} className="mt-3 flex items-center gap-1.5 px-1.5 text-[12px] font-semibold text-text2 hover:text-text">
-        <Icon name="plus" size={14} />New section
+        <Icon name="plus" size={14} />{t("chat.sections.newSection")}
       </button>
     );
   const save = async () => {
@@ -553,19 +592,20 @@ function NewSectionLink({ onDone }: { onDone: () => void }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="mt-3 flex flex-col gap-1.5 px-1">
       <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} maxLength={40}
-        placeholder="Section name, e.g. Night shift" aria-label="Section name" className="h-8 rounded-lg border border-border bg-surface px-2 text-[13px] text-text outline-none focus:border-brand" />
+        placeholder={t("chat.sections.namePlaceholder")} aria-label={t("chat.sections.name")} className="h-8 rounded-lg border border-border bg-surface px-2 text-[13px] text-text outline-none focus:border-brand" />
       {err && <span className="text-[12px] text-danger">{err}</span>}
       <span className="flex gap-1.5">
-        <button type="submit" disabled={!name.trim()} className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-semibold text-on-brand disabled:opacity-50">Add section</button>
-        <button type="button" onClick={() => setEditing(false)} className="h-7 rounded-md px-2 text-[12px] font-semibold text-text2 hover:bg-hover">Cancel</button>
+        <button type="submit" disabled={!name.trim()} className="h-7 rounded-md bg-brand px-2.5 text-[12px] font-semibold text-on-brand disabled:opacity-50">{t("chat.sections.add")}</button>
+        <button type="button" onClick={() => setEditing(false)} className="h-7 rounded-md px-2 text-[12px] font-semibold text-text2 hover:bg-hover">{t("common.cancel")}</button>
       </span>
-      <span className="text-[11px] text-muted">Then use a chat’s ⌄ menu → Move to section.</span>
+      <span className="text-[11px] text-muted">{t("chat.sections.hint")}</span>
     </form>
   );
 }
 
 /** ⋯ on a section header: rename, move up / down, delete (its chats go back to Channels / Direct messages). */
 function SectionMenu({ section, first, last, onChanged }: { section: ChatSection; first?: boolean; last?: boolean; onChanged: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -586,15 +626,15 @@ function SectionMenu({ section, first, last, onChanged }: { section: ChatSection
   );
   return (
     <span ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={`${section.name} options`} className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label={t("chat.sections.options", { name: section.name })} className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text">
         <Icon name="more" size={15} />
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-[180px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
-          {item("Rename…", async () => { setOpen(false); const n = await promptDialog({ title: "Rename section", label: "Section name", initial: section.name, confirmLabel: "Rename" }); if (n && n.trim() && n.trim() !== section.name) void run(() => renameSectionAction(section.id, n)); })}
-          {item("Move up", () => void run(() => moveSectionAction(section.id, -1)), { disabled: first })}
-          {item("Move down", () => void run(() => moveSectionAction(section.id, 1)), { disabled: last })}
-          {item("Delete section", async () => { setOpen(false); if (await confirmDialog({ title: `Delete “${section.name}”?`, body: "Its chats go back to Channels and Direct messages.", confirmLabel: "Delete section", danger: true })) void run(() => deleteSectionAction(section.id)); }, { danger: true })}
+          {item(t("chat.sections.renameItem"), async () => { setOpen(false); const n = await promptDialog({ title: t("chat.sections.renameTitle"), label: t("chat.sections.name"), initial: section.name, confirmLabel: t("chat.sections.rename") }); if (n && n.trim() && n.trim() !== section.name) void run(() => renameSectionAction(section.id, n)); })}
+          {item(t("chat.sections.moveUp"), () => void run(() => moveSectionAction(section.id, -1)), { disabled: first })}
+          {item(t("chat.sections.moveDown"), () => void run(() => moveSectionAction(section.id, 1)), { disabled: last })}
+          {item(t("chat.sections.delete"), async () => { setOpen(false); if (await confirmDialog({ title: t("chat.sections.deleteTitle", { name: section.name }), body: t("chat.sections.deleteBody"), confirmLabel: t("chat.sections.delete"), danger: true })) void run(() => deleteSectionAction(section.id)); }, { danger: true })}
         </div>
       )}
     </span>
@@ -610,7 +650,9 @@ export function openNewConversation(mode: "channel" | "dm") {
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
   const router = useRouter();
   const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds, sections, refresh } = useChat();
-  const { clock } = useTimePrefs();
+  const { clock, locale } = useTimePrefs();
+  const t = useT();
+  const groupLabel: Record<string, string> = { Pinned: t("chat.sidebar.pinned"), Channels: t("chat.sidebar.channels"), "Direct messages": t("chat.sidebar.directMessages"), Groups: t("chat.sidebar.groups") };
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
   const [dialog, setDialog] = useState<null | "channel" | "dm">(null);
@@ -638,6 +680,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     return () => window.removeEventListener(NEW_CONVERSATION_EVENT, on);
   }, [canCreateChannels]);
   const typingIn = useListTyping(conversations, me.id, activeId);
+  const scheduledN = useScheduledCount(); // Scheduled send: the chip shows while I have any
   const shown = conversations.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "mentions" ? c.mentions > 0 : true));
   const unreadTotal = conversations.filter((c) => c.unread > 0).length;
   const mentionTotal = conversations.reduce((n, c) => n + c.mentions, 0);
@@ -658,15 +701,15 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   // Design .chip: 28px pill, tint + brand text when on
   const chip = (f: Filter, label: string, n?: number) => (
     <button type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
-      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${filter === f ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
+      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-[11px] text-[12px] font-semibold whitespace-nowrap ${filter === f ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`}>
       {label}
       {n ? <span className={`tnum text-[11px] ${filter === f ? "text-brand-text" : "text-muted"}`}>{n}</span> : null}
     </button>
   );
   const preview = (c: ConvRow) => {
-    if (!c.last_body) return c.last_kind === "card" ? "Task card" : "";
-    const txt = c.last_body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? "someone"}`).replace(/[*_~`]/g, "");
-    return c.last_author === me.id ? <><span className="text-muted">You: </span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? "Someone"}: ${txt}` : txt;
+    if (!c.last_body) return c.last_kind === "card" ? t("chat.sidebar.taskCard") : "";
+    const txt = c.last_body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? t("chat.someoneLower")}`).replace(/[*_~`]/g, "");
+    return c.last_author === me.id ? <><span className="text-muted">{t("chat.sidebar.youPrefix")}</span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? t("chat.someone")}: ${txt}` : txt;
   };
   const badge = (c: ConvRow) =>
     c.mentions > 0 ? (
@@ -683,7 +726,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
       return (
         <button key={c.id} type="button" data-conv-row={c.id} data-unread={unread || c.mentions > 0 ? "true" : undefined} onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
           className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
-          {c.kind === "private" ? <span role="img" aria-label="Private" className="flex w-4 justify-center"><Icon name="lock" size={14} strokeWidth={1.9} className={on ? "text-brand-text" : "text-muted"} /></span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
+          {c.kind === "private" ? <span role="img" aria-label={t("chat.sidebar.private")} className="flex w-4 justify-center"><Icon name="lock" size={14} strokeWidth={1.9} className={on ? "text-brand-text" : "text-muted"} /></span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
           <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
           {badge(c)}
         </button>
@@ -704,11 +747,11 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         <span className="flex min-w-0 flex-1 flex-col gap-px">
           <span className="flex items-baseline gap-1.5">
             <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
-            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? "now" : when(c.last_message_at, clock)}</span>
+            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? t("chat.sidebar.now") : when(c.last_message_at, clock, locale)}</span>
           </span>
           <span className="flex items-center gap-1.5">
             <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>
-              {typing ? <span className="font-semibold text-brand-text">{c.kind === "group" ? `${names.get(typing.userId)?.split(" ")[0] ?? "Someone"} is typing…` : "typing…"}</span> : preview(c)}
+              {typing ? <span className="font-semibold text-brand-text">{c.kind === "group" ? t("chat.sidebar.isTyping", { name: names.get(typing.userId)?.split(" ")[0] ?? t("chat.someone") }) : t("chat.sidebar.typing")}</span> : preview(c)}
             </span>
             {badge(c)}
           </span>
@@ -720,11 +763,11 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
-        <h2 className="flex-1 text-[18px] leading-6 font-bold">Chats</h2>
+        <h2 className="flex-1 text-[18px] leading-6 font-bold">{t("chat.sidebar.title")}</h2>
         {canCreateChannels && (
-          <button type="button" onClick={() => setDialog("channel")} aria-label="New channel" title="New channel" className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="hash" size={18} /></button>
+          <button type="button" onClick={() => setDialog("channel")} aria-label={t("chat.sidebar.newChannel")} title={t("chat.sidebar.newChannel")} className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="hash" size={18} /></button>
         )}
-        <button type="button" onClick={() => setDialog("dm")} aria-label="New message" title="New message" className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="compose" size={18} /></button>
+        <button type="button" onClick={() => setDialog("dm")} aria-label={t("chat.sidebar.newMessage")} title={t("chat.sidebar.newMessage")} className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="compose" size={18} /></button>
       </div>
       <div className="px-4">
         <button
@@ -733,16 +776,18 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
           className="relative flex h-[38px] w-full items-center rounded-[10px] border border-border bg-well pr-[52px] pl-[34px] text-left text-[13px] text-muted hover:bg-hover"
         >
           <Icon name="search" size={16} className="absolute left-[11px]" />
-          Search or jump to…
+          <span className="truncate">{t("chat.sidebar.searchOrJump")}</span>
           <kbd className="absolute right-2 rounded-md border border-border2 bg-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-text2">⌘K</kbd>
         </button>
-        <div role="group" aria-label="Filter conversations" className="mt-3 flex flex-wrap gap-1.5">{chip("all", "All")}{chip("unread", "Unread", unreadTotal)}{chip("mentions", "Mentions", mentionTotal)}{chip("threads", "Threads")}{chip("saved", "Saved", savedIds.size)}</div>
+        <div role="group" aria-label={t("chat.sidebar.filterAria")} className="mt-3 flex flex-wrap gap-1.5">{chip("all", t("chat.sidebar.all"))}{chip("unread", t("chat.sidebar.unread"), unreadTotal)}{chip("mentions", t("chat.sidebar.mentions"), mentionTotal)}{chip("threads", t("chat.sidebar.threads"))}{chip("saved", t("chat.sidebar.saved"), savedIds.size)}{scheduledN || filter === "scheduled" ? chip("scheduled", t("chat.sidebar.scheduled"), scheduledN) : null}</div>
       </div>
-      <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label="Conversations">
+      <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label={t("chat.sidebar.conversationsAria")}>
         {filter === "threads" ? (
           <ThreadList onOpen={(url) => router.push(url)} />
         ) : filter === "saved" ? (
           <SavedList onOpen={(url) => router.push(url)} />
+        ) : filter === "scheduled" ? (
+          <ScheduledFilter onOpen={(url) => router.push(url)} />
         ) : (
           <>
             {groups.map(([label, list]) =>
@@ -751,13 +796,13 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
                   <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
                     <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
                       className="inline-flex min-w-0 items-center gap-1 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">
-                      <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} /><span className="truncate">{label.startsWith("section:") ? (sections.find((x) => sectionKey(x.id) === label)?.name ?? "") : label}</span>
+                      <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} /><span className="truncate">{label.startsWith("section:") ? (sections.find((x) => sectionKey(x.id) === label)?.name ?? "") : (groupLabel[label] ?? label)}</span>
                     </button>
                     <span className="flex-1" />
-                    {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">Browse</Link>}
+                    {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">{t("chat.sidebar.browse")}</Link>}
                     {label.startsWith("section:") && <SectionMenu section={sections.find((x) => sectionKey(x.id) === label)!} first={sections[0] && sectionKey(sections[0].id) === label} last={sections.at(-1) && sectionKey(sections.at(-1)!.id) === label} onChanged={refresh} />}
                     {label !== "Pinned" && !label.startsWith("section:") && (
-                      <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={`Add to ${label}`}
+                      <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={t("chat.sidebar.addTo", { label: groupLabel[label] ?? label })}
                         className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
                     )}
                   </div>
@@ -765,7 +810,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
                 </div>
               ) : null,
             )}
-            {!shown.length && <p className="px-2 pt-6 text-center text-[13px] text-muted">{filter === "all" ? "No conversations yet." : "All caught up."}</p>}
+            {!shown.length && <p className="px-2 pt-6 text-center text-[13px] text-muted">{filter === "all" ? t("chat.sidebar.noConversations") : t("chat.sidebar.allCaughtUp")}</p>}
             {filter === "all" && <NewSectionLink onDone={refresh} />}
           </>
         )}

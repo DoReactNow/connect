@@ -7,9 +7,10 @@ import * as SecureStore from "expo-secure-store";
  * The picker remembers the last 16 picks ("Recent").
  */
 let pending: ((e: string) => void) | null = null;
-export function pickEmoji(title: string, onPick: (emoji: string) => void) {
+export function pickEmoji(title: string, onPick: (emoji: string) => void, opts: { custom?: boolean } = {}) {
   pending = onPick;
-  router.push({ pathname: "/emoji", params: { title } });
+  // custom: also offer the team's own emoji (":name:") — messages and reactions only, not the status emoji
+  router.push({ pathname: "/emoji", params: { title, ...(opts.custom ? { custom: "1" } : {}) } });
 }
 /** Called by the picker screen. */
 export function emojiPicked(e: string) {

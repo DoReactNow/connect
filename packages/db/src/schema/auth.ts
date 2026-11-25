@@ -102,6 +102,8 @@ export const members = pgTable(
     deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
     deactivatedBy: text("deactivated_by"),
     lastActiveAt: timestamp("last_active_at", { withTimezone: true }), // updated at most every few minutes
+    // Round 2 (R2-6): a client = an outside customer invited as a guest. Everyone sees an "External" badge.
+    external: boolean("external").notNull().default(false),
   },
   (t) => [
     index("members_organization_id_idx").on(t.organizationId),
@@ -132,6 +134,7 @@ export const invitations = pgTable(
     sendCount: integer("send_count").notNull().default(0),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     acceptedUserId: text("accepted_user_id"),
+    external: boolean("external").notNull().default(false), // "Client" invite (R2-6): they join as a guest marked external
   },
   (t) => [index("invitations_organization_id_idx").on(t.organizationId), index("invitations_email_idx").on(t.email)],
 );
@@ -151,4 +154,27 @@ export const twoFactors = pgTable(
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
   },
   (t) => [index("two_factors_user_id_idx").on(t.userId), index("two_factors_secret_idx").on(t.secret)],
+);
+
+/**
+ * Single sign-on (R2-8): one row per company identity provider (SAML or OIDC), managed by Better Auth's SSO plugin
+ * (@better-auth/sso). The JS keys are the plugin's field names. oidc_config / saml_config hold JSON written by the
+ * plugin (including the OIDC client secret) — never log or send them to the browser. Not readable by connect_app.
+ */
+export const ssoProviders = pgTable(
+  "sso_providers",
+  {
+    id: text("id").primaryKey(),
+    issuer: text("issuer").notNull(),
+    oidcConfig: text("oidc_config"),
+    samlConfig: text("saml_config"),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }), // who set it up
+    providerId: text("provider_id").notNull().unique(), // in the callback URL: /api/auth/sso/callback/<providerId>
+    organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+    domain: text("domain").notNull(), // must be one of the organisation's domains (organization_domains)
+    // Ours (the plugin leaves these alone):
+    requireSso: boolean("require_sso").notNull().default(false), // people with this email domain can't use a code or password (owners still can)
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("sso_providers_org_idx").on(t.organizationId), index("sso_providers_domain_idx").on(t.domain)],
 );

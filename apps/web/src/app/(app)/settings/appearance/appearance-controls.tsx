@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import tokens from "@connect/tokens/tokens.json";
 import { applyTheme, readTheme, type ThemePref } from "@/lib/theme";
 import { saveTheme } from "../org-actions";
+import { tNow, useT } from "@/lib/i18n/client";
 
 type Pal = Record<string, string>;
 const LIGHT = tokens.color.light as Pal;
@@ -26,6 +27,7 @@ function Preview({ c }: { c: Pal }) {
 
 /** Theme tiles: Light / Dark / System. Applies at once and is saved to the account (the phone app follows it). */
 export function ThemeTiles() {
+  const t = useT();
   const [pref, setPref] = useState<ThemePref>("system");
   const [, start] = useTransition();
   useEffect(() => {
@@ -58,12 +60,12 @@ export function ThemeTiles() {
     );
   };
   return (
-    <div role="radiogroup" aria-label="Theme" className="mt-3 flex flex-col gap-4 sm:flex-row">
-      {tile("light", "Light", <Preview c={LIGHT} />)}
-      {tile("dark", "Dark", <Preview c={DARK} />)}
+    <div role="radiogroup" aria-label={t("settings.appearance.theme")} className="mt-3 flex flex-col gap-4 sm:flex-row">
+      {tile("light", t("settings.appearance.light"), <Preview c={LIGHT} />)}
+      {tile("dark", t("settings.appearance.dark"), <Preview c={DARK} />)}
       {tile(
         "system",
-        "System",
+        t("settings.appearance.system"),
         <span className="relative block h-[110px]">
           <span className="absolute inset-0" style={{ clipPath: "polygon(0 0, 62% 0, 38% 100%, 0 100%)" }}><Preview c={LIGHT} /></span>
           <span className="absolute inset-0" style={{ clipPath: "polygon(62% 0, 100% 0, 100% 100%, 38% 100%)" }}><Preview c={DARK} /></span>
@@ -100,10 +102,10 @@ export function SaveSegment({ label, options, value, action }: { label: string; 
               setError(null);
               start(async () => {
                 const r = await action(k);
-                if (!r.ok) { setV(before); setError(r.error ?? "Couldn’t save"); } else router.refresh();
+                if (!r.ok) { setV(before); setError(r.error ?? tNow("settings.form.couldntSave")); } else router.refresh();
               });
             }}
-            className={`h-8 rounded-[8px] px-3 text-[13px] font-semibold ${v === k ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}
+            className={`h-8 rounded-[8px] px-3 text-[13px] font-semibold whitespace-nowrap ${v === k ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}
           >
             {l}
           </button>
@@ -133,7 +135,7 @@ export function SaveSelect({ id, label, options, value, action }: { id: string; 
           setV(next);
           start(async () => {
             const r = await action(next);
-            setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Saved.") : (r.error ?? "Couldn’t save") });
+            setMsg({ ok: r.ok, text: r.ok ? (r.message ?? tNow("settings.form.saved")) : (r.error ?? tNow("settings.form.couldntSave")) });
             if (!r.ok) setV(before);
             else router.refresh();
           });
@@ -142,6 +144,57 @@ export function SaveSelect({ id, label, options, value, action }: { id: string; 
       >
         {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
+    </span>
+  );
+}
+
+/** Applies a choice to <html data-…> at once (the server saves it to the account; other devices pick it up). */
+function setHtml(attr: "density" | "textSize" | "accent", v: string) {
+  document.documentElement.dataset[attr] = v;
+  if (attr === "density") try { localStorage.setItem("connect.density", v); } catch {} // keeps the account menu's quick toggle in step
+}
+
+/** Segmented control that previews on the page straight away (density, text size). */
+export function LiveSegment({ label, attr, options, value, action }: { label: string; attr: "density" | "textSize"; options: [string, string][]; value: string; action: (v: string) => Promise<Result> }) {
+  return <SaveSegment label={label} options={options} value={value} action={async (v) => { setHtml(attr, v); const r = await action(v); if (!r.ok) setHtml(attr, value); return r; }} />;
+}
+
+/** Accent colour swatches. The colours are the tokens themselves (CSS variables), so they match both themes. */
+export function AccentPicker({ value, action }: { value: string; action: (v: string) => Promise<Result> }) {
+  const t = useT();
+  const [v, setV] = useState(value);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const SW: [string, string, string][] = [["indigo", t("settings.appearance.accents.indigo"), "var(--brand-600)"], ["blue", t("settings.appearance.accents.blue"), "var(--c-info)"], ["green", t("settings.appearance.accents.green"), "var(--c-success)"], ["amber", t("settings.appearance.accents.amber"), "var(--c-warning)"], ["rose", t("settings.appearance.accents.rose"), "var(--c-danger)"]];
+  return (
+    <span className="inline-flex items-center gap-2">
+      {error && <span role="alert" className="text-[12px] text-danger">{error}</span>}
+      <span role="radiogroup" aria-label={t("settings.appearance.accent")} className="inline-flex gap-2">
+        {SW.map(([k, l, c]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={v === k}
+            aria-label={l}
+            title={l}
+            disabled={pending}
+            onClick={() => {
+              if (k === v) return;
+              const before = v;
+              setV(k);
+              setHtml("accent", k);
+              setError(null);
+              start(async () => {
+                const r = await action(k);
+                if (!r.ok) { setV(before); setHtml("accent", before); setError(r.error ?? tNow("settings.form.couldntSave")); }
+              });
+            }}
+            className={`h-7 w-7 rounded-full ${v === k ? "shadow-[0_0_0_2px_var(--c-surface),0_0_0_4px_var(--c-text)]" : "shadow-[inset_0_0_0_1px_var(--c-border2)]"}`}
+            style={{ background: c }}
+          />
+        ))}
+      </span>
     </span>
   );
 }

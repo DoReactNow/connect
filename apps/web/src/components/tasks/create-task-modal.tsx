@@ -6,6 +6,7 @@ import { createTaskAction, saveTemplateAction } from "@/app/(app)/tasks/actions"
 import { Modal } from "../modal";
 import { btn, field } from "../ui";
 import { loadTaskMeta, type TaskMeta } from "./task-meta";
+import { useT } from "@/lib/i18n/client";
 
 /** Create a task — prefilled from a chat message when `from` is given (design TaskFromMessage). */
 export function CreateTaskModal({ onClose, from, onCreated, projectId: initialProject, assigneeId }: { onClose: () => void; projectId?: string; assigneeId?: string; from?: { messageId: string; text: string; authorId: string | null; where: string; authorName: string }; onCreated?: (key: string) => void }) {
@@ -24,6 +25,7 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
   const [checklist, setChecklist] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const tr = useT();
   useEffect(() => {
     void loadTaskMeta().then((m) => {
       setMeta(m);
@@ -45,7 +47,7 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
     }
   };
   return (
-    <Modal title={from ? "Create task from message" : "New task"} onClose={onClose} wide>
+    <Modal title={from ? tr("tasks.createFromMessage") : tr("tasks.newTask")} onClose={onClose} wide>
       {from && (
         <blockquote className="mb-3 rounded-md border-l-4 border-brand-200 bg-well p-2 text-[13px]">
           <div className="text-[12px] text-muted">{from.authorName} · {from.where}</div>
@@ -70,53 +72,53 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
         }}
       >
         {meta && meta.templates.length > 0 && (
-          <select aria-label="Start from a template" defaultValue="" onChange={(e) => applyTemplate(e.target.value)} className={`${field} h-9 text-[13px]`}>
-            <option value="">Start from a template…</option>
+          <select aria-label={tr("tasks.startFromTemplate")} defaultValue="" onChange={(e) => applyTemplate(e.target.value)} className={`${field} h-9 text-[13px]`}>
+            <option value="">{tr("tasks.startFromTemplateOpt")}</option>
             {meta.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
         )}
-        <label className="text-[13px] font-semibold" htmlFor="ct-title">Title</label>
+        <label className="text-[13px] font-semibold" htmlFor="ct-title">{tr("tasks.fieldTitle")}</label>
         <input id="ct-title" value={title} onChange={(e) => setTitle(e.target.value)} className={`${field} h-10 text-[14px]`} />
-        <label className="text-[13px] font-semibold" htmlFor="ct-desc">Description</label>
+        <label className="text-[13px] font-semibold" htmlFor="ct-desc">{tr("tasks.description")}</label>
         <textarea id="ct-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className={`${field} py-2 text-[14px]`} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-[13px] font-semibold">Assignee
+          <label className="text-[13px] font-semibold">{tr("tasks.assignee")}
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={`${field} mt-1 h-9 text-[14px] font-normal`}>
-              <option value="">Me</option>
+              <option value="">{tr("tasks.meOption")}</option>
               {meta?.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <label className="text-[13px] font-semibold">Project
+          <label className="text-[13px] font-semibold">{tr("tasks.project")}
             <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={`${field} mt-1 h-9 text-[14px] font-normal`}>
-              <option value="">No project</option>
+              <option value="">{tr("tasks.noProject")}</option>
               {meta?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
-          <label className="text-[13px] font-semibold">Due
+          <label className="text-[13px] font-semibold">{tr("tasks.due")}
             <div className="mt-1 flex gap-2">
               <input type={allDay ? "date" : "datetime-local"} value={allDay ? due.slice(0, 10) : due} onChange={(e) => setDue(e.target.value)} className={`${field} h-9 text-[14px] font-normal`} />
-              <label className="flex items-center gap-1 text-[12px] font-normal"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />all day</label>
+              <label className="flex items-center gap-1 text-[12px] font-normal"><input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />{tr("tasks.allDay")}</label>
             </div>
           </label>
-          <label className="text-[13px] font-semibold">Time zone of the due date
+          <label className="text-[13px] font-semibold">{tr("tasks.dueTzLong")}
             <select value={tz} onChange={(e) => setTz(e.target.value)} className={`${field} mt-1 h-9 text-[14px] font-normal`}>
               {TIMEZONES.map((z) => <option key={z.id} value={z.id}>{z.label}</option>)}
             </select>
           </label>
-          <label className="text-[13px] font-semibold">Priority
+          <label className="text-[13px] font-semibold">{tr("tasks.priorityLabel")}
             <select value={priority} onChange={(e) => setPriority(e.target.value)} className={`${field} mt-1 h-9 text-[14px] font-normal`}>
-              <option value="none">No priority</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
+              <option value="none">{tr("tasks.priority.none")}</option><option value="urgent">{tr("tasks.priority.urgent")}</option><option value="high">{tr("tasks.priority.high")}</option><option value="medium">{tr("tasks.priority.medium")}</option><option value="low">{tr("tasks.priority.low")}</option>
             </select>
           </label>
         </div>
-        {checklist.length > 0 && <p className="text-[12px] text-text2">Checklist from template: {checklist.join(" · ")}</p>}
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />Requires review</label>
-        {from && <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />Post the task card in {from.where}</label>}
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={saveTpl} onChange={(e) => setSaveTpl(e.target.checked)} />Also save as a template</label>
+        {checklist.length > 0 && <p className="text-[12px] text-text2">{tr("tasks.checklistFromTemplate", { items: checklist.join(" · ") })}</p>}
+        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} />{tr("tasks.requiresReview")}</label>
+        {from && <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={post} onChange={(e) => setPost(e.target.checked)} />{tr("tasks.postCardIn", { where: from.where })}</label>}
+        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={saveTpl} onChange={(e) => setSaveTpl(e.target.checked)} />{tr("tasks.saveAsTemplate")}</label>
         {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={`${btn.ghost} h-10 px-4 text-sm`}>Cancel</button>
-          <button type="submit" disabled={pending || !title.trim()} className={`${btn.primary} h-10 px-4 text-sm`}>{pending ? "Creating…" : "Create task"}</button>
+          <button type="button" onClick={onClose} className={`${btn.ghost} h-10 px-4 text-sm`}>{tr("common.cancel")}</button>
+          <button type="submit" disabled={pending || !title.trim()} className={`${btn.primary} h-10 px-4 text-sm`}>{pending ? tr("tasks.creating") : tr("tasks.createTask")}</button>
         </div>
       </form>
     </Modal>

@@ -4,9 +4,11 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { router } from "expo-router";
+import { openChatAt } from "./open-url";
 import { Platform } from "react-native";
 import { api } from "./api";
 import { rpc } from "./rpc";
+import { t } from "./i18n/core";
 
 // Show banners while the app is open too (leads can't wait).
 Notifications.setNotificationHandler({
@@ -46,17 +48,18 @@ export async function registerForPush(): Promise<PushHealth> {
   await registerCategories().catch(() => {});
   let { status } = await Notifications.getPermissionsAsync();
   if (status !== "granted") status = (await Notifications.requestPermissionsAsync()).status;
-  if (status !== "granted") return { permission: status, registered: false, reason: "Notifications are switched off for Connect in the phone's Settings." };
-  if (!Device.isDevice) return { permission: status, registered: false, reason: "Push works on a real phone, not the simulator." };
+  if (status !== "granted") return { permission: status, registered: false, reason: t("you.pushOffSettings") };
+  if (!Device.isDevice) return { permission: status, registered: false, reason: t("you.pushSimulator") };
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-  if (!projectId) return { permission: status, registered: false, reason: "This build isn't linked to Expo push yet (EAS project id missing)." };
+  if (!projectId) return { permission: status, registered: false, reason: t("you.pushNoProject") };
   try {
     const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     lastToken = token;
     await api("/api/m/devices", { method: "POST", body: JSON.stringify({ token, platform: Platform.OS, deviceName: Device.deviceName ?? Device.modelName, appVersion: Application.nativeApplicationVersion }) });
     return { permission: status, registered: true };
   } catch (e) {
-    return { permission: status, registered: false, reason: e instanceof Error ? e.message : "Couldn't register" };
+    return { permission: status, registered: false, reason: e instanceof Error ? e.message : t("you.couldntRegister") };
+
   }
 }
 
@@ -78,7 +81,7 @@ export function openPushUrl(url: string | null | undefined, action?: string) {
   if (lead) return router.push({ pathname: "/lead/[id]", params: { id: lead[1]!, ...(action === "call" ? { call: "1" } : {}) } });
   const chat = url.match(/^\/chat\/([0-9a-f-]{36})/i);
   const m = url.match(/[?&]m=([0-9a-f-]{36})/i)?.[1];
-  if (chat) return router.push({ pathname: "/chat/[id]", params: { id: chat[1]!, ...(m ? { m } : {}) } });
+  if (chat) return openChatAt(chat[1]!, m); // already in that chat: scroll to the message instead of a second copy
   const task = url.match(/[?&]t=([A-Za-z]+-\d+)/);
   if (task) return router.push(`/task/${task[1]}`);
   if (url.startsWith("/tasks")) return router.push("/tasks");

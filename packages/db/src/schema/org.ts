@@ -22,6 +22,11 @@ export const userPrefs = pgTable("user_prefs", {
   theme: text("theme").$type<"system" | "light" | "dark">().notNull().default("system"), // web + phone app
   clock: text("clock").$type<"12h" | "24h">().notNull().default("12h"), // Settings → Appearance → Clock
   weekStart: text("week_start").$type<"mon" | "sun">().notNull().default("mon"), // Settings → Appearance → Week starts on
+  // Round 2 (R2-10) Settings → Appearance: web + phone
+  density: text("density").$type<"comfortable" | "compact">().notNull().default("comfortable"),
+  textSize: text("text_size").$type<"small" | "default" | "large">().notNull().default("default"),
+  accent: text("accent").$type<"indigo" | "blue" | "green" | "amber" | "rose">().notNull().default("indigo"),
+  language: text("language").$type<"en" | "hi">().notNull().default("en"), // R2-11: app language (web + phone)
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
@@ -156,4 +161,31 @@ export const memberCustomRoles = pgTable(
       .references(() => orgRoles.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
+);
+
+// ───────────── Workspace export (R2-7) ─────────────
+
+/**
+ * "Export everything" (Settings → Export). The worker builds a ZIP into file storage (FILES_DIR/exports/…); the
+ * download link works for 7 days. status: queued | running | done | failed | expired.
+ */
+export const exportJobs = pgTable(
+  "export_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    requestedBy: text("requested_by").references(() => users.id, { onDelete: "set null" }),
+    allDms: boolean("all_dms").notNull().default(false), // owners: every DM; others: only DMs they're in
+    status: text("status").notNull().default("queued"),
+    fileKey: text("file_key"),
+    sizeBytes: integer("size_bytes"),
+    counts: text("counts"), // JSON summary: { channels, dms, messages, files, tasks, leads, members }
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (t) => [index("export_jobs_org_idx").on(t.organizationId, t.createdAt)],
 );

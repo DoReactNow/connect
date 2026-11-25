@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg, type Tx } from "@connect/db";
 import { getLeadSettings, isOnShift } from "@connect/db/leads";
+import { permissionsOf } from "@connect/db/people";
 import { requireOrg } from "./session";
 import { fmtDateTime, type Clock } from "./time-format";
 
@@ -21,11 +22,15 @@ export const KIND_LABEL: Record<string, string> = {
 };
 export const STATUS_LABEL: Record<string, string> = { new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost" };
 
-/** Signed in, Leads switched on for this org, not a guest. */
+/**
+ * Signed in, Leads switched on for this org, not a guest. Custom roles (R2-5): "Assign leads" = canManage,
+ * "See all leads" = sees every lead (otherwise onlyUserId = only their own). Built-in: owners/admins/managers have both.
+ */
 export async function requireLeads() {
   const ctx = await requireOrg();
   if (ctx.role === "guest" || !(await isFeatureOn(getDb(), ctx.org.id, "leads"))) redirect("/");
-  return { ...ctx, canManage: ["owner", "admin", "manager"].includes(ctx.role), isAdmin: isAdminRole(ctx.role) };
+  const perms = await permissionsOf(getDb(), ctx.org.id, ctx.user.id);
+  return { ...ctx, canManage: perms.has("assign_leads"), onlyUserId: perms.has("see_all_leads") ? undefined : ctx.user.id, isAdmin: isAdminRole(ctx.role) };
 }
 
 const open = () => and(isNull(schema.leads.deletedAt), notInArray(schema.leads.status, ["won", "lost"]));
@@ -143,8 +148,8 @@ export async function shiftInfo(tx: Tx, orgId: string) {
 }
 
 /** Lead times, in the viewer's Clock (Settings → Appearance): "3:05 PM" / "15:05". */
-export function fmtTime(d: Date | string, tz: string, withDay = false, clock: Clock = "12h") {
-  return fmtDateTime(d, clock, withDay ? { weekday: "short", month: "short", day: "numeric" } : {}, tz, "en-US");
+export function fmtTime(d: Date | string, tz: string, withDay = false, clock: Clock = "12h", locale = "en-US") {
+  return fmtDateTime(d, clock, withDay ? { weekday: "short", month: "short", day: "numeric" } : {}, tz, locale.startsWith("en") ? "en-US" : locale);
 }
 
 export { withOrg, inArray };

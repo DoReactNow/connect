@@ -2,7 +2,7 @@
  * Chat actions shared by the web app and the worker. Database only; side effects (pushes, live events, link
  * previews) are collected in ChatEffects and run by the caller. Call inside withOrg(orgId, …) for user actions.
  */
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { convRoom, RealtimeEvent, rooms, type ChatMessagePayload } from "@connect/shared";
 import * as schema from "../schema/index";
 import type { ConversationKind } from "../schema/chat";
@@ -33,6 +33,8 @@ export class ChatError extends Error {
 }
 
 export const MAX_MESSAGE_LENGTH = 8000;
+/** A custom emoji in text or as a reaction: ":name:" (name = 2–32 of a-z 0-9 _ -). */
+export const CUSTOM_EMOJI_TOKEN = /^:[a-z0-9_-]{2,32}:$/;
 export const dmKeyOf = (ids: string[]) => [...new Set(ids)].sort().join(":");
 export const conversationUrl = (id: string, messageId?: string) => `/chat/${id}${messageId ? `?m=${messageId}` : ""}`;
 
@@ -58,10 +60,12 @@ export async function readableConversation(tx: Tx, conversationId: string, userI
   if (!conv) return null;
   const member = await getMembership(tx, conv.id, userId);
   if (!member && conv.kind !== "channel") return null;
+  // Guests and clients can't read or join public channels they weren't added to
+  if (!member && (await (await import("../people/external")).isRestrictedMember(tx, conv.organizationId, userId))) return null;
   return { conv, member };
 }
 
-async function requireMember(tx: Tx, conversationId: string, userId: string) {
+export async function requireMember(tx: Tx, conversationId: string, userId: string) {
   const r = await readableConversation(tx, conversationId, userId);
   if (!r) throw new ChatError("Conversation not found", 404);
   if (!r.member) throw new ChatError("Join the channel first", 403);
@@ -88,6 +92,7 @@ export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePa
       : Promise.resolve([] as { rootId: string | null; authorId: string | null; last: string }[]),
   ]);
   const pinnedSet = new Set(pinned.map((p) => p.messageId));
+  const polls = await pollSummaries(tx, rows);
   return rows.map((m) => {
     const byEmoji = new Map<string, string[]>();
     for (const r of rx) if (r.messageId === m.id) byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.userId]);
@@ -106,7 +111,7 @@ export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePa
       deletedAt: m.deletedAt?.toISOString() ?? null,
       createdAt: m.createdAt.toISOString(),
       clientId: m.clientId,
-      data: deleted ? null : (m.data ?? null),
+      data: deleted ? null : polls.has(m.id) ? { ...(m.data ?? {}), poll: polls.get(m.id) } : (m.data ?? null),
       reactions: deleted ? [] : [...byEmoji].map(([emoji, userIds]) => ({ emoji, userIds })),
       attachments: deleted
         ? []
@@ -115,6 +120,54 @@ export async function toPayloads(tx: Tx, rows: Message[]): Promise<ChatMessagePa
       ...(m.replyCount > 0 ? { replierIds: repliers.filter((r) => r.rootId === m.id && r.authorId).slice(0, 3).map((r) => r.authorId!) } : {}),
     };
   });
+}
+
+/** What every viewer sees of a poll (inside the poll message's data.poll). Voters only when the poll isn't anonymous. */
+export type PollSummary = {
+  id: string;
+  question: string;
+  options: { id: string; text: string; count: number; voters?: string[] }[];
+  multiple: boolean;
+  anonymous: boolean;
+  closesAt: string | null;
+  closedAt: string | null;
+  createdBy: string | null;
+  /** People who voted (each counted once, even with several answers) */
+  voters: number;
+};
+
+/** Poll cards (kind "card", data.type "poll"): results for each, keyed by message id. One query for polls, one for votes. */
+async function pollSummaries(tx: Tx, rows: Message[]): Promise<Map<string, PollSummary>> {
+  const out = new Map<string, PollSummary>();
+  const ids = rows
+    .filter((m) => m.kind === "card" && !m.deletedAt && (m.data as { type?: string } | null)?.type === "poll")
+    .map((m) => String((m.data as { pollId?: string }).pollId ?? ""))
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!ids.length) return out;
+  const [ps, votes] = await Promise.all([
+    tx.select().from(schema.polls).where(inArray(schema.polls.id, ids)),
+    tx.select({ pollId: schema.pollVotes.pollId, userId: schema.pollVotes.userId, optionId: schema.pollVotes.optionId }).from(schema.pollVotes).where(inArray(schema.pollVotes.pollId, ids)).orderBy(asc(schema.pollVotes.createdAt)),
+  ]);
+  for (const p of ps) {
+    if (!p.messageId) continue;
+    const mine = votes.filter((v) => v.pollId === p.id);
+    const closed = p.closedAt ?? (p.closesAt && p.closesAt.getTime() <= Date.now() ? p.closesAt : null);
+    out.set(p.messageId, {
+      id: p.id,
+      question: p.question,
+      options: p.options.map((o) => {
+        const who = mine.filter((v) => v.optionId === o.id).map((v) => v.userId);
+        return { id: o.id, text: o.text, count: who.length, ...(p.anonymous ? {} : { voters: who }) };
+      }),
+      multiple: p.multiple,
+      anonymous: p.anonymous,
+      closesAt: p.closesAt?.toISOString() ?? null,
+      closedAt: closed?.toISOString() ?? null,
+      createdBy: p.createdBy,
+      voters: new Set(mine.map((v) => v.userId)).size,
+    });
+  }
+  return out;
 }
 
 /** Top-level messages, newest page first returned oldest→newest. */
@@ -181,7 +234,12 @@ export async function createChannel(
     .returning();
   await addMembers(tx, conv!, [input.createdBy], "admin");
   await addMembers(tx, conv!, (input.memberIds ?? []).filter((u) => u !== input.createdBy));
-  if (conv!.isDefault) await addMembers(tx, conv!, (await tx.select({ userId: schema.members.userId }).from(schema.members).where(eq(schema.members.organizationId, input.organizationId))).map((m) => m.userId));
+  if (conv!.isDefault)
+    await addMembers(
+      tx,
+      conv!,
+      (await tx.select({ userId: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, input.organizationId), ne(schema.members.role, "guest"), eq(schema.members.external, false)))).map((m) => m.userId),
+    );
   await systemMessage(tx, fx, conv!, input.createdBy, { event: "created" });
   await emitConversation(tx, fx, conv!.id);
   return conv!;
@@ -228,6 +286,8 @@ export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId:
 
 /** Everyone in the org is in the default channels (#general, #sales…). Cheap to call on every chat visit. */
 export async function ensureDefaultChannels(tx: Tx, organizationId: string, userId: string) {
+  // Guests and clients only see the channels they're added to (R2-6)
+  if (await (await import("../people/external")).isRestrictedMember(tx, organizationId, userId)) return;
   const defaults = await tx
     .select()
     .from(schema.conversations)
@@ -398,6 +458,8 @@ export async function sendMessage(
   if (firstUrl(body)) fx.unfurl.push(msg!.id);
 
   await notifyForMessage(tx, fx, { conv, msg: msg!, memberIds, followers, mentions, mentionAll: msg!.mentionAll });
+  // Out of office: one automatic reply per DM per day from someone who is away (people/ooo.ts)
+  if (conv.kind === "dm" && !root) await (await import("../people/ooo")).maybeAutoReplyOOO(tx, fx, conv, msg!);
   // Outgoing webhooks (Settings → Integrations): top-level messages in public channels only
   if (conv.kind === "channel" && !root) {
     const author = (await names(tx, [input.authorId])).get(input.authorId) ?? "Someone";
@@ -470,6 +532,8 @@ export async function editMessage(tx: Tx, fx: ChatEffects, messageId: string, us
   // Keep the quote / thread link; drop the old link preview (the worker re-reads the new text)
   const old = (msg.data ?? {}) as Record<string, unknown>;
   const kept = Object.fromEntries(Object.entries(old).filter(([k]) => k === "quote" || k === "alsoFrom"));
+  // Edit history ("edited" → see what changed): the text as it was before this edit
+  await tx.insert(schema.messageEdits).values({ organizationId: msg.organizationId, messageId: msg.id, body: msg.body, editedBy: userId });
   const [m] = await tx.update(schema.messages).set({ body: clean, mentions, mentionAll, editedAt: new Date(), data: Object.keys(kept).length ? kept : null }).where(eq(schema.messages.id, msg.id)).returning();
   const [p] = await toPayloads(tx, [m!]);
   fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
@@ -486,15 +550,23 @@ export async function deleteMessage(tx: Tx, fx: ChatEffects, messageId: string, 
   await tx.update(schema.messages).set({ deletedAt: new Date(), body: "", data: null, mentions: [] }).where(eq(schema.messages.id, msg.id));
   await tx.update(schema.attachments).set({ messageId: null }).where(eq(schema.attachments.messageId, msg.id)); // files become unreachable
   await tx.delete(schema.pins).where(eq(schema.pins.messageId, msg.id));
+  await tx.delete(schema.messageEdits).where(eq(schema.messageEdits.messageId, msg.id)); // the old versions go with it
   const memberIds = await memberIdsOf(tx, msg.conversationId);
   fx.emits.push({ rooms: memberIds.map(rooms.user), event: RealtimeEvent.ChatMessageDeleted, payload: { id: msg.id, conversationId: msg.conversationId, threadRootId: msg.threadRootId } });
 }
 
 export async function toggleReaction(tx: Tx, fx: ChatEffects, messageId: string, userId: string, emoji: string) {
-  if (!emoji || emoji.length > 16 || /\s/.test(emoji)) throw new ChatError("Unknown reaction");
+  const custom = CUSTOM_EMOJI_TOKEN.test(emoji);
+  if (!emoji || (!custom && (emoji.length > 16 || /\s/.test(emoji)))) throw new ChatError("Unknown reaction");
   const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
   if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
   await requireMember(tx, msg.conversationId, userId);
+  // The team's own emoji (":logo:"): only names that exist in this organisation (removing an old one always works)
+  if (custom) {
+    const had = await tx.query.reactions.findFirst({ where: and(eq(schema.reactions.messageId, msg.id), eq(schema.reactions.userId, userId), eq(schema.reactions.emoji, emoji)) });
+    const known = await tx.query.customEmoji.findFirst({ where: and(eq(schema.customEmoji.organizationId, msg.organizationId), eq(schema.customEmoji.name, emoji.slice(1, -1))) });
+    if (!had && !known) throw new ChatError("That emoji was removed", 404);
+  }
   const removed = await tx
     .delete(schema.reactions)
     .where(and(eq(schema.reactions.messageId, msg.id), eq(schema.reactions.userId, userId), eq(schema.reactions.emoji, emoji)))
@@ -956,4 +1028,52 @@ export async function setConversationSection(tx: Tx, fx: ChatEffects, organizati
     .returning({ c: schema.conversationMembers.conversationId });
   if (!res.length) throw new ChatError("Conversation not found", 404);
   sectionsChanged(fx, userId);
+}
+
+
+// ───────────── Round 2: edit history, rich cards (polls) ─────────────
+
+/**
+ * A card message written by a person (a poll…): kind "card", with the text shown in the chat list and in
+ * notifications. Notifies like a normal message (DMs, @channel rules) and emits it to the members.
+ */
+export async function postRichMessage(tx: Tx, fx: ChatEffects, input: { conversationId: string; authorId: string; body: string; data: Record<string, unknown> }) {
+  const { conv } = await requireMember(tx, input.conversationId, input.authorId);
+  const seq = await nextSeq(tx, conv.id);
+  const memberIds = await memberIdsOf(tx, conv.id);
+  const [msg] = await tx
+    .insert(schema.messages)
+    .values({ organizationId: conv.organizationId, conversationId: conv.id, seq, authorId: input.authorId, kind: "card", body: input.body.slice(0, MAX_MESSAGE_LENGTH), data: input.data })
+    .returning();
+  await tx.update(schema.conversationMembers).set({ lastReadSeq: seq }).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, input.authorId)));
+  await notifyForMessage(tx, fx, { conv, msg: msg!, memberIds, followers: [], mentions: [], mentionAll: false });
+  return { msg: msg!, memberIds };
+}
+
+/** Send the latest version of a message to everyone in its conversation (e.g. a poll's results changed). */
+export async function emitMessageUpdate(tx: Tx, fx: ChatEffects, messageId: string) {
+  const m = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!m) return null;
+  const [p] = await toPayloads(tx, [m]);
+  fx.emits.push({ rooms: (await memberIdsOf(tx, m.conversationId)).map(rooms.user), event: RealtimeEvent.ChatMessage, payload: p });
+  return p!;
+}
+
+export type MessageVersion = { body: string; at: string; current: boolean; original: boolean };
+
+/**
+ * "Edit history" for an edited message: every version, newest first (the current text on top, the original at the
+ * bottom), each with the time it was written. Members of the conversation only.
+ */
+export async function listMessageEdits(tx: Tx, messageId: string, userId: string): Promise<{ messageId: string; conversationId: string; authorId: string | null; versions: MessageVersion[] }> {
+  if (!/^[0-9a-f-]{36}$/i.test(messageId)) throw new ChatError("Message not found", 404);
+  const msg = await tx.query.messages.findFirst({ where: eq(schema.messages.id, messageId) });
+  if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
+  const member = await getMembership(tx, msg.conversationId, userId);
+  if (!member) throw new ChatError("Message not found", 404);
+  const edits = await tx.select().from(schema.messageEdits).where(eq(schema.messageEdits.messageId, msg.id)).orderBy(asc(schema.messageEdits.createdAt)).limit(100);
+  // edits[i].body was written at edits[i-1].createdAt (or when the message was sent, for the first one)
+  const older: MessageVersion[] = edits.map((e, i) => ({ body: e.body, at: (i ? edits[i - 1]!.createdAt : msg.createdAt).toISOString(), current: false, original: i === 0 }));
+  const current: MessageVersion = { body: msg.body, at: (edits.at(-1)?.createdAt ?? msg.editedAt ?? msg.createdAt).toISOString(), current: true, original: !edits.length };
+  return { messageId: msg.id, conversationId: msg.conversationId, authorId: msg.authorId, versions: [current, ...older.reverse()] };
 }

@@ -13,6 +13,9 @@ import * as notif from "@/app/(app)/settings/notification-actions";
 import * as home from "@/app/(app)/home-actions";
 import * as pins from "@/app/(app)/pin-actions";
 import * as account from "@/app/account-actions";
+import * as status from "@/app/(app)/status-actions";
+import * as bookmarks from "@/app/(app)/chat/bookmark-actions";
+import * as appearance from "@/app/(app)/settings/appearance-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +83,38 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.deleteAccount": account.requestAccountDeletionAction, // (reason?) → signed out everywhere; admin finishes it
   // thread screen: Following toggle (thread_follows); "Also send to #channel" goes through chat.send's alsoToChannel
   "chat.followThread": chat.followThreadAction,
+  // Status (R2-3): ({ status, text?, emoji?, clearAfter: "30m"|"1h"|"4h"|"today"|"week"|"never" }) + out of office
+  "me.setStatus": status.setStatusAction,
+  "me.ooo": status.setOutOfOfficeAction, // ({ until: "YYYY-MM-DD", message? })
+  "me.oooClear": status.clearOutOfOfficeAction,
+  // Quiet hours on the phone: on/off (times + days go through "me.chatAlerts")
+  "me.notifyCell": notif.setNotifyCell, // (type, "mobile", on) — the phone's DMs / mentions / threads switches
+  "me.notifyFlag": notif.setNotifyFlag, // ("dndEnabled", on)
+  // Channel bookmarks
+  "chat.bookmarks": bookmarks.listBookmarksAction, // (conversationId)
+  "chat.bookmarkAdd": bookmarks.addBookmarkAction, // ({ conversationId, url, title? })
+  "chat.bookmarkRename": bookmarks.renameBookmarkAction, // (id, title)
+  "chat.bookmarkRemove": bookmarks.removeBookmarkAction, // (id)
+  "chat.bookmarkReorder": bookmarks.reorderBookmarksAction, // (conversationId, ids)
+  // Message features round 2: scheduled send (R2-1), polls (R2-2), edit history, translate, file links, custom emoji
+  "chat.schedule": chat.scheduleMessageAction, // ({ conversationId, body, when, threadRootId? })
+  "chat.scheduled": chat.myScheduledAction, // (conversationId?)
+  "chat.scheduleUpdate": chat.updateScheduledAction, // (id, { body?, when? })
+  "chat.scheduleCancel": chat.cancelScheduledAction, // (id)
+  "chat.scheduleSendNow": chat.sendScheduledNowAction, // (id)
+  "chat.pollCreate": chat.createPollAction, // ({ conversationId, question, options, multiple?, anonymous?, closesAt? })
+  "chat.pollVote": chat.votePollAction, // (pollId, optionIds)
+  "chat.pollClose": chat.closePollAction, // (pollId)
+  "chat.pollMine": chat.myPollVotesAction, // (pollId)
+  "chat.edits": chat.messageEditsAction, // (messageId)
+  "chat.translate": chat.translateMessageAction, // (messageId, "en" | "hi")
+  "chat.fileLink": chat.fileLinkAction, // (attachmentId) → { url } for the in-app browser
+  "chat.emojiDelete": chat.deleteCustomEmojiAction, // (name) owners/admins
+  // Appearance (R2-10): saved on the account, same as Settings → Appearance on the web
+  "me.density": appearance.saveDensity, // ("comfortable" | "compact")
+  "me.textSize": appearance.saveTextSize, // ("small" | "default" | "large")
+  "me.language": appearance.saveLanguage, // ("en" | "hi")
+  "me.accent": appearance.saveAccent, // ("indigo" | "blue" | "green" | "amber" | "rose")
 };
 
 export async function POST(req: Request) {

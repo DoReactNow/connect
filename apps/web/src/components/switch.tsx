@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { confirmDialog, splitQuestion } from "./dialog";
+import { tNow } from "@/lib/i18n/client";
 
 type Result = { ok: boolean; message?: string; error?: string };
 
@@ -44,7 +45,7 @@ export function SaveSwitch({ on, action, label, disabled, title, confirmOn, conf
         disabled={disabled || pending}
         onChange={async (next) => {
           const ask = next ? confirmOn : confirmOff;
-          if (ask && !(await confirmDialog({ ...splitQuestion(ask), confirmLabel: next ? "Turn on" : "Turn off" }))) return;
+          if (ask && !(await confirmDialog({ ...splitQuestion(ask), confirmLabel: next ? tNow("settings.form.turnOn") : tNow("settings.form.turnOff") }))) return;
           setValue(next);
           setError(null);
           start(async () => {
@@ -52,11 +53,11 @@ export function SaveSwitch({ on, action, label, disabled, title, confirmOn, conf
               const r = await action(next);
               if (!r.ok) {
                 setValue(!next);
-                setError(r.error ?? "Couldn’t save");
+                setError(r.error ?? tNow("settings.form.couldntSave"));
               } else router.refresh();
             } catch (e) {
               setValue(!next);
-              setError(e instanceof Error ? e.message : "Couldn’t save");
+              setError(e instanceof Error ? e.message : tNow("settings.form.couldntSave"));
             }
           });
         }}

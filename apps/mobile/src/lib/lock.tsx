@@ -5,6 +5,7 @@ import { AppState, View } from "react-native";
 import { Button, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { t } from "./i18n/core";
 
 /**
  * App lock (decision 5): optional, per person. Asks for Face ID / fingerprint / the phone's PIN when Connect opens
@@ -22,7 +23,7 @@ export function AppLock({ allowed, children }: { allowed: boolean; children: Rea
   const on = enabled && allowed;
 
   const unlock = useCallback(async () => {
-    const r = await LocalAuthentication.authenticateAsync({ promptMessage: "Unlock Connect" });
+    const r = await LocalAuthentication.authenticateAsync({ promptMessage: t("you.unlockPrompt") });
     if (r.success) setLocked(false);
   }, []);
   const allowedRef = useRef(allowed);
@@ -53,9 +54,9 @@ export function AppLock({ allowed, children }: { allowed: boolean; children: Rea
 
   const setEnabled = async (v: boolean) => {
     if (v) {
-      if (!(await LocalAuthentication.hasHardwareAsync()) || !(await LocalAuthentication.isEnrolledAsync())) return "Set up Face ID, a fingerprint or a passcode on this phone first.";
-      const r = await LocalAuthentication.authenticateAsync({ promptMessage: "Turn on App lock" });
-      if (!r.success) return "App lock wasn't switched on.";
+      if (!(await LocalAuthentication.hasHardwareAsync()) || !(await LocalAuthentication.isEnrolledAsync())) return t("you.needBiometrics");
+      const r = await LocalAuthentication.authenticateAsync({ promptMessage: t("you.turnOnLock") });
+      if (!r.success) return t("you.lockNotOn");
     }
     await SecureStore.setItemAsync(KEY, v ? "1" : "0");
     setEnabledState(v);
@@ -67,8 +68,9 @@ export function AppLock({ allowed, children }: { allowed: boolean; children: Rea
       {children}
       {on && locked && (
         <View style={{ position: "absolute", inset: 0, backgroundColor: c.bg, alignItems: "center", justifyContent: "center", padding: Spacing.six, gap: Spacing.four }}>
-          <T size={22} weight="700">Connect is locked</T>
-          <Button label="Unlock" onPress={() => void unlock()} />
+          <T size={22} weight="700">{t("you.locked")}</T>
+          <Button label={t("you.unlock")} onPress={() => void unlock()} />
+
         </View>
       )}
     </Ctx.Provider>

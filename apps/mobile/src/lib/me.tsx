@@ -2,12 +2,17 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, useContext, useEffect, useState } from "react";
 import { setTimePrefs } from "./dates";
 import { useApi } from "./use-api";
+import { setAppearancePrefs } from "./appearance-prefs";
+import { setLanguage, t } from "./i18n/core";
 
 export type Alerts = {
   dms: boolean; mentions: boolean; threadReplies: boolean; allChannelMessages: boolean; keywords: string[]; emailMissed: boolean;
   dndEnabled: boolean; dndStart: string; dndEnd: string; dndDays: number[];
   taskAssigned: boolean; taskDueSoon: boolean; taskOverdue: boolean; taskComments: boolean; taskReview: boolean;
 };
+export type StatusKind = "available" | "away" | "busy" | "dnd" | "invisible";
+/** "Available", "Busy"… in the person's language (status.kinds in lib/i18n). */
+export const statusLabel = (k: StatusKind) => t(`status.kinds.${k}`);
 export type Me = {
   user: { id: string; name: string; email: string };
   org: { id: string; name: string; role: string };
@@ -17,8 +22,14 @@ export type Me = {
   theme: "system" | "light" | "dark";
   clock?: "12h" | "24h"; // Settings → Appearance (older servers don't send it → 12-hour)
   weekStart?: "mon" | "sun";
-  status: { status: "available" | "away" | "dnd"; text: string | null; emoji: string | null; expiresAt?: string | null };
-  statuses?: Record<string, string>; // userId → "available" | "away" | "dnd"
+  density?: "comfortable" | "compact"; // Settings → Appearance (R2-10)
+  textSize?: "small" | "default" | "large";
+  accent?: "indigo" | "blue" | "green" | "amber" | "rose";
+  language?: "en" | "hi"; // You → Language (older servers don't send it → English)
+  // R2-3: + "busy" | "invisible". expiresAt ends the whole status ("Clear after"). ooo* = my out of office (newer servers)
+  status: { status: StatusKind; text: string | null; emoji: string | null; expiresAt?: string | null; oooUntil?: string | null; oooLabel?: string | null; oooMessage?: string | null };
+  statuses?: Record<string, string>; // userId → "available" | "away" | "busy" | "dnd" (others' Invisible arrives as "available")
+  ooo?: Record<string, string>; // userId → "28 Nov" while out of office
   features: { leads: boolean };
   appLock: "allowed" | "off";
   alerts: Alerts;
@@ -52,7 +63,16 @@ export function MeProvider({ userId, children }: { userId: string; children: Rea
   const meta = useApi<Meta>("/api/tasks/meta");
   // Last copy of "me" saved on the phone: shown straight away at launch so the name, organisation badge and tabs
   // (Leads vs Activity) don't flash "?" / the wrong tabs while the server answers. Only used for the same person.
-  const [saved, setSaved] = useState<Me | null>(null);
+  // Read straight away (not after the first frame) so the app opens in the person's language.
+  const [saved, setSaved] = useState<Me | null>(() => {
+    try {
+      const v = SecureStore.getItem(ME_KEY);
+      const m = v ? (JSON.parse(v) as Me) : null;
+      return m?.user?.id === userId ? m : null;
+    } catch {
+      return null;
+    }
+  });
   useEffect(() => {
     void SecureStore.getItemAsync(ME_KEY)
       .then((v) => {
@@ -64,12 +84,16 @@ export function MeProvider({ userId, children }: { userId: string; children: Rea
   useEffect(() => {
     if (!me.data) return;
     // Small copy (no presence map) — the phone's secure storage is meant for small values
-    const { statuses: _s, ...small } = me.data;
+    const { statuses: _s, ooo: _o, ...small } = me.data;
     void SecureStore.setItemAsync(ME_KEY, JSON.stringify(small)).catch(() => {});
   }, [me.data]);
   // Clock / Week starts on (Settings → Appearance): set before children render so their times follow it
   const cur = me.data ?? saved;
-  if (cur) setTimePrefs(cur.clock, cur.weekStart);
+  if (cur) {
+    setTimePrefs(cur.clock, cur.weekStart);
+    setAppearancePrefs(cur);
+  }
+  setLanguage(cur?.language); // Hindi or English for t() outside components and the date helpers
   const reload = async () => {
     await Promise.all([me.reload(), meta.reload()]);
   };
@@ -79,5 +103,5 @@ export const useMe = () => useContext(Ctx);
 export function usePeople() {
   const { meta } = useMe();
   const map = new Map((meta?.people ?? []).map((p) => [p.id, p]));
-  return { list: meta?.people ?? [], name: (id: string | null | undefined) => (id ? (map.get(id)?.name ?? "Someone") : "Someone") };
+  return { list: meta?.people ?? [], name: (id: string | null | undefined) => (id ? (map.get(id)?.name ?? t("common.someone")) : t("common.someone")) };
 }

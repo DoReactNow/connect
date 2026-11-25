@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { and, count, eq, isNull, lte, notInArray, sql } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
+import { myStatus } from "@connect/db/people";
 import { AppRail } from "@/components/app-rail";
 import { Logo } from "@/components/logo";
 import { CommandPalette } from "@/components/command-palette";
@@ -16,6 +17,8 @@ import { TimePrefsProvider } from "@/components/time-prefs";
 import { UserMenu } from "@/components/user-menu";
 import { requireOrg } from "@/lib/session";
 import { getTimePrefs } from "@/lib/time-prefs";
+import { I18nProvider } from "@/lib/i18n/client";
+import { getLang, getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -44,15 +47,17 @@ async function railBadges(orgId: string, userId: string, leadsOn: boolean) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, org, role } = await requireOrg();
   const leadsOn = role !== "guest" && (await isFeatureOn(getDb(), org.id, "leads"));
-  const st = await getDb().query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, org.id), eq(schema.memberStatus.userId, user.id)) });
-  const expired = st?.statusExpiresAt && st.statusExpiresAt.getTime() < Date.now();
-  const status = { status: st?.status ?? "available", text: expired ? null : (st?.statusText ?? null), emoji: expired ? null : (st?.statusEmoji ?? null) };
+  // My own status as I see it (expired → Available; Invisible stays Invisible; out of office while it runs)
+  const status = await withOrg(org.id, (tx) => myStatus(tx, org.id, user.id));
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
   const timePrefs = await getTimePrefs(user.id);
   const badges = await railBadges(org.id, user.id, leadsOn).catch(() => ({ tasks: 0, leads: 0 }));
   const isManager = ["owner", "admin", "manager"].includes(role);
   const name = user.name || user.email;
+  const lang = await getLang();
+  const t = await getT();
   return (
+    <I18nProvider lang={lang}>
     <RealtimeProvider key={org.id} url={process.env.REALTIME_PUBLIC_URL ?? ""}>
       <ThemeSync saved={theme} />
       <TimePrefsProvider value={timePrefs}>
@@ -61,7 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Phones: the rail is hidden (as in the design), so a compact top bar takes its place. */}
           <header className="sticky top-0 z-10 flex h-14 flex-none items-center gap-2 border-b border-border bg-surface px-3 md:hidden">
-            <Link href="/" aria-label="Home"><Logo size={28} withName={false} /></Link>
+            <Link href="/" aria-label={t("nav.home")}><Logo size={28} withName={false} /></Link>
             <OrgSwitcher current={{ id: org.id, name: org.name }} />
             <div className="ml-auto flex items-center gap-1">
               <NotificationBell />
@@ -81,5 +86,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <UpdateCard />
       </TimePrefsProvider>
     </RealtimeProvider>
+    </I18nProvider>
   );
 }

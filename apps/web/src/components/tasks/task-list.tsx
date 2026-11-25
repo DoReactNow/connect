@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { toast } from "../toast";
 import { Faces, Face, LabelChip, MenuItem, PRIORITY, PersonCell, Popover, STATUS_ORDER, StatusPill, fmtDue, toLocalInput, useTasks } from "./task-ui";
 import { useTimePrefs } from "@/components/time-prefs";
+import { tNow, useT } from "@/lib/i18n/client";
 
 /*
  * Columns hide by the width of the list itself (container queries), not the window — so a task list in a narrow
@@ -21,10 +22,11 @@ function DoneCheck({ t }: { t: TaskRow }) {
   const [optimistic, setOptimistic] = useState<boolean | null>(null);
   useEffect(() => setOptimistic(null), [t.status]);
   const done = optimistic ?? t.status === "done";
+  const tr = useT();
   return (
     <button
       type="button"
-      aria-label={done ? `Reopen ${t.key}` : `Complete ${t.key}`}
+      aria-label={done ? tr("tasks.reopenKey", { key: t.key }) : tr("tasks.completeKey", { key: t.key })}
       disabled={pending}
       onClick={() => {
         const next = !done;
@@ -33,7 +35,7 @@ function DoneCheck({ t }: { t: TaskRow }) {
           const r = await setStatusAction(t.id, next ? "done" : "todo");
           if (!r.ok) {
             setOptimistic(null);
-            toast.error(r.error, `Couldn’t ${next ? "complete" : "reopen"} ${t.key} — try again`);
+            toast.error(r.error, tNow(next ? "tasks.completeFailed" : "tasks.reopenFailed", { key: t.key }));
           }
           refresh();
         });
@@ -63,6 +65,7 @@ function DueChip({ t, soft = false }: { t: TaskRow; soft?: boolean }) {
  */
 export function TaskRowView({ t, showProject = true }: { t: TaskRow; showProject?: boolean }) {
   const { openTask } = useTasks();
+  const tr = useT();
   const done = t.status === "done";
   const prio = PRIORITY[t.priority];
   return (
@@ -73,8 +76,8 @@ export function TaskRowView({ t, showProject = true }: { t: TaskRow; showProject
         <button type="button" onClick={() => openTask(t.key)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
           <span className="tnum flex-none font-mono text-[11px] text-muted @md:hidden">{t.key}</span>
           <span className={`min-w-0 truncate text-[14px] font-semibold ${done ? "text-text2 line-through" : "text-text"}`}>{t.title}</span>
-          {t.recurring && <span title="Repeats" className="flex-none text-[12px] text-muted">↻</span>}
-          {t.blockedBy > 0 && <span className="flex-none rounded-md bg-danger-tint px-1.5 text-[11px] font-semibold text-danger">blocked</span>}
+          {t.recurring && <span title={tr("tasks.repeats")} className="flex-none text-[12px] text-muted">↻</span>}
+          {t.blockedBy > 0 && <span className="flex-none rounded-md bg-danger-tint px-1.5 text-[11px] font-semibold text-danger">{tr("tasks.blockedTag")}</span>}
           <span className="hidden flex-none gap-1.5 @5xl:inline-flex">{t.labels.slice(0, 2).map((l) => <LabelChip key={l} label={l} />)}</span>
         </button>
         {showProject && (
@@ -101,19 +104,20 @@ export function TaskRowView({ t, showProject = true }: { t: TaskRow; showProject
 
 /** Column headings over a task table (design: ID · Task · Project · Priority · Who · Due · Status). */
 export function TaskTableHead({ showProject = true }: { showProject?: boolean }) {
-  const h = "text-[11px] font-bold tracking-[.04em] text-text2 uppercase";
+  const t = useT();
+  const h = "truncate text-[11px] font-bold tracking-[.04em] text-text2 uppercase";
   return (
     <div aria-hidden className="@container">
       <div className="flex items-center gap-3 border-b border-border px-3 pt-3.5 pb-2">
         <span className="w-[18px] flex-none" />
-        <span className={`hidden w-[54px] flex-none @md:inline ${h}`}>ID</span>
-        <span className={`flex-1 ${h}`}>Task</span>
-        {showProject && <span className={`hidden w-[140px] flex-none @3xl:inline ${h}`}>Project</span>}
-        <span className={`hidden w-[74px] flex-none @4xl:inline ${h}`}>Priority</span>
-        <span className={`hidden w-[56px] flex-none @2xl:inline ${h}`}>Who</span>
-        <span className={`w-[96px] flex-none text-right @md:w-[124px] @md:text-left ${h}`}>Due</span>
+        <span className={`hidden w-[54px] flex-none @md:inline ${h}`}>{t("tasks.colId")}</span>
+        <span className={`flex-1 ${h}`}>{t("tasks.colTask")}</span>
+        {showProject && <span className={`hidden w-[140px] flex-none @3xl:inline ${h}`}>{t("tasks.colProject")}</span>}
+        <span className={`hidden w-[74px] flex-none @4xl:inline ${h}`}>{t("tasks.colPriority")}</span>
+        <span className={`hidden w-[56px] flex-none @2xl:inline ${h}`}>{t("tasks.colWho")}</span>
+        <span className={`w-[96px] flex-none text-right @md:w-[124px] @md:text-left ${h}`}>{t("tasks.colDue")}</span>
         <span className="hidden w-[40px] flex-none @5xl:inline" />
-        <span className={`hidden w-[92px] flex-none text-right @xl:inline ${h}`}>Status</span>
+        <span className={`hidden w-[92px] flex-none text-right @xl:inline ${h}`}>{t("tasks.colStatus")}</span>
       </div>
     </div>
   );
@@ -149,6 +153,7 @@ const cellCls = (on: boolean) => `flex h-8 w-full items-center gap-1.5 rounded-l
 /** A project task row with editable cells: assignee, due, priority and status (click a cell to change it). */
 export function ProjectTaskRow({ t }: { t: TaskRow }) {
   const { openTask, people, me, tz, refresh } = useTasks();
+  const tr = useT();
   const [, start] = useTransition();
   const [editDue, setEditDue] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +162,7 @@ export function ProjectTaskRow({ t }: { t: TaskRow }) {
     start(async () => {
       setError(null);
       const r = await fn();
-      if (!r.ok) setError(r.error ?? "Couldn’t save");
+      if (!r.ok) setError(r.error ?? tNow("tasks.couldntSave"));
       refresh();
     });
   const dueTz = t.dueTz ?? tz;
@@ -170,16 +175,16 @@ export function ProjectTaskRow({ t }: { t: TaskRow }) {
         <button type="button" onClick={() => openTask(t.key)} className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left">
           <span className="tnum flex-none font-mono text-[11px] text-muted @xl:hidden">{t.key}</span>
           <span className={`min-w-0 truncate text-[14px] font-semibold ${done ? "text-text2 line-through" : "text-text"}`}>{t.title}</span>
-          {t.blockedBy > 0 && <span className="flex-none rounded-md bg-danger-tint px-1.5 text-[11px] font-semibold text-danger">blocked</span>}
+          {t.blockedBy > 0 && <span className="flex-none rounded-md bg-danger-tint px-1.5 text-[11px] font-semibold text-danger">{tr("tasks.blockedTag")}</span>}
         </button>
 
         <span className="hidden w-[170px] flex-none @3xl:block">
-          <Popover label={`Assignees of ${t.key}`} className="w-full" width={220} button={(o) => <span className={cellCls(o)}><PersonCell ids={t.assigneeIds} /></span>}>
+          <Popover label={tr("tasks.assigneesOf", { key: t.key })} className="w-full" width={220} button={(o) => <span className={cellCls(o)}><PersonCell ids={t.assigneeIds} /></span>}>
             {() => [...people.values()].map((p) => {
               const on = t.assigneeIds.includes(p.id);
               return (
                 <MenuItem key={p.id} on={on} onClick={() => run(() => updateTaskAction(t.id, { assigneeIds: on ? t.assigneeIds.filter((x) => x !== p.id) : [...t.assigneeIds, p.id] }))}>
-                  <Face id={p.id} name={p.name} size={20} /><span className="truncate">{p.name}{p.id === me.id ? " (me)" : ""}</span>
+                  <Face id={p.id} name={p.name} size={20} /><span className="truncate">{p.name}{p.id === me.id ? tr("tasks.me") : ""}</span>
                 </MenuItem>
               );
             })}
@@ -191,35 +196,35 @@ export function ProjectTaskRow({ t }: { t: TaskRow }) {
             <input
               autoFocus
               type={allDay ? "date" : "datetime-local"}
-              aria-label={`Due date of ${t.key}`}
+              aria-label={tr("tasks.dueDateOf", { key: t.key })}
               defaultValue={toLocalInput(t.dueAt, dueTz, allDay)}
               onBlur={(e) => { setEditDue(false); if (e.target.value !== toLocalInput(t.dueAt, dueTz, allDay)) run(() => updateTaskAction(t.id, { due: e.target.value || null, dueTz })); }}
               onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEditDue(false); }}
               className="h-8 w-full rounded-lg border border-brand bg-surface px-1.5 text-[12px] outline-none"
             />
           ) : (
-            <button type="button" aria-label={`Change due date of ${t.key}`} onClick={() => setEditDue(true)} className={cellCls(false)}>
-              {t.dueAt ? <DueChip t={t} soft /> : <span className="text-[13px] text-muted">No date</span>}
+            <button type="button" aria-label={tr("tasks.changeDueOf", { key: t.key })} onClick={() => setEditDue(true)} className={cellCls(false)}>
+              {t.dueAt ? <DueChip t={t} soft /> : <span className="text-[13px] text-muted">{tr("tasks.noDate")}</span>}
             </button>
           )}
         </span>
 
         <span className="hidden w-[110px] flex-none @4xl:block">
-          <Popover label={`Priority of ${t.key}`} className="w-full" width={170} button={(o) => (
+          <Popover label={tr("tasks.priorityOfKey", { key: t.key })} className="w-full" width={170} button={(o) => (
             <span className={cellCls(o)}>
-              {t.priority !== "none" ? <span className={`inline-flex items-center gap-1 text-[12px] font-semibold ${PRIORITY[t.priority]?.cls}`}><Icon name="flag" size={13} strokeWidth={2} />{PRIORITY[t.priority]?.label}</span> : <span className="text-[13px] text-muted">No priority</span>}
+              {t.priority !== "none" ? <span className={`inline-flex items-center gap-1 text-[12px] font-semibold ${PRIORITY[t.priority]?.cls}`}><Icon name="flag" size={13} strokeWidth={2} />{PRIORITY[t.priority]?.label}</span> : <span className="truncate text-[13px] text-muted">{tr("tasks.priority.none")}</span>}
             </span>
           )}>
             {(close) => Object.entries(PRIORITY).map(([k, v]) => (
               <MenuItem key={k} on={t.priority === k} onClick={() => { close(); run(() => updateTaskAction(t.id, { priority: k as TaskRow["priority"] })); }}>
-                <span className={`inline-flex items-center gap-1 font-semibold ${v.cls}`}>{k !== "none" && <Icon name="flag" size={13} strokeWidth={2} />}{k === "none" ? "No priority" : v.label}</span>
+                <span className={`inline-flex items-center gap-1 font-semibold ${v.cls}`}>{k !== "none" && <Icon name="flag" size={13} strokeWidth={2} />}{k === "none" ? tr("tasks.priority.none") : v.label}</span>
               </MenuItem>
             ))}
           </Popover>
         </span>
 
         <span className="w-[118px] flex-none @md:w-[150px]">
-          <Popover label={`Status of ${t.key}`} className="w-full" width={200} align="right" button={(o) => (
+          <Popover label={tr("tasks.statusOfKey", { key: t.key })} className="w-full" width={200} align="right" button={(o) => (
             <span className={cellCls(o)}><StatusPill status={t.status} /><span className="flex-1" /><Icon name="down" size={14} className="text-muted" /></span>
           )}>
             {(close) => STATUS_ORDER.map((s) => (
@@ -236,17 +241,18 @@ export function ProjectTaskRow({ t }: { t: TaskRow }) {
 }
 
 export function ProjectTableHead() {
-  const h = "text-[11px] font-bold tracking-[.04em] text-text2 uppercase";
+  const t = useT();
+  const h = "truncate text-[11px] font-bold tracking-[.04em] text-text2 uppercase";
   return (
     <div aria-hidden className="@container">
       <div className="flex items-center gap-2.5 border-b border-border px-3 pb-2">
         <span className="w-[18px] flex-none" />
-        <span className={`hidden w-[54px] flex-none @xl:inline ${h}`}>ID</span>
-        <span className={`flex-1 ${h}`}>Task</span>
-        <span className={`hidden w-[170px] flex-none pl-2 @3xl:inline ${h}`}>Assignee</span>
-        <span className={`hidden w-[140px] flex-none pl-2 @md:inline ${h}`}>Due</span>
-        <span className={`hidden w-[110px] flex-none pl-2 @4xl:inline ${h}`}>Priority</span>
-        <span className={`w-[118px] flex-none pl-2 @md:w-[150px] ${h}`}>Status</span>
+        <span className={`hidden w-[54px] flex-none @xl:inline ${h}`}>{t("tasks.colId")}</span>
+        <span className={`flex-1 ${h}`}>{t("tasks.colTask")}</span>
+        <span className={`hidden w-[170px] flex-none pl-2 @3xl:inline ${h}`}>{t("tasks.colAssignee")}</span>
+        <span className={`hidden w-[140px] flex-none pl-2 @md:inline ${h}`}>{t("tasks.colDue")}</span>
+        <span className={`hidden w-[110px] flex-none pl-2 @4xl:inline ${h}`}>{t("tasks.colPriority")}</span>
+        <span className={`w-[118px] flex-none pl-2 @md:w-[150px] ${h}`}>{t("tasks.colStatus")}</span>
       </div>
     </div>
   );

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Rename account</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Accounts strip → right-click → Rename… (a small window; Electron has no prompt()). */
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--c-surface); color: var(--c-text); font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; padding: 20px; box-sizing: border-box; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input { width: 100%; box-sizing: border-box; height: 38px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--c-border2); background: var(--c-surface); color: var(--c-text); font: inherit; }
+  input:focus { outline: 2px solid var(--c-brand); outline-offset: 0; border-color: transparent; }
+  p { margin: 8px 0 0; color: var(--c-muted); font-size: 12px; }
+  .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  button { height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--c-border2); background: var(--c-surface); color: var(--c-text); font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; }
+  button:hover { background: var(--c-hover); }
+  button.primary { background: var(--c-brand); border-color: var(--c-brand); color: var(--c-on-brand); }
+  button.primary:hover { background: var(--c-brand-hover); }
+</style>
+</head>
+<body>
+<form id="f">
+  <label for="name">Account name</label>
+  <input id="name" maxlength="40" autocomplete="off" spellcheck="false">
+  <p>Shown in the accounts strip. Leave empty to use the organisation’s name.</p>
+  <div class="row">
+    <button type="button" id="cancel">Cancel</button>
+    <button type="submit" class="primary">Save</button>
+  </div>
+</form>
+<script>
+  const t = window.connectTool;
+  const input = document.getElementById("name");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  document.documentElement.setAttribute("data-theme", dark.matches ? "dark" : "light");
+  t.renameInfo().then((i) => {
+    input.value = i.name || "";
+    input.placeholder = i.placeholder || "";
+    input.focus();
+    input.select();
+  });
+  document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); t.renameSave(input.value); });
+  document.getElementById("cancel").addEventListener("click", () => t.renameSave(null));
+  addEventListener("keydown", (e) => { if (e.key === "Escape") t.renameSave(null); });
+</script>
+</body>
+</html>

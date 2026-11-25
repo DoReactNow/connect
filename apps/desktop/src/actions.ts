@@ -28,3 +28,23 @@ export function taskKey(url: string | null | undefined): string | null {
   const m = /^\/tasks\?t=([A-Za-z0-9]+-\d+)$/.exec(url ?? "");
   return m ? m[1]! : null;
 }
+
+/**
+ * Dock menu (macOS) / jump list (Windows) actions. The jump list starts Connect again with `--connect-action=<id>`
+ * (the running copy gets it through "second-instance"). Pure — tested in test/badge.test.cjs.
+ */
+export type ShellAction = { type: "new-message" } | { type: "status"; status: "available" | "away" | "dnd" } | { type: "pause"; minutes: number } | { type: "resume" };
+
+export function parseShellAction(v: string | null | undefined): ShellAction | null {
+  const s = (v ?? "").trim();
+  if (s === "new-message") return { type: "new-message" };
+  if (s === "resume") return { type: "resume" };
+  const st = /^status:(available|away|dnd)$/.exec(s);
+  if (st) return { type: "status", status: st[1] as "available" | "away" | "dnd" };
+  const p = /^pause:(\d{1,4})$/.exec(s);
+  if (p && Number(p[1]) > 0 && Number(p[1]) <= 24 * 60) return { type: "pause", minutes: Number(p[1]) };
+  return null;
+}
+
+export const ACTION_ARG = "--connect-action=";
+export const actionFromArgv = (argv: string[]) => parseShellAction(argv.find((a) => a.startsWith(ACTION_ARG))?.slice(ACTION_ARG.length));

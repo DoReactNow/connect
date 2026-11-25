@@ -9,6 +9,7 @@ import { Avatar, convTitle, useChat } from "./chat-shell";
 import { MessageText } from "./message-text";
 import { ago, timeOf } from "./message-item";
 import { useTimePrefs } from "@/components/time-prefs";
+import { useT } from "@/lib/i18n/client";
 
 type FileHit = { id: string; name: string; size: number; conversationId: string; createdAt: string; convName: string | null; convKind: string };
 
@@ -17,6 +18,7 @@ export function SearchView() {
   const sp = useSearchParams();
   const { conversations, people, names, me } = useChat();
   const { clock } = useTimePrefs();
+  const t = useT();
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [res, setRes] = useState<{ messages: ChatMessagePayload[]; files: FileHit[] } | null>(null);
   const [tab, setTab] = useState<"messages" | "files" | "people" | "channels">("messages");
@@ -42,10 +44,10 @@ export function SearchView() {
   const channelHits = ql ? conversations.filter((c) => (c.kind === "channel" || c.kind === "private") && (c.name ?? "").includes(ql)) : [];
   const convName = (id: string) => {
     const c = conversations.find((x) => x.id === id);
-    return c ? (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : convTitle(c, me.id, names)) : "conversation";
+    return c ? (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : convTitle(c, me.id, names)) : t("chat.search.conversation");
   };
-  const tabBtn = (t: typeof tab, label: string, n: number) => (
-    <button type="button" onClick={() => setTab(t)} className={`border-b-2 px-1 pb-2 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2"}`}>
+  const tabBtn = (tb: typeof tab, label: string, n: number) => (
+    <button type="button" onClick={() => setTab(tb)} className={`border-b-2 px-1 pb-2 text-[13px] font-semibold whitespace-nowrap ${tab === tb ? "border-brand text-text" : "border-transparent text-text2"}`}>
       {label} <span className="tnum text-muted">{n}</span>
     </button>
   );
@@ -55,57 +57,57 @@ export function SearchView() {
     <div className="flex h-full flex-col">
       <div className="border-b border-border bg-surface p-4">
         <form onSubmit={(e) => { e.preventDefault(); set({ q }); }} className="flex gap-2">
-          <label htmlFor="sq" className="sr-only">Search</label>
-          <input id="sq" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search messages, files, people, channels" className={`${field} h-10 text-[14px]`} />
-          <button type="button" onClick={() => router.back()} className="rounded-md px-3 text-[13px] font-semibold text-text2 hover:bg-hover">Close</button>
+          <label htmlFor="sq" className="sr-only">{t("chat.search.label")}</label>
+          <input id="sq" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("chat.search.placeholder")} className={`${field} h-10 text-[14px]`} />
+          <button type="button" onClick={() => router.back()} className="rounded-md px-3 text-[13px] font-semibold text-text2 hover:bg-hover">{t("chat.search.close")}</button>
         </form>
         <div className="mt-3 flex flex-wrap gap-2">
-          <select aria-label="From" value={filters.from} onChange={(e) => set({ from: e.target.value })} className={sel}>
-            <option value="">From: anyone</option>
-            {[...people.values()].map((p) => <option key={p.id} value={p.id}>From: {p.name}</option>)}
+          <select aria-label={t("chat.search.from")} value={filters.from} onChange={(e) => set({ from: e.target.value })} className={sel}>
+            <option value="">{t("chat.search.fromAnyone")}</option>
+            {[...people.values()].map((p) => <option key={p.id} value={p.id}>{t("chat.search.fromPerson", { name: p.name })}</option>)}
           </select>
-          <select aria-label="In" value={filters.in} onChange={(e) => set({ in: e.target.value })} className={sel}>
-            <option value="">In: anywhere</option>
-            {conversations.map((c) => <option key={c.id} value={c.id}>In: {convName(c.id)}</option>)}
+          <select aria-label={t("chat.search.in")} value={filters.in} onChange={(e) => set({ in: e.target.value })} className={sel}>
+            <option value="">{t("chat.search.inAnywhere")}</option>
+            {conversations.map((c) => <option key={c.id} value={c.id}>{t("chat.search.inPlace", { name: convName(c.id) })}</option>)}
           </select>
-          <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={filters.has === "file"} onChange={(e) => set({ has: e.target.checked ? "file" : "" })} />Has a file</label>
-          <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={filters.mentions === "me"} onChange={(e) => set({ mentions: e.target.checked ? "me" : "" })} />Mentions me</label>
+          <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={filters.has === "file"} onChange={(e) => set({ has: e.target.checked ? "file" : "" })} />{t("chat.search.hasFile")}</label>
+          <label className="flex items-center gap-1 text-[13px]"><input type="checkbox" checked={filters.mentions === "me"} onChange={(e) => set({ mentions: e.target.checked ? "me" : "" })} />{t("chat.search.mentionsMe")}</label>
         </div>
         <div className="mt-3 flex gap-4">
-          {tabBtn("messages", "Messages", res?.messages.length ?? 0)}
-          {tabBtn("files", "Files", res?.files.length ?? 0)}
-          {tabBtn("people", "People", peopleHits.length)}
-          {tabBtn("channels", "Channels", channelHits.length)}
+          {tabBtn("messages", t("chat.search.messages"), res?.messages.length ?? 0)}
+          {tabBtn("files", t("chat.search.files"), res?.files.length ?? 0)}
+          {tabBtn("people", t("chat.search.people"), peopleHits.length)}
+          {tabBtn("channels", t("chat.search.channels"), channelHits.length)}
         </div>
       </div>
       <div className="flex-1 overflow-y-auto p-4">
-        {!res && !peopleHits.length ? <p className="p-6 text-center text-[13px] text-muted">Type something and press Enter.</p> : null}
+        {!res && !peopleHits.length ? <p className="p-6 text-center text-[13px] text-muted">{t("chat.search.prompt")}</p> : null}
         {tab === "messages" && res && (res.messages.length ? (
           <ul className="flex flex-col gap-2">
             {res.messages.map((m) => (
               <li key={m.id} className="rounded-md border border-border bg-surface p-3">
                 <div className="mb-1 flex items-center gap-2 text-[12px] text-muted">
                   <span className="font-semibold text-text2">{convName(m.conversationId)}</span> · {ago(m.createdAt)}
-                  <Link href={`/chat/${m.conversationId}?m=${m.id}`} className="ml-auto font-semibold text-brand-text">Jump to message</Link>
+                  <Link href={`/chat/${m.conversationId}?m=${m.id}`} className="ml-auto font-semibold whitespace-nowrap text-brand-text">{t("chat.search.jump")}</Link>
                 </div>
                 <div className="flex gap-2">
                   <Avatar person={people.get(m.authorId ?? "")} size={28} />
                   <div className="min-w-0 text-[14px]">
-                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? "Someone"}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
+                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? t("chat.someone")}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
                     <div className="break-words"><MessageText body={m.body} names={names} me={me.id} /></div>
                   </div>
                 </div>
               </li>
             ))}
           </ul>
-        ) : <p className="p-6 text-center text-[13px] text-muted">No messages match. Check the spelling, or try fewer filters.</p>)}
+        ) : <p className="p-6 text-center text-[13px] text-muted">{t("chat.search.noMessages")}</p>)}
         {tab === "files" && res && (res.files.length ? (
           <ul>{res.files.map((f) => (
             <li key={f.id} className="flex items-center gap-3 border-b border-border py-2 text-[14px]">
               <a href={`/api/chat/files/${f.id}`} target="_blank" rel="noreferrer" className="flex-1 truncate font-semibold text-brand-text">{f.name}</a>
               <span className="text-[12px] text-muted">{convName(f.conversationId)} · {Math.max(1, Math.round(f.size / 1024))} KB</span>
             </li>))}</ul>
-        ) : <p className="p-6 text-center text-[13px] text-muted">No files match.</p>)}
+        ) : <p className="p-6 text-center text-[13px] text-muted">{t("chat.search.noFiles")}</p>)}
         {tab === "people" && (
           <ul>{peopleHits.map((p) => (
             <li key={p.id} className="flex items-center gap-3 border-b border-border py-2 text-[14px]"><Avatar person={p} size={28} /><span className="flex-1">{p.name} <span className="text-[12px] text-muted">{p.email}</span></span></li>

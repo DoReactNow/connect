@@ -7,9 +7,10 @@ import { btn, field, fieldBase } from "@/components/ui";
 import { inviteEmails } from "../people-actions";
 
 /** Emails + role (+ team). Used in Members and in the create-organisation wizard. */
-export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary }: { roles: readonly Role[]; teams?: { id: string; name: string }[]; onDone: (message: string) => void; submitLabel?: string; secondary?: React.ReactNode }) {
+/** `allowClient` adds "Client" (R2-6): someone outside the company, invited as a guest with an External badge. */
+export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary, allowClient, orgName }: { roles: readonly Role[]; teams?: { id: string; name: string }[]; onDone: (message: string) => void; submitLabel?: string; secondary?: React.ReactNode; allowClient?: boolean; orgName?: string }) {
   const [emails, setEmails] = useState("");
-  const [role, setRole] = useState<Role>("member");
+  const [role, setRole] = useState<Role | "client">("member");
   const [teamId, setTeamId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -24,7 +25,7 @@ export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary }
         const fd = new FormData();
         fd.set("emails", emails);
         fd.set("role", role);
-        fd.set("teamId", teamId);
+        fd.set("teamId", role === "client" ? "" : teamId);
         start(async () => {
           const r = await inviteEmails(fd);
           if (r.ok) { setEmails(""); onDone(r.message ?? "Invited."); }
@@ -41,11 +42,12 @@ export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary }
       <div className="mt-3 flex flex-wrap gap-3">
         <label className="flex flex-col gap-1 text-[13px] font-semibold">
           Invite as
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${fieldBase} h-10 text-sm font-normal`}>
+          <select value={role} onChange={(e) => setRole(e.target.value as Role | "client")} className={`${fieldBase} h-10 text-sm font-normal`}>
             {roles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+            {allowClient && <option value="client">Client (outside {orgName ?? "the company"})</option>}
           </select>
         </label>
-        {teams.length > 0 && (
+        {teams.length > 0 && role !== "client" && (
           <label className="flex flex-col gap-1 text-[13px] font-semibold">
             Team (optional)
             <select value={teamId} onChange={(e) => setTeamId(e.target.value)} className={`${fieldBase} h-10 text-sm font-normal`}>
@@ -55,7 +57,7 @@ export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary }
           </label>
         )}
       </div>
-      <p className="mt-1 text-[12px] text-text2">{ROLE_DESCRIPTIONS[role]}</p>
+      <p className="mt-1 text-[12px] text-text2">{role === "client" ? `A customer or partner. They only see the channels and messages you add them to — never the people list, tasks or leads. Everyone sees an “External” badge next to their name.` : ROLE_DESCRIPTIONS[role]}</p>
       {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         {secondary}

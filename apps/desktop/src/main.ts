@@ -5,19 +5,25 @@
  * a custom Windows title bar, an offline screen and auto-update. extras.ts: auto-away when the computer is idle or
  * locked, open at login, find in page (⌘F) and a Downloads window.
  *
+ * Several accounts side by side (accounts.ts): every account is a WebContentsView with its own session inside the
+ * one main window. The window's own page is the accounts strip (static/accounts.html); with one account the view
+ * covers the whole window, so it looks and works exactly like before. Dock menu / Windows jump list: new message,
+ * status, pause. Connect files the page opens in a new window (PDFs, images) show in a preview window (openPreview).
+ *
  * Web app ⇄ shell bridge: preload.ts exposes window.connectDesktop (badge, notifications, title, tray context,
  * commands, pop-out pin / return, update). The page side lives in apps/web/src/components/desktop/*.
  * App URL: CONNECT_URL env (open:local = http://localhost:3000), otherwise https://app.jdconnect.in.
  */
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { deepLinkToPath, PROTOCOL, safePath } from "./links";
-import { chatTarget, notificationButtons, taskKey, type NoteAction } from "./actions";
+import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
+import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
+import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
-import { applySpellLanguages, attachContextMenu, openAtLogin, openDownloads, openFind, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden } from "./extras";
+import { applySpellLanguages, attachContextMenu, closeFind, onDownloadStart, openAtLogin, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden, writeSettings } from "./extras";
 
 const APP_URL = new URL(process.env.CONNECT_URL || argValue("--url") || "https://app.jdconnect.in");
 const ORIGIN = APP_URL.origin;
@@ -30,16 +36,51 @@ const isWin = process.platform === "win32";
 // CONNECT_NATIVE_FRAME=1 brings back the normal Windows frame if the custom bar ever misbehaves.
 const winCustomBar = isWin && process.env.CONNECT_NATIVE_FRAME !== "1";
 const WIN_BAR = 36;
+const STRIP_W = 72; // accounts strip, only with 2+ accounts
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
-let unread = 0;
+let unread = 0; // all accounts added up
 let pausedUntil: number | null = null;
 let updateReady: string | null = null; // version waiting to install
 let quitting = false;
 let pendingPath: string | null = null;
 type Ctx = { org: { id: string; name: string }; orgs: { id: string; name: string }[]; status: string };
-let ctx: Ctx | null = null; // from the page: organisation + my status, for the tray menu
+/** The active account's organisation + my status, for the tray menu (each account's page sends its own). */
+let ctx: Ctx | null = null;
+let pendingStatus: string | null = null; // a jump-list "Set status" that arrived before the page was ready
+
+// ---------- accounts (one WebContentsView + session each) ----------
+
+type Live = { view: WebContentsView; unread: number; ctx: Ctx | null; title: string; titlebar: { color: string; symbolColor: string } | null; ready: boolean };
+let accounts: Account[] = [];
+let activeId = "main";
+const views = new Map<string, Live>();
+const multi = () => accounts.length > 1;
+const sessionOf = (a: Account): Session => (a.partition ? session.fromPartition(a.partition) : session.defaultSession);
+const activeLive = () => views.get(activeId) ?? null;
+/** The page of the account on screen (null before the window exists). */
+const activePage = (): WebContents | null => {
+  const v = activeLive()?.view.webContents;
+  return v && !v.isDestroyed() ? v : null;
+};
+/** Which account a page belongs to: its main view, or (pop-outs, previews) the same session. */
+function accountOf(wc: WebContents): string | null {
+  for (const [id, l] of views) if (l.view.webContents === wc) return id;
+  const a = accounts.find((x) => sessionOf(x) === wc.session);
+  return a ? a.id : null;
+}
+const isAccountView = (wc: WebContents) => [...views.values()].some((l) => l.view.webContents === wc);
+const labelOf = (id: string) => accountLabel(accounts, id);
+
+function saveAccounts() {
+  writeSettings({ ...readSettings(), accounts, activeAccount: activeId });
+}
+function loadAccounts() {
+  const s = readSettings();
+  accounts = normalizeAccounts(s.accounts);
+  activeId = pickActive(accounts, s.activeAccount);
+}
 
 /** Recent problems, for "Share logs" on the offline screen. */
 const logLines: string[] = [];
@@ -63,16 +104,21 @@ if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(PROTOC
 else app.setAsDefaultProtocolClient(PROTOCOL);
 if (isWin) app.setAppUserModelId("in.jdconnect.desktop"); // = appId in electron-builder.yml; needed for notification buttons
 
-function openPath(p: string) {
+/** Open a Connect path in an account (default: the one on screen), switching to it first. */
+function openPath(p: string, accountId?: string) {
   if (!win) {
     pendingPath = p;
     return;
   }
-  void win.loadURL(new URL(p, ORIGIN).toString());
+  const id = accountId && views.has(accountId) ? accountId : activeId;
+  if (id !== activeId) switchAccount(id);
+  void views.get(id)?.view.webContents.loadURL(new URL(p, ORIGIN).toString());
   showWindow();
 }
 
 app.on("second-instance", (_e, argv) => {
+  const action = actionFromArgv(argv); // Windows jump list
+  if (action) return runAction(action);
   const link = argv.find((a) => a.startsWith(`${PROTOCOL}://`));
   const p = link ? deepLinkToPath(link) : null;
   if (p) openPath(p);
@@ -119,39 +165,50 @@ function openExternal(url: string) {
   } catch {}
 }
 
-function webPrefs(): Electron.WebPreferences {
-  return { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true };
+/** partition: the account's session ("" = default session). */
+function webPrefs(partition = ""): Electron.WebPreferences {
+  return { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, ...(partition ? { partition } : {}) };
 }
 
-function guard(w: BrowserWindow) {
-  // Links to other sites open in the normal browser; Connect links stay here.
-  w.webContents.setWindowOpenHandler(({ url }) => {
-    if (sameOrigin(url)) return { action: "allow", overrideBrowserWindowOptions: popoutOptions() };
+/** Rules for every Connect page (account views, pop-outs): which links stay, which open in the browser or the preview. */
+function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
+  // Links to other sites open in the normal browser; Connect links stay here; Connect files open in the preview.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isFilePreview(url, ORIGIN)) {
+      openPreview(url, partition);
+      return { action: "deny" };
+    }
+    if (sameOrigin(url)) return { action: "allow", overrideBrowserWindowOptions: popoutOptions(partition) };
     openExternal(url);
     return { action: "deny" };
   });
-  w.webContents.on("will-navigate", (e, url) => {
+  wc.on("will-navigate", (e, url) => {
     if (sameOrigin(url) || isAuthHost(url) || url.startsWith("file:")) return;
     e.preventDefault();
     openExternal(url);
   });
-  w.webContents.on("did-create-window", (child) => guard(child));
+  wc.on("did-create-window", (child) => guardWindow(child, partition));
+  // ⌘⇧O / Ctrl+Shift+O also works when the Windows menu bar is hidden by the custom title bar
+  wc.on("before-input-event", (e, input) => {
+    if (!isMainView || input.type !== "keyDown" || !input.shift || !(isMac ? input.meta : input.control) || input.key.toLowerCase() !== "o") return;
+    e.preventDefault();
+    popOut();
+  });
+  wc.on("render-process-gone", (_e, d) => log(`page stopped: ${d.reason} (${d.exitCode})`));
+  attachContextMenu(wc);
+}
+
+/** A separate window showing a Connect page (pop-out). */
+function guardWindow(w: BrowserWindow, partition: string) {
+  guardPage(w.webContents, partition, false);
   // The page sends "Connect — #channel" itself (connect:title); don't let every <title>Connect</title> overwrite it.
   w.on("page-title-updated", (e) => {
     if (sameOrigin(w.webContents.getURL())) e.preventDefault();
   });
-  // ⌘⇧O / Ctrl+Shift+O also works when the Windows menu bar is hidden by the custom title bar
-  w.webContents.on("before-input-event", (e, input) => {
-    if (w !== win || input.type !== "keyDown" || !input.shift || !(isMac ? input.meta : input.control) || input.key.toLowerCase() !== "o") return;
-    e.preventDefault();
-    popOut();
-  });
-  w.webContents.on("render-process-gone", (_e, d) => log(`page stopped: ${d.reason} (${d.exitCode})`));
-  attachContextMenu(w.webContents);
 }
 
 /** Board DPopout: 480 × 760, conversation only; the page draws a slim header with Keep on top + Return to main window. */
-function popoutOptions(): Electron.BrowserWindowConstructorOptions {
+function popoutOptions(partition = ""): Electron.BrowserWindowConstructorOptions {
   return {
     width: 480,
     height: 760,
@@ -160,21 +217,90 @@ function popoutOptions(): Electron.BrowserWindowConstructorOptions {
     title: "Connect",
     autoHideMenuBar: true,
     ...(isMac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 13 } } : {}),
-    webPreferences: { ...webPrefs(), additionalArguments: ["--connect-popout"] },
+    webPreferences: { ...webPrefs(partition), additionalArguments: ["--connect-popout"] },
   };
 }
 
 /** The current conversation in its own small window (⌘⇧O / Ctrl+Shift+O). */
 function popOut() {
-  if (!win) return;
-  const url = win.webContents.getURL();
+  const page = activePage();
+  const acc = accounts.find((a) => a.id === activeId);
+  if (!page || !acc) return;
+  const url = page.getURL();
   if (!sameOrigin(url)) return;
   const u = new URL(url);
   u.searchParams.set("popout", "1");
-  const child = new BrowserWindow(popoutOptions());
-  guard(child);
+  const child = new BrowserWindow(popoutOptions(acc.partition));
+  guardWindow(child, acc.partition);
   void child.loadURL(u.toString());
 }
+
+// ---------- file preview (PDFs, images) ----------
+
+const previews = new Set<BrowserWindow>();
+
+/** A Connect file in a clean window of its own, signed in with the same account (Electron shows PDFs itself). */
+function openPreview(url: string, partition: string) {
+  const area = screen.getDisplayMatching(win?.getBounds() ?? screen.getPrimaryDisplay().bounds).workArea;
+  const p = new BrowserWindow({
+    width: Math.min(960, area.width - 40),
+    height: Math.min(1100, area.height - 40),
+    minWidth: 360,
+    minHeight: 300,
+    title: "File preview",
+    autoHideMenuBar: true,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#0F1218" : "#F4F6FA",
+    // No preload: the file is shown as it is, with no access to the desktop bridge.
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, plugins: true, ...(partition ? { partition } : {}) },
+  });
+  previews.add(p);
+  p.on("closed", () => previews.delete(p));
+  const wc = p.webContents;
+  const save = () => wc.downloadURL(downloadUrlOf(url));
+  wc.setWindowOpenHandler(({ url: u }) => {
+    if (!sameOrigin(u)) openExternal(u); // links inside a PDF
+    return { action: "deny" };
+  });
+  wc.on("will-navigate", (e, u) => {
+    if (u === url) return;
+    e.preventDefault();
+    if (!sameOrigin(u)) openExternal(u);
+  });
+  wc.on("before-input-event", (e, input) => {
+    if (input.type !== "keyDown") return;
+    const mod = isMac ? input.meta : input.control;
+    if (input.key === "Escape" || (mod && input.key.toLowerCase() === "w")) {
+      e.preventDefault();
+      p.close();
+    } else if (mod && input.key.toLowerCase() === "s") {
+      e.preventDefault();
+      save();
+    }
+  });
+  attachContextMenu(wc, () => [
+    { label: "Save to Downloads", accelerator: "CmdOrCtrl+S", click: save },
+    { label: "Close preview", accelerator: "Esc", click: () => p.close() },
+  ]);
+  // The file's real name for the title (the address only has its id)
+  let name: string | null = null;
+  p.on("page-title-updated", (e) => {
+    e.preventDefault();
+    p.setTitle(name ?? "File preview");
+  });
+  void wc.session
+    .fetch(url, { method: "HEAD" })
+    .then((r) => {
+      name = filenameFromDisposition(r.headers.get("content-disposition"));
+      if (name && !p.isDestroyed()) p.setTitle(name);
+    })
+    .catch(() => {});
+  void p.loadURL(url);
+}
+
+// Something that can't be shown (a .zip, a .docx…) downloads instead: close the empty preview window.
+onDownloadStart((wc) => {
+  for (const p of previews) if (!p.isDestroyed() && p.webContents === wc) setTimeout(() => !p.isDestroyed() && p.close(), 50);
+});
 
 function createWindow() {
   const b = loadBounds();
@@ -194,38 +320,251 @@ function createWindow() {
     ...(isMac ? { trafficLightPosition: { x: 12, y: 14 } } : {}),
     ...(winCustomBar ? { titleBarOverlay: { color: "#FFFFFF", symbolColor: "#141824", height: WIN_BAR } } : {}),
     autoHideMenuBar: !isMac,
-    webPreferences: webPrefs(),
+    // The window's own page is the accounts strip; each account's Connect page is a view on top (addAccountView).
+    webPreferences: { preload: path.join(__dirname, "tools-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
   });
-  guard(win);
+  const w = win;
+  w.on("page-title-updated", (e) => e.preventDefault()); // the active account's page sets the title (connect:title)
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  w.webContents.on("will-navigate", (e) => e.preventDefault());
+  void w.webContents.loadFile(path.join(STATIC, "accounts.html"));
   const hidden = startedHidden() && !pendingPath; // opened by the computer at login: stay in the tray / menu bar
-  win.once("ready-to-show", () => {
-    if (!hidden) win?.show();
-  });
-  win.on("close", (e) => {
+  let shown = false;
+  const firstShow = () => {
+    if (shown || hidden || w.isDestroyed()) return;
+    shown = true;
+    w.show();
+  };
+  setTimeout(firstShow, 4000); // slow network: show the window anyway
+  w.on("close", (e) => {
     try {
-      fs.writeFileSync(stateFile(), JSON.stringify(win!.getBounds()));
+      fs.writeFileSync(stateFile(), JSON.stringify(w.getBounds()));
     } catch {}
     if (!quitting) {
       e.preventDefault(); // keep running in the tray / dock so notifications still arrive
-      win!.hide();
+      w.hide();
     }
   });
-  win.webContents.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 /* aborted */ || url.startsWith("file:")) return;
-    log(`could not load ${url}: ${desc} (${code})`);
-    void win!.loadFile(path.join(STATIC, "offline.html"), { query: { url, code: String(code), desc, version: app.getVersion() } });
+  w.on("focus", () => {
+    w.flashFrame(false);
+    activePage()?.focus(); // keys go to the Connect page, not the strip
   });
-  win.on("focus", () => win?.flashFrame(false));
-  win.on("enter-full-screen", () => win?.webContents.send("connect:fullscreen", true));
-  win.on("leave-full-screen", () => win?.webContents.send("connect:fullscreen", false));
+  for (const ev of ["resize", "maximize", "unmaximize", "restore", "enter-full-screen", "leave-full-screen"] as const) w.on(ev as "resize", layout);
+  w.on("enter-full-screen", () => views.forEach((l) => l.view.webContents.send("connect:fullscreen", true)));
+  w.on("leave-full-screen", () => views.forEach((l) => l.view.webContents.send("connect:fullscreen", false)));
+  for (const a of accounts) addAccountView(a, a.id === activeId ? (pendingPath ?? "/") : "/", a.id === activeId ? firstShow : undefined);
+  pendingPath = null;
+  layout();
+}
+
+/** One account's Connect page inside the main window. */
+function addAccountView(a: Account, startPath: string, onFirstPaint?: () => void) {
+  if (!win) return;
+  const s = sessionOf(a);
+  setupSession(s);
+  const view = new WebContentsView({ webPreferences: webPrefs(a.partition) });
+  const wc = view.webContents;
+  const l: Live = { view, unread: 0, ctx: null, title: "Connect", titlebar: null, ready: false };
+  views.set(a.id, l);
+  guardPage(wc, a.partition, true);
+  wc.once("dom-ready", () => {
+    l.ready = true;
+    onFirstPaint?.();
+  });
+  wc.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* aborted */ || url.startsWith("file:")) return;
+    log(`could not load ${url}: ${desc} (${code})${multi() ? ` [${labelOf(a.id)}]` : ""}`);
+    void wc.loadFile(path.join(STATIC, "offline.html"), { query: { url, code: String(code), desc, version: app.getVersion() } });
+    onFirstPaint?.();
+  });
   // Windows: pages without Connect's title bar (sign-in, offline screen) still get a strip to drag the window by.
   if (winCustomBar)
-    win.webContents.on("dom-ready", () => {
-      void win?.webContents.insertCSS(`html::before{content:"";position:fixed;top:0;left:0;right:0;height:${WIN_BAR}px;-webkit-app-region:drag;z-index:1}`);
+    wc.on("dom-ready", () => {
+      void wc.insertCSS(`html::before{content:"";position:fixed;top:0;left:0;right:0;height:${WIN_BAR}px;-webkit-app-region:drag;z-index:1}`);
     });
-  void win.loadURL(new URL(pendingPath ?? "/", ORIGIN).toString());
-  pendingPath = null;
+  view.setVisible(a.id === activeId);
+  win.contentView.addChildView(view);
+  void wc.loadURL(new URL(startPath, ORIGIN).toString());
 }
+
+const setupSessions = new WeakSet<Session>();
+/** Same rules for every account's session: permissions, user agent, spelling, downloads. */
+function setupSession(s: Session) {
+  if (setupSessions.has(s)) return;
+  setupSessions.add(s);
+  // Permissions the web app may ask for. No camera / microphone (no calls in Connect).
+  s.setPermissionRequestHandler((wc, permission, cb) => {
+    const ok = sameOrigin(wc.getURL()) && ["notifications", "clipboard-sanitized-write", "fullscreen"].includes(permission);
+    cb(ok);
+  });
+  const ua = session.defaultSession.getUserAgent();
+  s.setUserAgent(ua.includes("ConnectDesktop/") ? ua : `${ua} ConnectDesktop/${app.getVersion()}`);
+  registerSession(s);
+}
+
+/** Views fill the window; with 2+ accounts they start right of the strip. Only the active one is visible. */
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const [w, h] = win.getContentSize();
+  const x = multi() ? STRIP_W : 0;
+  for (const [id, l] of views) {
+    l.view.setBounds({ x, y: 0, width: Math.max(0, w! - x), height: h! });
+    l.view.setVisible(id === activeId);
+  }
+}
+
+function switchAccount(id: string) {
+  if (!win || !views.has(id)) return;
+  if (id !== activeId) {
+    closeFind(win);
+    activeId = id;
+    saveAccounts();
+  }
+  layout();
+  const l = activeLive()!;
+  win.setTitle(l.title);
+  if (winCustomBar && l.titlebar) win.setTitleBarOverlay({ ...l.titlebar, height: WIN_BAR });
+  ctx = l.ctx;
+  if (win.isFocused()) l.view.webContents.focus();
+  accountsChanged();
+}
+
+/** Strip, menus and tray after any change to the list, the active account or a count. */
+function accountsChanged() {
+  pushStrip();
+  refreshTray();
+  createMenu();
+}
+
+function stripState() {
+  return {
+    items: accounts.map((a) => {
+      const label = labelOf(a.id);
+      return { id: a.id, label, initials: initials(label), unread: views.get(a.id)?.unread ?? 0, active: a.id === activeId };
+    }),
+    canAdd: accounts.length < MAX_ACCOUNTS,
+  };
+}
+function pushStrip() {
+  if (win && !win.isDestroyed()) win.webContents.send("connect:accounts", stripState());
+}
+
+/** File → Add another account…: a fresh session at the sign-in page. */
+function addAnotherAccount() {
+  if (!win) createWindow();
+  const r = addAccount(accounts);
+  if (!r) {
+    void dialog.showMessageBox(win!, { type: "info", message: `Connect can keep up to ${MAX_ACCOUNTS} accounts side by side.`, detail: "Remove one first (right-click it in the accounts strip)." });
+    return;
+  }
+  accounts = r.list;
+  addAccountView(r.account, "/sign-in");
+  switchAccount(r.account.id); // saves the list too
+  showWindow();
+}
+
+/** Right-click → Sign out & remove: sign out on the server, forget the session's cookies and storage, drop the view. */
+async function removeAccountAsk(id: string) {
+  const l = views.get(id);
+  const a = accounts.find((x) => x.id === id);
+  if (!win || !l || !a || accounts.length < 2) return;
+  const label = labelOf(id);
+  const r = await dialog.showMessageBox(win, {
+    type: "question",
+    buttons: ["Sign out & remove", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+    message: `Sign out of “${label}” and remove it?`,
+    detail: "Connect signs this account out on this computer and forgets it. Nothing is deleted from Connect itself — you can add it again any time.",
+  });
+  if (r.response !== 0) return;
+  closeFind(win);
+  const wc = l.view.webContents;
+  if (sameOrigin(wc.getURL()))
+    await Promise.race([
+      wc.executeJavaScript(`fetch("/api/auth/sign-out",{method:"POST",headers:{"content-type":"application/json"},body:"{}",credentials:"include"}).then(()=>true,()=>false)`, true).catch(() => false),
+      new Promise((res) => setTimeout(res, 3000)),
+    ]);
+  const s = sessionOf(a);
+  for (const w of BrowserWindow.getAllWindows()) if (w !== win && !w.isDestroyed() && w.webContents.session === s) w.close(); // its pop-outs and previews
+  const index = accounts.findIndex((x) => x.id === id);
+  accounts = removeAccount(accounts, id);
+  views.delete(id);
+  if (win.contentView.children.includes(l.view)) win.contentView.removeChildView(l.view);
+  wc.close();
+  await s.clearStorageData().catch(() => {});
+  await s.clearCache().catch(() => {});
+  const next = pickActive(accounts, activeId === id ? undefined : activeId, index);
+  activeId = next;
+  saveAccounts();
+  updateBadge();
+  switchAccount(next);
+}
+
+let renameWin: BrowserWindow | null = null;
+let renaming: string | null = null;
+function renameAsk(id: string) {
+  if (!win || !views.has(id)) return;
+  renameWin?.close();
+  renaming = id;
+  renameWin = new BrowserWindow({
+    parent: win,
+    modal: !isMac,
+    width: 380,
+    height: 210,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: "Rename account",
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "tools-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  renameWin.on("closed", () => {
+    renameWin = null;
+    renaming = null;
+  });
+  void renameWin.loadFile(path.join(STATIC, "rename.html"));
+}
+
+function accountMenu(id: string) {
+  if (!win || !views.has(id)) return;
+  const i = accounts.findIndex((a) => a.id === id);
+  Menu.buildFromTemplate([
+    { label: labelOf(id), enabled: false },
+    { type: "separator" },
+    { label: "Open", click: () => switchAccount(id) },
+    { label: "Rename…", click: () => renameAsk(id) },
+    { label: "Move up", enabled: i > 0, click: () => { accounts = moveAccount(accounts, id, -1); saveAccounts(); accountsChanged(); } },
+    { label: "Move down", enabled: i < accounts.length - 1, click: () => { accounts = moveAccount(accounts, id, 1); saveAccounts(); accountsChanged(); } },
+    { type: "separator" },
+    { label: "Sign out & remove…", enabled: accounts.length > 1, click: () => void removeAccountAsk(id) },
+  ]).popup({ window: win });
+}
+
+ipcMain.handle("connect:accounts-list", (e) => (win && e.sender === win.webContents ? stripState() : null));
+ipcMain.on("connect:account-switch", (e, id: unknown) => {
+  if (win && e.sender === win.webContents && typeof id === "string") switchAccount(id);
+});
+ipcMain.on("connect:account-menu", (e, id: unknown) => {
+  if (win && e.sender === win.webContents && typeof id === "string") accountMenu(id);
+});
+ipcMain.on("connect:account-add", (e) => {
+  if (win && e.sender === win.webContents) addAnotherAccount();
+});
+ipcMain.handle("connect:rename-info", (e) => {
+  if (!renameWin || e.sender !== renameWin.webContents || !renaming) return null;
+  const a = accounts.find((x) => x.id === renaming);
+  return { name: a?.name ?? "", placeholder: a?.org ?? `Account ${accounts.findIndex((x) => x.id === renaming) + 1}` };
+});
+ipcMain.on("connect:rename-save", (e, name: unknown) => {
+  if (!renameWin || e.sender !== renameWin.webContents) return;
+  if (renaming && typeof name === "string") {
+    accounts = renameAccount(accounts, renaming, name);
+    saveAccounts();
+    accountsChanged();
+  }
+  renameWin.close();
+});
 
 function showWindow() {
   if (!win) createWindow();
@@ -234,10 +573,11 @@ function showWindow() {
   win!.focus();
 }
 
-/** Ask the page in the main window to do something (it has the signed-in session). False when no Connect page is open. */
-function sendCommand(cmd: Record<string, unknown>) {
-  if (!win || !sameOrigin(win.webContents.getURL())) return false;
-  win.webContents.send("connect:command", cmd);
+/** Ask an account's page (default: the one on screen) to do something with its session. False when no Connect page is open. */
+function sendCommand(cmd: Record<string, unknown>, accountId: string = activeId) {
+  const wc = views.get(accountId)?.view.webContents;
+  if (!wc || wc.isDestroyed() || !sameOrigin(wc.getURL())) return false;
+  wc.send("connect:command", cmd);
   return true;
 }
 
@@ -320,6 +660,11 @@ function dotIcon(id: string, color: RGB) {
 
 const paused = () => pausedUntil !== null && Date.now() < pausedUntil;
 
+/** Dock / taskbar / tray = every account's unread added up. */
+function updateBadge() {
+  setBadge(badgeSum([...views.values()].map((l) => l.unread)));
+}
+
 function setBadge(n: number) {
   unread = Math.max(0, Math.floor(n) || 0);
   if (isMac) {
@@ -352,31 +697,18 @@ function refreshTray() {
     { label: c?.org.name ? `${c.org.name} · ${unreadText}` : unreadText, enabled: false },
     { label: "Open Connect", accelerator: isMac ? "Cmd+O" : "Ctrl+O", click: showWindow },
     { type: "separator" },
-    // Board DTray statuses. Busy / Invisible aren't decided yet, so they're left out.
-    ...STATUS.map<MenuItemConstructorOptions>((s) => ({
-      label: s.label,
-      type: "checkbox",
-      checked: c?.status === s.id,
-      enabled: Boolean(c),
-      icon: dotIcon(s.id, s.color),
-      click: () => {
-        if (!c || !sendCommand({ type: "status", status: s.id })) return showWindow();
-        c.status = s.id;
-        refreshTray();
-      },
-    })),
+    ...statusItems(),
     { type: "separator" },
-    {
-      label: until ? `Notifications paused until ${until}` : "Pause notifications",
-      submenu: [
-        { label: "For 30 minutes", click: () => pauseFor(30 * 60_000) },
-        { label: "For 1 hour", click: () => pauseFor(60 * 60_000) },
-        { label: "Until tomorrow 9 AM", click: () => pauseFor("tomorrow9") },
-        { label: "Custom…", click: () => { showWindow(); sendCommand({ type: "pause-custom" }); } },
-        { type: "separator" },
-        { label: "Resume notifications", enabled: paused(), click: () => { pausedUntil = null; setBadge(unread); } },
-      ],
-    },
+    pauseMenu(until),
+    ...(multi()
+      ? [{
+          label: "Switch account",
+          submenu: accounts.map<MenuItemConstructorOptions>((a) => {
+            const n = views.get(a.id)?.unread ?? 0;
+            return { label: `${labelOf(a.id)}${n ? ` (${n})` : ""}`, type: "radio", checked: a.id === activeId, click: () => { switchAccount(a.id); showWindow(); } };
+          }),
+        }]
+      : []),
     {
       label: "Switch organisation",
       enabled: Boolean(c?.orgs.length),
@@ -397,6 +729,107 @@ function refreshTray() {
     { label: "Quit Connect", accelerator: isMac ? "Cmd+Q" : "Alt+F4", click: () => { quitting = true; app.quit(); } },
   ];
   tray.setContextMenu(Menu.buildFromTemplate(template));
+  updateDockMenu(until);
+}
+
+/** Board DTray statuses (tray, dock menu). Busy / Invisible aren't decided yet, so they're left out. */
+function statusItems(): MenuItemConstructorOptions[] {
+  const c = ctx;
+  return STATUS.map<MenuItemConstructorOptions>((s) => ({
+    label: s.label,
+    type: "checkbox",
+    checked: c?.status === s.id,
+    enabled: Boolean(c),
+    icon: dotIcon(s.id, s.color),
+    click: () => setStatus(s.id),
+  }));
+}
+
+function setStatus(status: string) {
+  const c = ctx;
+  if (!c || !sendCommand({ type: "status", status })) {
+    pendingStatus = status; // sent as soon as the page reports in (connect:context)
+    return showWindow();
+  }
+  pendingStatus = null;
+  c.status = status;
+  refreshTray();
+}
+
+function pauseMenu(until: string | null): MenuItemConstructorOptions {
+  return {
+    label: until ? `Notifications paused until ${until}` : "Pause notifications",
+    submenu: [
+      { label: "For 30 minutes", click: () => pauseFor(30 * 60_000) },
+      { label: "For 1 hour", click: () => pauseFor(60 * 60_000) },
+      { label: "Until tomorrow 9 AM", click: () => pauseFor("tomorrow9") },
+      { label: "Custom…", click: () => { showWindow(); sendCommand({ type: "pause-custom" }); } },
+      { type: "separator" },
+      { label: "Resume notifications", enabled: paused(), click: () => { pausedUntil = null; setBadge(unread); } },
+    ],
+  };
+}
+
+// ---------- dock menu (macOS) / jump list (Windows) ----------
+
+function newMessage() {
+  showWindow();
+  const page = activePage();
+  let onChat = false;
+  try {
+    onChat = Boolean(page && sameOrigin(page.getURL()) && new URL(page.getURL()).pathname.startsWith("/chat"));
+  } catch {}
+  // On the chat pages the sidebar's "New message" dialog listens for this (components/chat/chat-shell.tsx); elsewhere /chat?new=1 opens it.
+  if (onChat) void page!.executeJavaScript(`window.dispatchEvent(new CustomEvent("connect:new-message"))`).catch(() => openPath("/chat?new=1"));
+  else openPath("/chat?new=1");
+}
+
+function runAction(a: ShellAction) {
+  if (a.type === "new-message") return newMessage();
+  if (a.type === "status") return setStatus(a.status);
+  if (a.type === "pause") return pauseFor(a.minutes * 60_000);
+  pausedUntil = null;
+  setBadge(unread);
+}
+
+function updateDockMenu(until: string | null) {
+  if (!isMac || !app.dock) return;
+  app.dock.setMenu(
+    Menu.buildFromTemplate([
+      { label: "New message", click: newMessage },
+      { type: "separator" },
+      ...statusItems(),
+      { type: "separator" },
+      pauseMenu(until),
+      ...(multi() ? [{ type: "separator" as const }, ...accounts.map<MenuItemConstructorOptions>((a) => ({ label: labelOf(a.id), type: "checkbox", checked: a.id === activeId, click: () => { switchAccount(a.id); showWindow(); } }))] : []),
+    ]),
+  );
+}
+
+/** Windows taskbar right-click: each task starts Connect again with --connect-action=…, the running copy picks it up. */
+function setupJumpList() {
+  if (!isWin) return;
+  const base = process.defaultApp && process.argv[1] ? [`"${path.resolve(process.argv[1])}"`] : [];
+  const task = (title: string, action: string, description: string): Electron.Task => ({
+    program: process.execPath,
+    arguments: [...base, `${ACTION_ARG}${action}`].join(" "),
+    title,
+    description,
+    iconPath: process.execPath,
+    iconIndex: 0,
+  });
+  try {
+    app.setUserTasks([
+      task("New message", "new-message", "Start a new message in Connect"),
+      task("Available", "status:available", "Set your status to Available"),
+      task("Away", "status:away", "Set your status to Away"),
+      task("Do not disturb", "status:dnd", "Set your status to Do not disturb"),
+      task("Pause notifications for 1 hour", "pause:60", "No pop-up notifications for an hour"),
+      task("Resume notifications", "resume", "Show notifications again"),
+    ]);
+  } catch (err) {
+    log(`jump list: ${(err as Error).message}`);
+  }
 }
 
 function createTray() {
@@ -410,16 +843,23 @@ function createTray() {
 
 // Keep a reference to recent notifications, or their buttons stop working once JS garbage-collects the object
 // (on Windows a toast can be answered from the Action Center long after it left the screen).
-const live: Notification[] = [];
+const liveNotes: Notification[] = [];
 
 ipcMain.on("connect:badge", (e, n: unknown) => {
-  if (win && e.sender === win.webContents) setBadge(Number(n));
+  // Each account's own page (pop-outs run the same page and would count twice)
+  for (const l of views.values())
+    if (l.view.webContents === e.sender) {
+      l.unread = Math.max(0, Math.floor(Number(n)) || 0);
+      updateBadge();
+      if (multi()) pushStrip();
+    }
 });
 ipcMain.on("connect:notify", (e, raw: unknown) => {
-  if (!win || e.sender !== win.webContents) return; // pop-outs run the same page; one notification is enough
+  if (!win || !isAccountView(e.sender)) return; // pop-outs run the same page; one notification is enough
+  const acc = accountOf(e.sender)!;
   const n = (raw ?? {}) as { title?: unknown; body?: unknown; url?: unknown; id?: unknown; kind?: unknown };
   if (paused() || !Notification.isSupported()) return;
-  if (win.isFocused() && win.isVisible()) return; // the in-app toast already shows it
+  if (acc === activeId && win.isFocused() && win.isVisible()) return; // the in-app toast already shows it
   const url = safePath(n.url);
   const kind = typeof n.kind === "string" ? n.kind : "";
   const notificationId = typeof n.id === "string" && /^[0-9a-f-]{36}$/i.test(n.id) ? n.id : null;
@@ -429,29 +869,37 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
   const b = notificationButtons(kind, process.platform);
   const buttons = b.actions.filter((a) => (a.id === "open" ? Boolean(url) : a.id === "mark-read" ? Boolean(chat) : Boolean(key)));
   const reply = b.reply && Boolean(chat);
+  // With several accounts, say which one it's for (macOS: the line under the title)
+  const who = multi() ? labelOf(acc) : "";
+  const title = String(n.title ?? "Connect").slice(0, 120);
   const note = new Notification({
-    title: String(n.title ?? "Connect").slice(0, 120),
+    title: who && !isMac ? `${title} · ${who}` : title,
+    ...(who && isMac ? { subtitle: who } : {}),
     body: String(n.body ?? "").slice(0, 300),
     silent: false,
     actions: buttons.map((a) => ({ type: "button" as const, text: a.text })),
     hasReply: reply,
     replyPlaceholder: "Reply…",
   });
-  live.push(note);
-  if (live.length > 50) live.shift();
+  liveNotes.push(note);
+  if (liveNotes.length > 50) liveNotes.shift();
   const done = () => {
-    const i = live.indexOf(note);
-    if (i >= 0) live.splice(i, 1);
+    const i = liveNotes.indexOf(note);
+    if (i >= 0) liveNotes.splice(i, 1);
+  };
+  const show = () => {
+    switchAccount(acc);
+    showWindow();
   };
   const run = (id: NoteAction) => {
-    if (id === "open") return url ? openPath(url) : showWindow();
-    const ok = id === "mark-read" ? sendCommand({ type: "mark-read", conversationId: chat!.conversationId, notificationId }) : sendCommand({ type: "accept-task", key, notificationId });
-    if (!ok && url) openPath(url); // no Connect page loaded (offline screen) — open it instead
+    if (id === "open") return url ? openPath(url, acc) : show();
+    const ok = id === "mark-read" ? sendCommand({ type: "mark-read", conversationId: chat!.conversationId, notificationId }, acc) : sendCommand({ type: "accept-task", key, notificationId }, acc);
+    if (!ok && url) openPath(url, acc); // no Connect page loaded (offline screen) — open it instead
   };
   note.on("click", () => {
     done();
-    if (url) openPath(url);
-    else showWindow();
+    if (url) openPath(url, acc);
+    else show();
   });
   note.on("action", (details, index) => {
     done();
@@ -462,30 +910,48 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
     done();
     const body = String(details?.reply ?? text ?? "").trim();
     if (!body || !chat) return;
-    const sent = sendCommand({ type: "reply", conversationId: chat.conversationId, threadRootId: kind === "chat.thread" ? chat.messageId : null, text: body, notificationId });
-    if (!sent && url) openPath(url);
+    const sent = sendCommand({ type: "reply", conversationId: chat.conversationId, threadRootId: kind === "chat.thread" ? chat.messageId : null, text: body, notificationId }, acc);
+    if (!sent && url) openPath(url, acc);
   });
   note.show();
   if (!isMac) win.flashFrame(true);
 });
 
 ipcMain.on("connect:title", (e, t: unknown) => {
-  const w = BrowserWindow.fromWebContents(e.sender);
-  if (w && typeof t === "string") w.setTitle(t.slice(0, 200) || "Connect");
+  if (typeof t !== "string") return;
+  const title = t.slice(0, 200) || "Connect";
+  for (const [id, l] of views)
+    if (l.view.webContents === e.sender) {
+      l.title = title;
+      if (id === activeId) win?.setTitle(title);
+      return;
+    }
+  const w = BrowserWindow.fromWebContents(e.sender); // a pop-out
+  if (w && w !== win) w.setTitle(title);
 });
 
 ipcMain.on("connect:context", (e, raw: unknown) => {
-  if (!win || e.sender !== win.webContents) return;
+  if (!win || !isAccountView(e.sender)) return;
+  const acc = accountOf(e.sender)!;
+  const l = views.get(acc)!;
   const c = raw as Partial<Ctx> | null;
   const org = (o: unknown) => (o && typeof o === "object" && typeof (o as { id?: unknown }).id === "string" ? { id: String((o as { id: string }).id), name: String((o as { name?: unknown }).name ?? "").slice(0, 80) } : null);
   const current = org(c?.org);
   if (!current) {
-    ctx = null;
+    l.ctx = null;
   } else {
     const orgs = (Array.isArray(c?.orgs) ? c.orgs : []).map(org).filter((o): o is { id: string; name: string } => Boolean(o)).slice(0, 50);
-    ctx = { org: current, orgs, status: typeof c?.status === "string" ? c.status : "available" };
+    l.ctx = { org: current, orgs, status: typeof c?.status === "string" ? c.status : "available" };
   }
-  refreshTray();
+  if (acc === activeId) ctx = l.ctx;
+  // The strip shows the organisation's initials unless the person renamed the account
+  const next = setAccountOrg(accounts, acc, l.ctx?.org.name ?? null);
+  if (next !== accounts && l.ctx) {
+    accounts = next;
+    saveAccounts();
+    accountsChanged();
+  } else refreshTray();
+  if (acc === activeId && pendingStatus && l.ctx) setStatus(pendingStatus);
 });
 
 ipcMain.on("connect:pause-until", (_e, ts: unknown) => {
@@ -495,13 +961,18 @@ ipcMain.on("connect:pause-until", (_e, ts: unknown) => {
 });
 
 ipcMain.on("connect:titlebar", (e, raw: unknown) => {
-  if (!winCustomBar || !win || e.sender !== win.webContents) return;
+  if (!winCustomBar || !win || !isAccountView(e.sender)) return;
+  const acc = accountOf(e.sender)!;
   const c = (raw ?? {}) as { color?: unknown; symbolColor?: unknown };
   const ok = (v: unknown): v is string => typeof v === "string" && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(v.trim());
-  if (ok(c.color) && ok(c.symbolColor)) win.setTitleBarOverlay({ color: c.color.trim(), symbolColor: c.symbolColor.trim(), height: WIN_BAR });
+  if (!ok(c.color) || !ok(c.symbolColor)) return;
+  const colors = { color: c.color.trim(), symbolColor: c.symbolColor.trim() };
+  views.get(acc)!.titlebar = colors;
+  if (acc === activeId) win.setTitleBarOverlay({ ...colors, height: WIN_BAR });
 });
 
 ipcMain.handle("connect:keep-on-top", (e, on: unknown) => {
+  if (isAccountView(e.sender)) return false;
   const w = BrowserWindow.fromWebContents(e.sender);
   if (!w || w === win) return false;
   w.setAlwaysOnTop(Boolean(on), "floating");
@@ -509,19 +980,50 @@ ipcMain.handle("connect:keep-on-top", (e, on: unknown) => {
 });
 
 ipcMain.on("connect:return-main", (e, p: unknown) => {
+  if (isAccountView(e.sender)) return;
   const w = BrowserWindow.fromWebContents(e.sender);
+  const acc = accountOf(e.sender) ?? undefined; // the pop-out's own account
   const clean = safePath(p);
   if (clean) {
     const u = new URL(clean, ORIGIN);
     u.searchParams.delete("popout");
-    openPath(u.pathname + u.search);
-  } else showWindow();
+    openPath(u.pathname + u.search, acc);
+  } else {
+    if (acc) switchAccount(acc);
+    showWindow();
+  }
   if (w && w !== win) w.close();
 });
 
 // ---------- menu ----------
 
+/** The page a menu command is for: the active account in the main window, else the focused pop-out / preview. */
+function focusedPage(): WebContents | null {
+  const f = BrowserWindow.getFocusedWindow();
+  if (f && f !== win && !f.isDestroyed()) return f.webContents;
+  return activePage();
+}
+const zoomBy = (d: number) => {
+  const p = focusedPage();
+  if (p) p.setZoomLevel(d === 0 ? 0 : Math.max(-5, Math.min(5, p.getZoomLevel() + d)));
+};
+
 function createMenu() {
+  const acctItems: MenuItemConstructorOptions[] = multi()
+    ? [
+        { type: "separator" },
+        ...accounts.map<MenuItemConstructorOptions>((a, i) => ({
+          label: labelOf(a.id),
+          type: "checkbox",
+          checked: a.id === activeId,
+          ...(i < 9 ? { accelerator: `CmdOrCtrl+${i + 1}` } : {}),
+          click: () => {
+            switchAccount(a.id);
+            showWindow();
+          },
+        })),
+      ]
+    : [];
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [{
@@ -542,6 +1044,15 @@ function createMenu() {
         }]
       : []),
     {
+      label: "File",
+      submenu: [
+        { label: "New message", click: newMessage }, // the page's own shortcut is ⌘⇧K / Ctrl+Shift+K
+        { label: "Add another account…", click: addAnotherAccount },
+        { type: "separator" },
+        isMac ? { role: "close" } : { role: "quit" },
+      ],
+    },
+    {
       label: "Edit",
       submenu: [
         { role: "undo" },
@@ -554,7 +1065,14 @@ function createMenu() {
         { role: "selectAll" },
         { type: "separator" },
         // Find in page: a small bar over the top-right of the window (extras.ts → static/find.html)
-        { label: "Find…", accelerator: "CmdOrCtrl+F", click: () => openFind(BrowserWindow.getFocusedWindow() ?? win) },
+        {
+          label: "Find…",
+          accelerator: "CmdOrCtrl+F",
+          click: () => {
+            const f = BrowserWindow.getFocusedWindow() ?? win;
+            openFind(f, f === win ? activePage() : null);
+          },
+        },
         // Spellcheck languages (Windows / Linux; a Mac uses its own System Settings → Keyboard → Spelling)
         ...(!isMac
           ? [{
@@ -580,17 +1098,29 @@ function createMenu() {
         { label: "Pop out this conversation", accelerator: "CmdOrCtrl+Shift+O", click: popOut },
         { label: "Downloads", accelerator: isMac ? "Cmd+Shift+J" : "Ctrl+Shift+J", click: openDownloads },
         { type: "separator" },
-        { role: "reload" },
-        { role: "forceReload" },
-        ...(app.isPackaged ? [] : [{ role: "toggleDevTools" as const }]),
+        // Not the built-in roles: those act on the window's own page, which is the accounts strip
+        { label: "Reload", accelerator: "CmdOrCtrl+R", click: () => focusedPage()?.reload() },
+        { label: "Force Reload", accelerator: "Shift+CmdOrCtrl+R", click: () => focusedPage()?.reloadIgnoringCache() },
+        ...(app.isPackaged ? [] : [{ label: "Toggle Developer Tools", accelerator: isMac ? "Alt+Cmd+I" : "Ctrl+Shift+I", click: () => focusedPage()?.toggleDevTools() }]),
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        { label: "Actual Size", accelerator: "CmdOrCtrl+0", click: () => zoomBy(0) },
+        { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", click: () => zoomBy(0.5) },
+        { label: "Zoom In", accelerator: "CmdOrCtrl+=", visible: false, acceleratorWorksWhenHidden: true, click: () => zoomBy(0.5) },
+        { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => zoomBy(-0.5) },
         { role: "togglefullscreen" },
       ],
     },
-    { role: "windowMenu" },
+    {
+      role: "windowMenu",
+      submenu: [
+        { role: "minimize" },
+        ...(isMac ? [{ role: "zoom" as const }] : []),
+        ...acctItems,
+        { type: "separator" },
+        { label: "Add another account…", click: addAnotherAccount },
+        ...(isMac ? [{ type: "separator" as const }, { role: "front" as const }] : [{ role: "close" as const }]),
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -612,7 +1142,7 @@ function setupUpdates() {
     updateReady = info.version;
     refreshTray();
     // Board DUpdate: the page shows "Connect X is ready" with Restart to update / Later
-    win?.webContents.send("connect:update-ready", { version: info.version });
+    views.forEach((l) => l.view.webContents.send("connect:update-ready", { version: info.version }));
     if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: "Connect update ready", body: `Version ${info.version} installs when you restart Connect.` }).show();
   });
   autoUpdater.on("error", (err) => {
@@ -629,21 +1159,21 @@ ipcMain.on("connect:restart-to-update", restartToUpdate);
 // ---------- start ----------
 
 app.whenReady().then(() => {
-  // Permissions the web app may ask for. No camera / microphone (no calls in Connect).
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    const ok = sameOrigin(wc.getURL()) && ["notifications", "clipboard-sanitized-write", "fullscreen"].includes(permission);
-    cb(ok);
-  });
-  session.defaultSession.setUserAgent(`${session.defaultSession.getUserAgent()} ConnectDesktop/${app.getVersion()}`);
+  setupSession(session.defaultSession);
+  loadAccounts();
   const link = process.argv.find((a) => a.startsWith(`${PROTOCOL}://`));
   if (link) pendingPath = deepLinkToPath(link);
+  const startAction = actionFromArgv(process.argv); // jump list used while Connect wasn't running
+  if (startAction?.type === "new-message") pendingPath = "/chat?new=1";
   createMenu();
   createTray();
   createWindow();
+  if (startAction && startAction.type !== "new-message") runAction(startAction);
+  setupJumpList();
   setupUpdates();
   applySpellLanguages();
   setupIdle(); // auto-away from the computer's idle time / screen lock
-  setupDownloads(() => win);
+  setupDownloads(() => win, activePage);
   setInterval(() => {
     if (pausedUntil !== null && !paused()) {
       pausedUntil = null; // pause ran out
@@ -660,7 +1190,10 @@ app.on("window-all-closed", () => {
   // stay in the tray / menu bar
 });
 // Offline screen (static/offline.html) → try the page again (only Connect's own pages)
-ipcMain.on("connect:retry", (_e, url: unknown) => void win?.loadURL(typeof url === "string" && sameOrigin(url) ? url : new URL("/", ORIGIN).toString()));
+ipcMain.on("connect:retry", (e, url: unknown) => {
+  if (!isAccountView(e.sender)) return;
+  void e.sender.loadURL(typeof url === "string" && sameOrigin(url) ? url : new URL("/", ORIGIN).toString());
+});
 // Offline screen → "Check status": the server's health page in the normal browser
 ipcMain.on("connect:open-status", () => void shell.openExternal(new URL("/api/health", ORIGIN).toString()));
 // Offline screen → "Share logs": save what went wrong to a text file the person can send to support

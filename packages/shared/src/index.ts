@@ -161,3 +161,35 @@ export const TIMEZONES: { id: string; label: string }[] = [
   { id: "UTC", label: "UTC" },
 ];
 export const tzLabel = (id: string) => TIMEZONES.find((t) => t.id === id)?.label ?? id;
+
+/** Channel bookmarks changed (to members' user rooms) { conversationId } — reload that conversation's bookmarks bar. */
+export const ChatBookmarksEvent = "chat.bookmarks" as const;
+
+/** Status kinds people can pick (decision R2-3). Invisible shows as Offline to everyone else. */
+export const STATUS_KINDS = ["available", "away", "busy", "dnd", "invisible"] as const;
+export type StatusKind = (typeof STATUS_KINDS)[number];
+/** Presence payload for a person's own status ("custom" in PresenceUpdate). */
+export interface CustomStatusPayload {
+  status: string;
+  text: string | null;
+  emoji: string | null;
+  expiresAt: string | null;
+  /** Out of office until (ISO) and its "28 Nov" label — null when not out of office. */
+  oooUntil?: string | null;
+  oooLabel?: string | null;
+}
+/** Client → realtime PresenceSet: { invisible: true, until?: ISO } hides my dot from everyone else (until = when it ends). */
+export interface PresenceSetPayload {
+  state?: "online" | "idle";
+  invisible?: boolean;
+  until?: string | null;
+}
+
+// ── Round 2 messages (GIFs, voice notes, custom emoji): shared by the website and the phone ──
+/** A GIF message: its whole text is one Giphy media URL (no query string). Rendered as an animated image. */
+export const GIPHY_MEDIA_RE = /^https:\/\/(?:media\d?|i)\.giphy\.com\/media\/[A-Za-z0-9/_.-]+\.gif$/;
+/** :name: of a custom emoji inside message text. */
+export const CUSTOM_EMOJI_IN_TEXT = /:([a-z0-9_-]{2,32}):/g;
+/** Voice notes are audio attachments named "Voice message.…"; their `width` holds the length in seconds. */
+export const isVoiceAttachment = (a: { name: string; mime: string }) => a.mime.startsWith("audio/") && /^Voice message\b/i.test(a.name);
+export const fmtDuration = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.floor(Math.max(0, sec) % 60)).padStart(2, "0")}`;

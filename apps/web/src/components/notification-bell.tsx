@@ -7,21 +7,24 @@ import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
 import { useRealtime } from "./realtime-provider";
 import { toast as showToast } from "./toast";
-import { desktop, NOTIFICATIONS_CHANGED } from "./desktop/bridge"; // Connect desktop app bridge; undefined in a browser
+import { desktop, NOTIFICATIONS_CHANGED } from "./desktop/bridge";
+import { tNow, useDateLocale, useT } from "@/lib/i18n/client"; // Connect desktop app bridge; undefined in a browser
 
 type Item = NotificationPayload & { read: boolean };
 
 
-function timeAgo(iso: string) {
+function timeAgo(iso: string, locale: string) {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return new Date(iso).toLocaleDateString();
+  if (s < 60) return tNow("time.now");
+  if (s < 3600) return tNow("time.minutesShort", { count: Math.floor(s / 60) });
+  if (s < 86400) return tNow("time.hoursShort", { count: Math.floor(s / 3600) });
+  return new Date(iso).toLocaleDateString(locale);
 }
 
 export function NotificationBell({ variant = "button" }: { variant?: "button" | "rail" }) {
   const pathname = usePathname();
+  const t = useT();
+  const locale = useDateLocale();
   const { socket } = useRealtime();
   const [items, setItems] = useState<Item[]>([]);
   const [unread, setUnread] = useState(0);
@@ -101,7 +104,7 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
     const r = await fetch("/api/notifications", { method: "POST" }).catch(() => null);
     if (!r?.ok) {
       void load(); // put the real count back
-      showToast("Couldn’t mark everything read — try again", { tone: "error" });
+      showToast(t("activity.couldntMarkAll"), { tone: "error" });
     }
   }
 
@@ -116,7 +119,7 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
     const on = pathname.startsWith("/activity");
     return (
       <>
-        <Link href="/activity" title="Activity" aria-label={`Activity${unread ? `, ${unread} unread` : ""}`} aria-current={on ? "page" : undefined} className={`rail ${on ? "rail-on" : ""}`}>
+        <Link href="/activity" title={t("nav.activity")} aria-label={unread ? t("activity.activityUnread", { count: unread }) : t("nav.activity")} aria-current={on ? "page" : undefined} className={`rail ${on ? "rail-on" : ""}`}>
           <Icon name="bell" size={21} />
           {unread > 0 && !on && <RailBadge n={unread} />}
         </Link>
@@ -129,7 +132,7 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
     <div ref={ref} className="relative">
       <button
         type="button"
-        aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
+        aria-label={unread ? t("activity.notificationsUnread", { count: unread }) : t("activity.notifications")}
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text"
@@ -147,14 +150,14 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-[340px] max-w-[calc(100vw-32px)] overflow-hidden rounded-lg border border-border bg-raised shadow-overlay">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <span className="font-bold">Notifications</span>
+            <span className="font-bold">{t("activity.notifications")}</span>
             {unread > 0 && (
-              <button type="button" onClick={markAllRead} className="text-[13px] font-semibold text-brand-text hover:underline">Mark all read</button>
+              <button type="button" onClick={markAllRead} className="text-[13px] font-semibold text-brand-text hover:underline">{t("activity.markAllRead")}</button>
             )}
           </div>
           <ul className="max-h-[360px] overflow-y-auto">
-            {items.length === 0 && <li className="px-4 py-8 text-center text-[13px] text-muted">You’re all caught up.</li>}
-            <li className="border-t border-border"><Link href="/activity" onClick={() => setOpen(false)} className="block px-4 py-2 text-center text-[13px] font-semibold text-brand-text hover:bg-hover">See all activity</Link></li>
+            {items.length === 0 && <li className="px-4 py-8 text-center text-[13px] text-muted">{t("activity.allCaughtUp")}</li>}
+            <li className="border-t border-border"><Link href="/activity" onClick={() => setOpen(false)} className="block px-4 py-2 text-center text-[13px] font-semibold text-brand-text hover:bg-hover">{t("activity.seeAllActivity")}</Link></li>
             {items.map((n) => (
               <li key={n.id} className="border-b border-border last:border-0">
                 <Link
@@ -173,7 +176,7 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[13px] font-semibold">{n.title}</span>
-                    <span className="shrink-0 text-[12px] text-muted">{timeAgo(n.createdAt)}</span>
+                    <span className="shrink-0 text-[12px] text-muted">{timeAgo(n.createdAt, locale)}</span>
                   </div>
                   {n.body && <p className="mt-0.5 line-clamp-2 text-[13px] text-text2">{n.body}</p>}
                 </div>

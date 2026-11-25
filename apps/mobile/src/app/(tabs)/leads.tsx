@@ -11,32 +11,37 @@ import { useTheme } from "@/hooks/use-theme";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { useApi } from "@/lib/use-api";
+import { useT } from "@/lib/i18n";
+import { t as tr } from "@/lib/i18n/core";
 
 type Lead = { id: string; number: number; name: string | null; state: string | null; partType: string | null; vehicle: string | null; kind: string; status: string; timed: boolean; receivedAt: string; replyDueAt: string | null; firstReplyAt: string | null; sourceShort: string; assignee: string | null };
 type Counts = { open: number; unassigned: number; late: number; mine: number; won: number };
-const STATUS: Record<string, string> = { new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost" };
+const STATUSES = ["new", "contacted", "quoted", "won", "lost"];
+/** "New" / "Contacted"… in the person's language (an unknown status as it is). */
+const leadStatusLabel = (s: string) => (STATUSES.includes(s) ? tr(`leads.status.${s as "new"}`) : s);
 
 /** Leads (agents: only their own — D06). */
 export default function Leads() {
   const c = useTheme();
+  const t = useT();
   const { me } = useMe();
   const [view, setView] = useState("open");
   const [now, setNow] = useState(() => Date.now());
   const { data, loading, refreshing, reload, refresh, error } = useApi<{ counts: Counts; leads: Lead[]; canManage: boolean }>(`/api/leads?view=${view}`);
   useRealtime(RealtimeEvent.LeadChanged, () => void refresh().then(() => setNow(Date.now())));
-  if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title="Leads aren’t switched on for you" /></SafeAreaView></Screen>;
-  const views: [string, string][] = data?.canManage ? [["open", "All open"], ["unassigned", "Unassigned"], ["late", "Late"], ["mine", "Mine"], ["won", "Won"]] : [["open", "My open leads"], ["late", "Late"], ["won", "Won"]];
+  if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title={t("leads.notOn")} /></SafeAreaView></Screen>;
+  const views: [string, string][] = data?.canManage ? [["open", t("leads.allOpen")], ["unassigned", t("leads.unassigned")], ["late", t("leads.late")], ["mine", t("leads.mine")], ["won", t("leads.won")]] : [["open", t("leads.myOpen")], ["late", t("leads.late")], ["won", t("leads.won")]];
   const statusTone: Record<string, [string, string]> = { new: [c.tint, c.brandText], contacted: [c.infoTint, c.info], quoted: [c.warnTint, c.warning], won: [c.successTint, c.success], lost: [c.dangerTint, c.danger] };
   const ago = (iso: string) => {
     const m = Math.round((now - new Date(iso).getTime()) / 60000);
-    return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+    return m < 60 ? t("leads.minAgo", { n: m }) : m < 1440 ? t("leads.hAgo", { n: Math.round(m / 60) }) : t("leads.dAgo", { n: Math.round(m / 1440) });
   };
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: Spacing.four, paddingTop: Spacing.two }}>
           <OrgBadge name={me?.org.name} />
-          <T size={28} weight="700" style={{ flex: 1 }}>Leads</T>
+          <T size={28} weight="700" style={{ flex: 1 }}>{t("leads.title")}</T>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0, height: 34 + Spacing.four + Spacing.two }} contentContainerStyle={{ gap: Spacing.two, paddingHorizontal: Spacing.four, paddingTop: Spacing.four, paddingBottom: Spacing.two, alignItems: "center" }}>
           {views.map(([v, label]) => {
@@ -53,21 +58,22 @@ export default function Leads() {
           data={data?.leads ?? []}
           keyExtractor={(x) => x.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void reload().then(() => setNow(Date.now()))} />}
-          ListEmptyComponent={loading && !data ? <ListSkeleton rows={5} avatar={30} label="Loading leads" /> : error && !data ? <Empty title="Couldn't load leads" body={error} action={{ label: "Try again", onPress: () => void reload() }} /> : <Empty title="No leads here" />}
+          ListEmptyComponent={loading && !data ? <ListSkeleton rows={5} avatar={30} label={t("leads.loading")} /> : error && !data ? <Empty title={t("leads.couldntLoad")} body={error} action={{ label: t("common.tryAgain"), onPress: () => void reload() }} /> : <Empty title={t("leads.none")} />}
           ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: c.border, marginLeft: Spacing.four }} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : "transparent" })}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
                 <SiteBadge short={item.sourceShort} />
-                <T weight="700" size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || "Customer"}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
+                <T weight="700" size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || t("leads.customer")}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
                 {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
                   <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>
-                    <T size={12} weight="600" style={{ color: (statusTone[item.status] ?? [c.hover, c.text2])[1] }}>{STATUS[item.status] ?? item.status}</T>
+                    <T size={12} weight="600" style={{ color: (statusTone[item.status] ?? [c.hover, c.text2])[1] }}>{leadStatusLabel(item.status)}</T>
                   </View>
                 )}
               </View>
               <T tone="text2" size={14} numberOfLines={1} style={{ marginLeft: 38 }}>{[item.partType, item.vehicle].filter(Boolean).join(" · ") || item.kind}</T>
-              <T tone="muted" size={12} style={{ marginLeft: 38 }}>LD-{item.number} · {ago(item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? "Unassigned"}` : ""}</T>
+              <T tone="muted" size={12} style={{ marginLeft: 38 }} numberOfLines={1}>LD-{item.number} · {ago(item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? t("leads.unassigned")}` : ""}</T>
+
             </Pressable>
           )}
         />

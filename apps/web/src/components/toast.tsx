@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
+import { tNow } from "@/lib/i18n/client";
 
 export type ToastTone = "error" | "success" | "info";
 type ToastOpts = { tone?: ToastTone; action?: { label: string; onClick: () => void }; duration?: number };
@@ -22,7 +23,7 @@ export function toast(message: string, opts: ToastOpts = {}) {
   listeners.forEach((l) => l(item));
 }
 /** Shorthand for a failed action: shows the server's message, or a fallback. */
-toast.error = (message?: string | null, fallback = "Something went wrong — try again") => toast(message || fallback, { tone: "error" });
+toast.error = (message?: string | null, fallback?: string) => toast(message || fallback || tNow("common.somethingWrong"), { tone: "error" });
 
 export function ToastHost() {
   const [items, setItems] = useState<Item[]>([]);
@@ -54,7 +55,7 @@ export function ToastHost() {
           {t.action && (
             <button type="button" onClick={() => { t.action!.onClick(); dismiss(t.id); }} className="flex-none text-[13px] font-semibold text-brand-text hover:underline">{t.action.label}</button>
           )}
-          <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss" className="-mr-1 flex-none rounded-md p-0.5 text-muted hover:bg-hover hover:text-text">
+          <button type="button" onClick={() => dismiss(t.id)} aria-label={tNow("common.dismiss")} className="-mr-1 flex-none rounded-md p-0.5 text-muted hover:bg-hover hover:text-text">
             <Icon name="x" size={15} />
           </button>
         </div>

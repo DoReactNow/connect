@@ -4,18 +4,22 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { useTheme } from "@/hooks/use-theme";
+import { useT } from "@/lib/i18n";
+import { t } from "@/lib/i18n/core";
 
 export const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
-export type Presence = "online" | "away" | "busy" | "offline";
+/** busy = Busy or Do not disturb (the label tells them apart); invisible = yourself only (others see offline). */
+export type Presence = "online" | "away" | "busy" | "offline" | "invisible";
 /** Words for a presence state, for screen readers ("Karan Mehta, online"). */
-export const presenceWord = (p?: Presence | null) => (p === "online" ? "online" : p === "away" ? "away" : p === "busy" ? "busy" : p === "offline" ? "offline" : "");
+export const presenceWord = (p?: Presence | null) => (p ? t(`status.words.${p}`) : "");
 /** "Karan Mehta, online" (or just the name when presence isn't known). */
 export const withPresence = (name: string, p?: Presence | null) => (presenceWord(p) ? `${name}, ${presenceWord(p)}` : name);
 
 /**
  * Person avatar with initials (colour picked from the name, as on the web) and an optional presence dot.
- * The dot's shape also tells the state (not just its colour): online = filled, away = hollow ring, busy = dot with a dash.
+ * The dot's shape also tells the state (not just its colour): online = filled, away = hollow ring, busy / do not disturb = dot with a dash,
+ * invisible (yourself) = hollow grey ring.
  */
 export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | null; name?: string | null; size?: number; presence?: Presence | null; ring?: string }) {
   const c = useTheme();
@@ -23,21 +27,32 @@ export function Avatar({ id, name, size = 40, presence, ring }: { id?: string | 
   const tones: [string, string][] = [[c.tint, c.brandText], [c.successTint, c.success], [c.warnTint, c.warning], [c.infoTint, c.info], [c.dangerTint, c.danger]];
   const key = (id ?? name ?? "?").split("").reduce((a, ch) => a + ch.charCodeAt(0), 0);
   const [bg, fg] = tones[key % tones.length]!;
-  const dot = presence === "online" ? c.online : presence === "away" ? c.away : presence === "busy" ? c.busy : presence === "offline" ? c.offline : null;
+  const dot = presenceColor(c, presence);
   const ringColor = ring ?? c.surface;
-  const d = Math.max(8, size * 0.32);
-  const inner = d - 4; // inside the 2 px ring
   return (
-    <View style={{ width: size, height: size }} accessible={!!dot} accessibilityLabel={dot ? withPresence(name || "Someone", presence) : undefined}>
+    <View style={{ width: size, height: size }} accessible={!!dot} accessibilityLabel={dot ? withPresence(name || t("common.someone"), presence) : undefined}>
       <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
         <Text style={{ color: fg, fontWeight: "700", fontSize: Math.max(9, size * 0.36) }}>{initials(name)}</Text>
       </View>
-      {dot && (
-        <View style={{ position: "absolute", right: -1, bottom: -1, width: d, height: d, borderRadius: d / 2, backgroundColor: presence === "away" ? ringColor : dot, borderWidth: 2, borderColor: ringColor, alignItems: "center", justifyContent: "center" }}>
-          {presence === "away" ? <View style={{ width: inner, height: inner, borderRadius: inner / 2, borderWidth: Math.max(1.5, inner * 0.28), borderColor: dot }} /> : null}
-          {presence === "busy" ? <View style={{ width: Math.max(3, inner * 0.62), height: Math.max(1.5, inner * 0.22), borderRadius: 1, backgroundColor: ringColor }} /> : null}
-        </View>
-      )}
+      {dot && presence ? <View style={{ position: "absolute", right: -1, bottom: -1 }}><PresenceDot presence={presence} size={Math.max(8, size * 0.32)} ring={ringColor} /></View> : null}
+    </View>
+  );
+}
+
+const presenceColor = (c: ReturnType<typeof useTheme>, p?: Presence | null) =>
+  p === "online" ? c.online : p === "away" ? c.away : p === "busy" ? c.busy : p === "offline" || p === "invisible" ? c.offline : null;
+
+/** The avatar's presence dot on its own (status pickers, headers). Shape tells the state: see Avatar. */
+export function PresenceDot({ presence, size = 12, ring }: { presence: Presence; size?: number; ring?: string }) {
+  const c = useTheme();
+  const dot = presenceColor(c, presence);
+  const ringColor = ring ?? c.surface;
+  const hollow = presence === "away" || presence === "invisible";
+  const inner = size - 4; // inside the 2 px ring
+  return (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: hollow ? ringColor : (dot ?? undefined), borderWidth: 2, borderColor: ringColor, alignItems: "center", justifyContent: "center" }}>
+      {hollow ? <View style={{ width: inner, height: inner, borderRadius: inner / 2, borderWidth: Math.max(1.5, inner * 0.28), borderColor: dot ?? undefined }} /> : null}
+      {presence === "busy" ? <View style={{ width: Math.max(3, inner * 0.62), height: Math.max(1.5, inner * 0.22), borderRadius: 1, backgroundColor: ringColor }} /> : null}
     </View>
   );
 }
@@ -60,7 +75,7 @@ export function Chip({ label, on, onPress, count, icon }: { label: string; on: b
     <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={count ? `${label}, ${count}` : label} onPress={onPress} hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
       style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? c.tint : "transparent", borderWidth: on ? 0 : 1, borderColor: c.border }}>
       {icon ? <Icon name={icon} size={15} color={on ? c.brandText : c.text2} strokeWidth={2} /> : null}
-      <Text style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }}>{label}</Text>
+      <Text style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }} numberOfLines={1}>{label}</Text>
       {count ? <Text style={{ color: on ? c.brandText : c.muted, fontSize: 12, fontWeight: "600" }}>{count}</Text> : null}
     </Pressable>
   );
@@ -101,24 +116,30 @@ export function Pill({ label, tone = "neutral", icon, size = 12, align = "flex-s
   );
 }
 
-export const PRIORITY: Record<string, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
+const PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+/** "Urgent" / "High" / "Medium" / "Low" in the person's language (null for "none" or unknown). */
+export const priorityLabel = (p: string | null | undefined) => (p && (PRIORITIES as readonly string[]).includes(p) ? t(`tasks.priority.${p as (typeof PRIORITIES)[number]}`) : null);
 /** Flag + "High" in the priority colour (design kit.py → prio). Nothing for "none". */
 export function PriorityBadge({ priority, label = true }: { priority: string | null | undefined; label?: boolean }) {
   const c = useTheme();
-  if (!priority || !PRIORITY[priority]) return null;
+  const tt = useT();
+  const text = priorityLabel(priority);
+  if (!priority || !text) return null;
   const col = priority === "urgent" || priority === "high" ? c.danger : priority === "medium" ? c.warning : c.muted;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }} accessibilityLabel={`${PRIORITY[priority]} priority`}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }} accessibilityLabel={tt("tasks.priorityA11y", { label: text })}>
       <Icon name="flag" size={13} color={col} strokeWidth={2} />
-      {label ? <Text style={{ color: col, fontSize: 12, fontWeight: "600" }}>{PRIORITY[priority]}</Text> : null}
+      {label ? <Text style={{ color: col, fontSize: 12, fontWeight: "600" }}>{text}</Text> : null}
     </View>
   );
 }
 
-export const TASK_STATUS: Record<string, [string, Tone]> = { todo: ["To do", "neutral"], in_progress: ["In progress", "info"], in_review: ["In review", "warning"], blocked: ["Blocked", "danger"], done: ["Done", "success"] };
+const STATUS_TONE: Record<string, Tone> = { todo: "neutral", in_progress: "info", in_review: "warning", blocked: "danger", done: "success" };
+/** "To do" / "In progress"… in the person's language (the status itself for an unknown one). */
+export const taskStatusLabel = (s: string) => (s in STATUS_TONE ? t(`tasks.status.${s as "todo"}`) : s);
 export function StatusPill({ status }: { status: string }) {
-  const [label, tone] = TASK_STATUS[status] ?? [status, "neutral"];
-  return <Pill label={label} tone={tone} />;
+  useT(); // follow the language
+  return <Pill label={taskStatusLabel(status)} tone={STATUS_TONE[status] ?? "neutral"} />;
 }
 
 /** Project name with its colour square (design kit.py → proj_chip). */
@@ -156,7 +177,9 @@ export function Btn({ label, onPress, kind = "s", icon, height = 40, size = 14, 
         backgroundColor: p ? (pressed ? c.brandHover : c.brand) : pressed ? c.hover : kind === "g" ? "transparent" : c.surface, borderWidth: p || kind === "g" ? 0 : 1, borderColor: c.border2 })}>
       {/* Busy: the label stays (invisible) so the button keeps its width; the spinner sits on top */}
       {icon ? <View style={{ opacity: busy ? 0 : 1 }}><Icon name={icon} size={size + 3} color={fg} strokeWidth={2} /></View> : null}
-      <Text style={{ color: fg, fontWeight: "700", fontSize: size, opacity: busy ? 0 : 1 }}>{label}</Text>
+      {/* Longer labels (Hindi) shrink a little to fit, then end with "…" */}
+      <Text style={{ color: fg, fontWeight: "700", fontSize: size, opacity: busy ? 0 : 1, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
+
       {busy ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={fg} /></View> : null}
     </Pressable>
   );
@@ -185,7 +208,8 @@ export function KeyValue({ label, children, width = 104, last }: { label: string
   const c = useTheme();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border, minHeight: 44 }}>
-      <Text style={{ width, color: c.text2, fontSize: 14 }}>{label}</Text>
+      <Text style={{ width, color: c.text2, fontSize: 14 }} numberOfLines={2}>{label}</Text>
+
       <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
         {typeof children === "string" ? <Text style={{ color: c.text, fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{children}</Text> : children}
       </View>
@@ -245,11 +269,11 @@ export function Row({ icon, label, right, onPress, danger, last, hint }: { icon:
     <Pressable accessibilityRole="button" onPress={onPress}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 14, minHeight: 54, paddingHorizontal: 16, paddingVertical: hint ? 8 : 0, backgroundColor: pressed ? c.hover : "transparent", borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border })}>
       <Icon name={icon} size={21} color={danger ? c.danger : c.text2} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: 16, color: danger ? c.danger : c.text }}>{label}</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontSize: 16, color: danger ? c.danger : c.text }} numberOfLines={2}>{label}</Text>
         {hint ? <Text style={{ fontSize: 12, color: c.text2 }}>{hint}</Text> : null}
       </View>
-      {typeof right === "string" ? <Text style={{ fontSize: 14, color: c.muted }}>{right}</Text> : right ? <View style={{ alignSelf: "center", flexDirection: "row", alignItems: "center" }}>{right}</View> : null}
+      {typeof right === "string" ? <Text style={{ fontSize: 14, color: c.muted, flexShrink: 1, maxWidth: "45%", textAlign: "right" }} numberOfLines={1}>{right}</Text> : right ? <View style={{ alignSelf: "center", flexDirection: "row", alignItems: "center" }}>{right}</View> : null}
       {!danger && <Icon name="right" size={17} color={c.muted} />}
     </Pressable>
   );

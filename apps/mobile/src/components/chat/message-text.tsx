@@ -1,21 +1,25 @@
 import type { ReactNode } from "react";
 import { Alert, Linking, Platform, Text, View } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
+import { t as tr } from "@/lib/i18n/core";
+import { CustomEmojiImage, useChatExtras } from "./round2";
 
 /**
  * Message text on the phone, same rules as the website (apps/web/src/components/chat/message-text.tsx):
  * ```code blocks```, `code`, **bold**, _italic_, ~strike~, tappable links, <@userId> mentions (mine highlighted),
- * @channel / @here, line breaks. Plain Text only — nothing in a message can run as code.
+ * @channel / @here, :custom_emoji: (the team's own pictures), line breaks. Plain Text only — nothing in a message can run as code.
  */
-const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)/g;
+const TOKEN = /(`[^`\n]+`)|(<@[A-Za-z0-9_-]+>|<!team:[0-9a-f-]{36}\|[^>\n]{1,80}>)|(https?:\/\/[^\s<>()"']+)|(\*\*[^*\n]+\*\*)|(\b_[^_\n]+_\b)|(~[^~\n]+~)|((?:^|(?<=\s))@(?:channel|here|everyone)\b)|(:[a-z0-9_-]{2,32}:)/g;
 export const MONO = Platform.OS === "ios" ? "Menlo" : "monospace";
 
 export function openLink(url: string) {
-  void Linking.openURL(url).catch(() => Alert.alert("Couldn't open the link", url));
+  void Linking.openURL(url).catch(() => Alert.alert(tr("chat.couldntOpenLink"), url)
+);
 }
 
 export function MessageText({ body, name, me, own }: { body: string; name: (id: string) => string; me?: string; own: boolean }) {
   const c = useTheme();
+  const { emojiMap } = useChatExtras();
   const color = own ? c.onBrand : c.text;
   const parts = body.split(/```/);
   // Text before/after code blocks is inline; odd parts are the blocks themselves
@@ -33,7 +37,7 @@ export function MessageText({ body, name, me, own }: { body: string; name: (id: 
         if (!text) return null;
         return (
           <Text key={i} style={{ color, fontSize: 15, lineHeight: 21 }}>
-            {inline(text, { c, own, me, name })}
+            {inline(text, { c, own, me, name, emoji: emojiMap })}
           </Text>
         );
       })}
@@ -41,7 +45,8 @@ export function MessageText({ body, name, me, own }: { body: string; name: (id: 
   );
 }
 
-function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean; me?: string; name: (id: string) => string }): ReactNode[] {
+function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean; me?: string; name: (id: string) => string; emoji: Map<string, string> }): ReactNode[] {
+  const big = /^(\s*:[a-z0-9_-]{2,32}:\s*){1,5}$/.test(text) && [...text.matchAll(/:([a-z0-9_-]{2,32}):/g)].every((x) => o.emoji.has(x[1]!));
   const { c, own } = o;
   const out: ReactNode[] = [];
   let last = 0;
@@ -75,6 +80,10 @@ function inline(text: string, o: { c: ReturnType<typeof useTheme>; own: boolean;
     else if (m[5]) out.push(<Text key={k++} style={{ fontStyle: "italic" }}>{t.slice(1, -1)}</Text>);
     else if (m[6]) out.push(<Text key={k++} style={{ textDecorationLine: "line-through" }}>{t.slice(1, -1)}</Text>);
     else if (m[7]) out.push(<Text key={k++} style={{ fontWeight: "700", color: own ? c.onBrand : c.warning, backgroundColor: own ? undefined : c.warnTint }}>{t}</Text>);
+    else if (m[8]) {
+      const url = o.emoji.get(t.slice(1, -1));
+      out.push(url ? <CustomEmojiImage key={k++} url={url} name={t.slice(1, -1)} size={big ? 34 : 19} /> : t); // not ours (e.g. "10:30:45") → text
+    }
     last = idx + t.length;
   }
   if (last < text.length) out.push(text.slice(last));

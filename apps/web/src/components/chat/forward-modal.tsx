@@ -6,10 +6,12 @@ import { forwardMessageAction } from "@/app/(app)/chat/actions";
 import { Icon } from "../icons";
 import { Modal } from "../modal";
 import { convTitle, useChat } from "./chat-shell";
+import { useT } from "@/lib/i18n/client";
 
 /** Forward a message: pick up to 10 of my conversations, add a note if you like. The copy shows the original. */
 export function ForwardModal({ m, onClose, onDone }: { m: ChatMessagePayload; onClose: () => void; onDone: (n: number) => void }) {
   const { conversations, me, names } = useChat();
+  const t = useT();
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -27,9 +29,9 @@ export function ForwardModal({ m, onClose, onDone }: { m: ChatMessagePayload; on
       else setError(r.error);
     });
   return (
-    <Modal title="Forward message" onClose={onClose}>
+    <Modal title={t("message.forwardModal.title")} onClose={onClose}>
       <div className="flex flex-col gap-3">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search channels and people" aria-label="Search conversations" autoFocus
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("message.forwardModal.search")} aria-label={t("message.forwardModal.searchLabel")} autoFocus
           className="h-9 w-full rounded-lg border border-border bg-surface px-3 text-[14px] text-text outline-none focus:border-brand" />
         <ul className="max-h-[260px] overflow-y-auto rounded-lg border border-border">
           {list.map(({ c, title }) => {
@@ -44,16 +46,16 @@ export function ForwardModal({ m, onClose, onDone }: { m: ChatMessagePayload; on
               </li>
             );
           })}
-          {!list.length && <li className="px-3 py-4 text-center text-[13px] text-muted">No conversations match.</li>}
+          {!list.length && <li className="px-3 py-4 text-center text-[13px] text-muted">{t("message.forwardModal.noMatch")}</li>}
         </ul>
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Add a note (optional)" aria-label="Note"
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t("message.forwardModal.note")} aria-label={t("message.forwardModal.noteLabel")}
           className="w-full resize-none rounded-lg border border-border bg-surface p-2.5 text-[14px] text-text outline-none focus:border-brand" />
         {error && <p className="text-[13px] text-danger">{error}</p>}
         <div className="flex items-center justify-end gap-2">
-          <span className="mr-auto text-[12px] text-muted">{picked.length ? `${picked.length} selected${picked.length >= 10 ? " (most)" : ""}` : "Pick up to 10"}</span>
-          <button type="button" onClick={onClose} className="h-9 rounded-lg px-3 text-[14px] font-semibold text-text2 hover:bg-hover">Cancel</button>
+          <span className="mr-auto text-[12px] text-muted">{picked.length ? `${t("message.forwardModal.selected", { count: picked.length })}${picked.length >= 10 ? t("message.forwardModal.most") : ""}` : t("message.forwardModal.pickUpTo")}</span>
+          <button type="button" onClick={onClose} className="h-9 rounded-lg px-3 text-[14px] font-semibold text-text2 hover:bg-hover">{t("common.cancel")}</button>
           <button type="button" disabled={!picked.length || pending} onClick={send} className="h-9 rounded-lg bg-brand px-4 text-[14px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">
-            {pending ? "Forwarding…" : "Forward"}
+            {pending ? t("message.forwardModal.forwarding") : t("message.forwardModal.forward")}
           </button>
         </div>
       </div>

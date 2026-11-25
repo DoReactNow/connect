@@ -6,20 +6,24 @@ import { RealtimeEvent } from "@connect/shared";
 import type { TaskRow } from "@connect/db/tasks";
 import { useRealtime } from "../realtime-provider";
 import { fmtTime, type Clock } from "@/lib/time-format";
+import { langNow, tNow, useT } from "@/lib/i18n/client";
+import { dateLocale, type TKey } from "@/lib/i18n/core";
 
+// `label` follows the interface language (Settings → Appearance → Language) each time it's read.
+const lbl = (key: string, cls: string) => ({ get label() { return tNow(key as TKey); }, cls });
 export const STATUS: Record<string, { label: string; cls: string }> = {
-  todo: { label: "To do", cls: "bg-hover text-text2" },
-  in_progress: { label: "In progress", cls: "bg-info-tint text-info" },
-  in_review: { label: "In review", cls: "bg-warn-tint text-warning" },
-  done: { label: "Done", cls: "bg-success-tint text-success" },
-  blocked: { label: "Blocked", cls: "bg-danger-tint text-danger" },
+  todo: lbl("tasks.status.todo", "bg-hover text-text2"),
+  in_progress: lbl("tasks.status.in_progress", "bg-info-tint text-info"),
+  in_review: lbl("tasks.status.in_review", "bg-warn-tint text-warning"),
+  done: lbl("tasks.status.done", "bg-success-tint text-success"),
+  blocked: lbl("tasks.status.blocked", "bg-danger-tint text-danger"),
 };
 export const STATUS_ORDER = ["todo", "in_progress", "in_review", "blocked", "done"] as const;
 export const PRIORITY: Record<string, { label: string; cls: string }> = {
-  urgent: { label: "Urgent", cls: "text-danger" },
-  high: { label: "High", cls: "text-danger" },
-  medium: { label: "Medium", cls: "text-warning" },
-  low: { label: "Low", cls: "text-muted" },
+  urgent: lbl("tasks.priority.urgent", "text-danger"),
+  high: lbl("tasks.priority.high", "text-danger"),
+  medium: lbl("tasks.priority.medium", "text-warning"),
+  low: lbl("tasks.priority.low", "text-muted"),
   none: { label: "—", cls: "text-muted" },
 };
 
@@ -117,15 +121,16 @@ export function fmtDue(iso: string | null, allDay: boolean, tz: string, done = f
   const dk = dayKey(d, tz);
   const today = dayKey(now, tz);
   const tomorrow = dayKey(new Date(now.getTime() + 86400000), tz);
-  const time = allDay ? "" : ` ${fmtTime(d, clock, tz)}`;
+  const locale = dateLocale(langNow());
+  const time = allDay ? "" : ` ${fmtTime(d, clock, tz, locale)}`;
   const late = !done && d.getTime() < now.getTime();
   if (late) {
     const days = Math.floor((Date.parse(today) - Date.parse(dk)) / 86400000);
-    return { text: days >= 1 ? `Overdue ${days}d` : `Overdue${time}`, late: true, today: dk === today };
+    return { text: days >= 1 ? tNow("tasks.dueOverdueDays", { count: days }) : tNow("tasks.dueOverdue", { time }), late: true, today: dk === today };
   }
-  if (dk === today) return { text: `Today${time}`, late: false, today: true };
-  if (dk === tomorrow) return { text: `Tomorrow${time}`, late: false, today: false };
-  return { text: `${d.toLocaleDateString("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short" })}${time}`, late: false, today: false };
+  if (dk === today) return { text: tNow("tasks.dueToday", { time }), late: false, today: true };
+  if (dk === tomorrow) return { text: tNow("tasks.dueTomorrow", { time }), late: false, today: false };
+  return { text: `${d.toLocaleDateString(locale, { timeZone: tz, weekday: "short", day: "numeric", month: "short" })}${time}`, late: false, today: false };
 }
 
 /** "YYYY-MM-DDTHH:mm" of an instant in `tz` (for <input type="datetime-local">). */
@@ -167,12 +172,13 @@ export function Faces({ ids, size = 22 }: { ids: string[]; size?: number }) {
 /** Avatar + first name (+N) — the design's "person" cell. */
 export function PersonCell({ ids, size = 22 }: { ids: string[]; size?: number }) {
   const { people } = useTasks();
-  if (!ids.length) return <span className="text-[13px] text-muted">Unassigned</span>;
+  const t = useT();
+  if (!ids.length) return <span className="text-[13px] text-muted">{t("tasks.unassigned")}</span>;
   const p = people.get(ids[0]!);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <Face id={ids[0]!} name={p?.name ?? "?"} size={size} />
-      <span className="truncate text-[13px] font-medium text-text">{p?.name ?? "Someone"}</span>
+      <span className="truncate text-[13px] font-medium text-text">{p?.name ?? t("tasks.someone")}</span>
       {ids.length > 1 && <span className="tnum flex-none text-[12px] text-muted">+{ids.length - 1}</span>}
     </span>
   );
@@ -186,7 +192,7 @@ export function LabelChip({ label, onRemove }: { label: string; onRemove?: () =>
   return (
     <span className={`inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold whitespace-nowrap ${labelTone(label)}`}>
       {label}
-      {onRemove && <button type="button" onClick={onRemove} aria-label={`Remove label ${label}`} className="opacity-70 hover:opacity-100">✕</button>}
+      {onRemove && <button type="button" onClick={onRemove} aria-label={tNow("tasks.removeLabel", { label })} className="opacity-70 hover:opacity-100">✕</button>}
     </span>
   );
 }

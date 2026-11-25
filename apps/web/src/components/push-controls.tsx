@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { btn } from "./ui";
 import { useRealtime } from "./realtime-provider";
+import { useT } from "@/lib/i18n/client";
 
 type PushState = "checking" | "unsupported" | "blocked" | "off" | "on" | "no-key";
 
@@ -14,6 +15,7 @@ function urlBase64ToUint8Array(base64: string) {
 
 export function PushControls({ vapidPublicKey, sendTest }: { vapidPublicKey: string; sendTest: () => Promise<{ ok: boolean; message: string }> }) {
   const { status } = useRealtime();
+  const t = useT();
   const [push, setPush] = useState<PushState>("checking");
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -41,16 +43,16 @@ export function PushControls({ vapidPublicKey, sendTest }: { vapidPublicKey: str
       (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) }));
     const r = await fetch("/api/push/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sub) });
     setPush(r.ok ? "on" : "off");
-    if (!r.ok) setMsg("Could not save this device. Try again.");
+    if (!r.ok) setMsg(t("settings.notif.push.couldNotSave"));
   }
 
   const label: Record<PushState, string> = {
-    checking: "Checking…",
-    unsupported: "This browser can’t show desktop notifications.",
-    blocked: "Notifications are blocked for this site. Allow them in the browser’s site settings.",
-    off: "Desktop notifications are off on this device.",
-    on: "Desktop notifications are on for this device.",
-    "no-key": "Web Push isn’t configured on the server (VAPID keys missing).",
+    checking: t("settings.notif.push.checking"),
+    unsupported: t("settings.notif.push.unsupported"),
+    blocked: t("settings.notif.push.blocked"),
+    off: t("settings.notif.push.off"),
+    on: t("settings.notif.push.on"),
+    "no-key": t("settings.notif.push.noKey"),
   };
 
   return (
@@ -58,7 +60,7 @@ export function PushControls({ vapidPublicKey, sendTest }: { vapidPublicKey: str
       <ul className="flex flex-col gap-2 text-[14px]">
         <li className="flex items-center gap-2">
           <span className={`h-2 w-2 rounded-full ${status === "connected" ? "bg-online" : status === "connecting" ? "bg-away" : "bg-offline"}`} />
-          Live connection: {status === "connected" ? "connected" : status === "connecting" ? "connecting…" : "offline"}
+          {t("settings.notif.push.live")} {status === "connected" ? t("settings.notif.push.connected") : status === "connecting" ? t("settings.notif.push.connecting") : t("settings.notif.push.offline")}
         </li>
         <li className="flex items-center gap-2">
           <span className={`h-2 w-2 rounded-full ${push === "on" ? "bg-online" : push === "off" || push === "checking" ? "bg-away" : "bg-offline"}`} />
@@ -67,7 +69,7 @@ export function PushControls({ vapidPublicKey, sendTest }: { vapidPublicKey: str
       </ul>
       <div className="flex flex-wrap gap-2">
         {push === "off" && (
-          <button type="button" onClick={enable} className={`${btn.secondary} h-10 px-4 text-sm`}>Turn on desktop notifications</button>
+          <button type="button" onClick={enable} className={`${btn.secondary} h-10 px-4 text-sm`}>{t("settings.notif.push.turnOn")}</button>
         )}
         <button
           type="button"
@@ -80,7 +82,7 @@ export function PushControls({ vapidPublicKey, sendTest }: { vapidPublicKey: str
           }
           className={`${btn.primary} h-10 px-4 text-sm`}
         >
-          {pending ? "Sending…" : "Send test notification"}
+          {pending ? t("settings.notif.push.sending") : t("settings.notif.push.sendTest")}
         </button>
       </div>
       {msg && <p role="status" className="text-[13px] text-text2">{msg}</p>}

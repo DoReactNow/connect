@@ -10,30 +10,32 @@ import { SaveSwitch, Switch } from "@/components/switch";
 import { fieldBase } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
 import { sendTestNotification } from "../../actions";
-import { agoShort, deviceLabel } from "../device-label";
+import { deviceLabel } from "../device-label";
 import { saveNotificationPrefs, setNotifyCell, setNotifyFlag } from "../notification-actions";
 import { KeywordChips } from "./keyword-chips";
+import { getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
-const DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [7, "Sun"]] as const;
+const DAYS = [[1, "mon"], [2, "tue"], [3, "wed"], [4, "thu"], [5, "fri"], [6, "sat"], [7, "sun"]] as const;
 
 /** Rows of the Desktop / Mobile / Email grid (board SetNotifications → "Notify me about"). */
-const TYPES: { key: NotifyType; label: string; desc?: string; email?: boolean }[] = [
-  { key: "dms", label: "Direct messages", desc: "New DMs and group messages", email: true },
-  { key: "mentions", label: "Mentions", desc: "@you, @here and @channel", email: true },
-  { key: "threadReplies", label: "Thread replies", desc: "Only threads you started, replied to or were mentioned in" },
-  { key: "allChannelMessages", label: "Every message in my channels", desc: "Noisy — muted channels are skipped" },
-  { key: "taskAssigned", label: "Task assigned to me", desc: "Also when a task you made is done, or a blocked task is free" },
-  { key: "taskDueSoon", label: "Task due soon", desc: "1 hour before the due time" },
-  { key: "taskOverdue", label: "Task overdue", desc: "Once, at 10:00 AM the next day (your time zone)" },
-  { key: "taskComments", label: "Task comments", desc: "Comments and @mentions on tasks you’re on or watch" },
-  { key: "taskReview", label: "Task reviews", desc: "Ready for your review, approved or sent back" },
-  { key: "reactions", label: "Reactions to my messages", desc: "Always in Activity → Reactions; pushes are off unless you turn them on" },
-];
+const TYPE_KEYS = ["dms", "mentions", "threadReplies", "allChannelMessages", "taskAssigned", "taskDueSoon", "taskOverdue", "taskComments", "taskReview", "reactions"] as const;
+const EMAIL_TYPES: readonly NotifyType[] = ["dms", "mentions"];
 
 export default async function NotificationSettings() {
   const { org, user } = await requireOrg();
+  const t = await getT();
+  const TYPES = TYPE_KEYS.map((key) => ({ key: key as NotifyType, label: t(`settings.notif.types.${key}`), desc: t(`settings.notif.types.${key}Desc`), email: EMAIL_TYPES.includes(key) }));
+  const ago = (d: Date | null | undefined) => {
+    if (!d) return null;
+    const m = Math.round((Date.now() - d.getTime()) / 60000);
+    if (m < 1) return t("settings.notif.agoJustNow");
+    if (m < 60) return t("settings.notif.agoMin", { count: m });
+    if (m < 1440) return t("settings.notif.agoHour", { count: Math.round(m / 60) });
+    const days = Math.round(m / 1440);
+    return days === 1 ? t("settings.notif.agoYesterday") : t("settings.notif.agoDays", { count: days });
+  };
   const db = getDb();
   const [p, webSubs, phones] = await Promise.all([
     withOrg(org.id, (tx) => tx.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, org.id), eq(schema.notificationPrefs.userId, user.id)) })),
@@ -59,10 +61,10 @@ export default async function NotificationSettings() {
     ...phones.map((d): Dev => ({
       id: d.id,
       icon: "phone",
-      name: d.deviceName || (d.platform === "ios" ? "iPhone" : "Android phone"),
-      kind: d.platform === "ios" ? "iPhone app" : "Android app",
-      last: d.lastSuccessAt ? `Last delivered ${agoShort(d.lastSuccessAt)}` : `Signed in ${agoShort(d.lastSeenAt)} · nothing delivered yet`,
-      ...(d.lastError ? { status: "Not receiving", tone: "danger" as const } : d.lastSuccessAt ? { status: "Healthy", tone: "success" as const } : { status: "Waiting", tone: "neutral" as const }),
+      name: d.deviceName || (d.platform === "ios" ? "iPhone" : t("settings.notif.androidPhone")),
+      kind: d.platform === "ios" ? t("settings.notif.iphoneApp") : t("settings.notif.androidApp"),
+      last: d.lastSuccessAt ? t("settings.notif.lastDelivered", { ago: ago(d.lastSuccessAt) }) : t("settings.notif.signedInNothing", { ago: ago(d.lastSeenAt) }),
+      ...(d.lastError ? { status: t("settings.notif.notReceiving"), tone: "danger" as const } : d.lastSuccessAt ? { status: t("settings.notif.healthy"), tone: "success" as const } : { status: t("settings.notif.waiting"), tone: "neutral" as const }),
     })),
     ...webSubs.map((w): Dev => {
       const label = deviceLabel(w.userAgent);
@@ -71,83 +73,83 @@ export default async function NotificationSettings() {
         id: w.id,
         icon: /Desktop app/.test(label) ? "monitor" : "globe",
         name: label,
-        kind: /Desktop app/.test(label) ? "Desktop" : "Web",
-        last: w.lastSuccessAt ? `Last delivered ${agoShort(w.lastSuccessAt)}` : `Turned on ${agoShort(w.createdAt)} · nothing delivered yet`,
-        ...(stale ? { status: "Delayed", tone: "warning" as const } : w.lastSuccessAt ? { status: "Healthy", tone: "success" as const } : { status: "Waiting", tone: "neutral" as const }),
+        kind: /Desktop app/.test(label) ? t("settings.notif.desktop") : t("settings.notif.web"),
+        last: w.lastSuccessAt ? t("settings.notif.lastDelivered", { ago: ago(w.lastSuccessAt) }) : t("settings.notif.turnedOnNothing", { ago: ago(w.createdAt) }),
+        ...(stale ? { status: t("settings.notif.delayed"), tone: "warning" as const } : w.lastSuccessAt ? { status: t("settings.notif.healthy"), tone: "success" as const } : { status: t("settings.notif.waiting"), tone: "neutral" as const }),
       };
     }),
   ];
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Notifications" subtitle={`Personal settings · apply to you only, in ${org.name}`} />
+      <PageHead title={t("settings.notif.title")} subtitle={t("settings.notif.subtitle", { org: org.name })} />
 
-      <Section title="Notify me about" desc="Choose where each type reaches you. Turn both Desktop and Mobile off to stop that type completely.">
+      <Section title={t("settings.notif.notifyAbout")} desc={t("settings.notif.notifyAboutDesc")}>
         <div className="flex justify-end gap-[22px] pt-1.5 text-[11px] font-bold tracking-[.04em] text-text2 uppercase" aria-hidden>
-          <span className={col}>Desk.</span><span className={col}>Mobile</span><span className={col}>Email</span>
+          <span className={col}>{t("settings.notif.colDesk")}</span><span className={col}>{t("settings.notif.colMobile")}</span><span className={col}>{t("settings.notif.colEmail")}</span>
         </div>
-        {TYPES.map((t, i) => (
-          <SRow key={t.key} label={t.label} desc={t.desc} last={i === TYPES.length - 1}>
+        {TYPES.map((ty, i) => (
+          <SRow key={ty.key} label={ty.label} desc={ty.desc} last={i === TYPES.length - 1}>
             <div className="flex gap-[22px]">
-              <span className={`${col} flex justify-center`}><SaveSwitch on={cell(t.key, "desktop")} action={setNotifyCell.bind(null, t.key, "desktop")} label={`${t.label} on desktop and web`} /></span>
-              <span className={`${col} flex justify-center`}><SaveSwitch on={cell(t.key, "mobile")} action={setNotifyCell.bind(null, t.key, "mobile")} label={`${t.label} on the phone app`} /></span>
+              <span className={`${col} flex justify-center`}><SaveSwitch on={cell(ty.key, "desktop")} action={setNotifyCell.bind(null, ty.key, "desktop")} label={t("settings.notif.onDesktop", { label: ty.label })} /></span>
+              <span className={`${col} flex justify-center`}><SaveSwitch on={cell(ty.key, "mobile")} action={setNotifyCell.bind(null, ty.key, "mobile")} label={t("settings.notif.onPhone", { label: ty.label })} /></span>
               <span className={`${col} flex justify-center`}>
-                {t.email ? <SaveSwitch on={s.emailMissed} action={setNotifyFlag.bind(null, "emailMissed")} label={`${t.label} by email (summary if unread for 2 hours)`} title="One email summary of DMs and mentions still unread after 2 hours" /> : <span className="text-[13px] text-muted" title="No email for this type">—</span>}
+                {ty.email ? <SaveSwitch on={s.emailMissed} action={setNotifyFlag.bind(null, "emailMissed")} label={t("settings.notif.byEmail", { label: ty.label })} title={t("settings.notif.emailTitle")} /> : <span className="text-[13px] text-muted" title={t("settings.notif.noEmail")}>—</span>}
               </span>
             </div>
           </SRow>
         ))}
-        <SRow label="Show reactions in Activity" desc="Someone reacted to a message you sent" last>
-          <SaveSwitch on={p?.reactions ?? true} action={setNotifyFlag.bind(null, "reactions")} label="Show reactions to my messages in Activity" />
+        <SRow label={t("settings.notif.showReactions")} desc={t("settings.notif.showReactionsDesc")} last>
+          <SaveSwitch on={p?.reactions ?? true} action={setNotifyFlag.bind(null, "reactions")} label={t("settings.notif.showReactionsLabel")} />
         </SRow>
-        <p className="mt-2 text-[12px] text-muted">Email is one summary of direct messages and mentions you haven’t read for 2 hours. Lead alerts (new lead, past the reply limit) are set by your admin in Settings → Leads and always reach you.</p>
+        <p className="mt-2 text-[12px] text-muted">{t("settings.notif.emailNote")}</p>
       </Section>
 
-      <Section title="Keyword alerts" desc="Get notified when these words appear in any channel you’re in.">
+      <Section title={t("settings.notif.keywords")} desc={t("settings.notif.keywordsDesc")}>
         <KeywordChips initial={s.keywords} />
         <div className="mt-3 flex items-center gap-4 text-[13px] text-text2">
-          <span className="flex-1">Keyword alerts on desktop / phone</span>
-          <SaveSwitch on={cell("keywords", "desktop")} action={setNotifyCell.bind(null, "keywords", "desktop")} label="Keyword alerts on desktop and web" />
-          <SaveSwitch on={cell("keywords", "mobile")} action={setNotifyCell.bind(null, "keywords", "mobile")} label="Keyword alerts on the phone app" />
+          <span className="flex-1">{t("settings.notif.keywordsWhere")}</span>
+          <SaveSwitch on={cell("keywords", "desktop")} action={setNotifyCell.bind(null, "keywords", "desktop")} label={t("settings.notif.keywordsDesktop")} />
+          <SaveSwitch on={cell("keywords", "mobile")} action={setNotifyCell.bind(null, "keywords", "mobile")} label={t("settings.notif.keywordsPhone")} />
         </div>
       </Section>
 
       <div className="flex flex-col gap-4 lg:flex-row">
-        <Section className="flex-1" title="Do not disturb schedule" desc={`During these hours desktop and phone notifications are paused (${tzLabel(p?.timezone ?? "Asia/Kolkata")}). Messages still arrive in Connect.`}>
-          <SRow label="Pause notifications on a schedule">
-            <SaveSwitch on={s.dndEnabled} action={setNotifyFlag.bind(null, "dndEnabled")} label="Pause notifications on a schedule" />
+        <Section className="flex-1" title={t("settings.notif.dnd")} desc={t("settings.notif.dndDesc", { tz: tzLabel(p?.timezone ?? "Asia/Kolkata") })}>
+          <SRow label={t("settings.notif.dndPause")}>
+            <SaveSwitch on={s.dndEnabled} action={setNotifyFlag.bind(null, "dndEnabled")} label={t("settings.notif.dndPause")} />
           </SRow>
-          <ActionForm action={saveNotificationPrefs} submitLabel="Save hours" className="pt-3">
+          <ActionForm action={saveNotificationPrefs} submitLabel={t("settings.notif.saveHours")} className="pt-3">
             <div className="flex flex-wrap items-center gap-2 text-[14px]">
-              <input aria-label="Do not disturb from" type="time" name="dndStart" defaultValue={s.dndStart} className={`${fieldBase} h-9 w-[120px] tnum`} /> to
-              <input aria-label="Do not disturb until" type="time" name="dndEnd" defaultValue={s.dndEnd} className={`${fieldBase} h-9 w-[120px] tnum`} />
+              <input aria-label={t("settings.notif.dndFrom")} type="time" name="dndStart" defaultValue={s.dndStart} className={`${fieldBase} h-9 w-[120px] tnum`} /> {t("settings.notif.to")}
+              <input aria-label={t("settings.notif.dndUntil")} type="time" name="dndEnd" defaultValue={s.dndEnd} className={`${fieldBase} h-9 w-[120px] tnum`} />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
-              {DAYS.map(([d, l]) => <label key={d} className="flex items-center gap-1.5 text-[13px] font-semibold"><input type="checkbox" name="dndDays" value={d} defaultChecked={s.dndDays.includes(d)} className="h-4 w-4 accent-[var(--c-brand)]" />{l}</label>)}
+              {DAYS.map(([d, l]) => <label key={d} className="flex items-center gap-1.5 text-[13px] font-semibold"><input type="checkbox" name="dndDays" value={d} defaultChecked={s.dndDays.includes(d)} className="h-4 w-4 accent-[var(--c-brand)]" />{t(`settings.notif.days.${l}`)}</label>)}
             </div>
           </ActionForm>
           <div className="mt-2 border-t border-border">
-            <SRow label="Allow urgent messages through" desc="Lead alerts (new lead, past the reply limit) always reach you, even during Do not disturb. This can’t be turned off." last>
-              <Switch checked disabled label="Allow urgent messages through (always on)" title="Always on" />
+            <SRow label={t("settings.notif.urgent")} desc={t("settings.notif.urgentDesc")} last>
+              <Switch checked disabled label={t("settings.notif.urgentLabel")} title={t("settings.notif.alwaysOn")} />
             </SRow>
           </div>
         </Section>
 
-        <Section className="flex-1" title="Delivery">
-          <SRow label="Email me a summary of missed messages" desc="Direct messages and mentions unread for 2 hours" last>
-            <SaveSwitch on={s.emailMissed} action={setNotifyFlag.bind(null, "emailMissed")} label="Email me a summary of missed messages" />
+        <Section className="flex-1" title={t("settings.notif.delivery")}>
+          <SRow label={t("settings.notif.emailSummary")} desc={t("settings.notif.emailSummaryDesc")} last>
+            <SaveSwitch on={s.emailMissed} action={setNotifyFlag.bind(null, "emailMissed")} label={t("settings.notif.emailSummary")} />
           </SRow>
           <div className="mt-2 border-t border-border pt-3">
-            <div className="text-[14px] font-semibold">This browser</div>
-            <p className="mt-0.5 mb-3 text-[13px] text-text2">Desktop notifications are switched on per browser or computer.</p>
+            <div className="text-[14px] font-semibold">{t("settings.notif.thisBrowser")}</div>
+            <p className="mt-0.5 mb-3 text-[13px] text-text2">{t("settings.notif.thisBrowserDesc")}</p>
             <PushControls vapidPublicKey={process.env.VAPID_PUBLIC_KEY ?? ""} sendTest={sendTestNotification} />
           </div>
         </Section>
       </div>
 
-      <Section title="Notification health" desc="Every device where you turned on notifications, and whether the last one got through." right={devices.length > 0 ? <ActionButton action={sendTestNotification} label="Test all devices" /> : undefined}>
+      <Section title={t("settings.notif.health")} desc={t("settings.notif.healthDesc")} right={devices.length > 0 ? <ActionButton action={sendTestNotification} label={t("settings.notif.testAll")} /> : undefined}>
         {devices.length === 0 ? (
-          <p className="py-3 text-[13px] text-muted">No devices yet. Turn on desktop notifications above, or sign in to the phone app.</p>
+          <p className="py-3 text-[13px] text-muted">{t("settings.notif.noDevices")}</p>
         ) : (
           <ul>
             {devices.map((d) => (
@@ -165,7 +167,7 @@ export default async function NotificationSettings() {
         {phones.some((d) => d.lastError) && (
           <div className="mt-3 flex gap-2.5 rounded-[10px] bg-danger-tint p-3 text-[13px] text-danger">
             <Icon name="alert" size={17} strokeWidth={2} />
-            <span className="flex-1">A phone isn’t receiving notifications. Open the Connect app on it and allow notifications in the phone’s settings, then send a test.</span>
+            <span className="flex-1">{t("settings.notif.phoneNotReceiving")}</span>
           </div>
         )}
       </Section>

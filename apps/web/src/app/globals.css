@@ -3,7 +3,7 @@
 @config "../../tailwind.config.cjs";
 
 @theme {
-  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", Inter, var(--font-deva), system-ui, sans-serif;
 }
 
 /* Density (tokens.json → density). Use h-[var(--row)] / size-[var(--avatar)] in lists. */
@@ -31,3 +31,25 @@ input[type="checkbox"]:hover:not(:disabled) { border-color: var(--c-brand); }
 input[type="checkbox"]:checked { background-color: var(--c-brand); border-color: var(--c-brand); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E"); }
 input[type="checkbox"]:indeterminate { background-color: var(--c-brand); border-color: var(--c-brand); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cline x1='6' y1='12' x2='18' y2='12'/%3E%3C/svg%3E"); }
 input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+
+/* ───── Appearance (R2-10: Settings → Appearance; <html data-density data-text-size data-accent>) ───── */
+/* Compact: tighter sidebar rows and messages. Unlayered, so it wins over the Tailwind utilities on those elements. */
+[data-density="compact"] [data-conv-row] { height: 28px; padding-top: 3px; padding-bottom: 3px; }
+[data-density="compact"] [id^="m-"].group { padding-top: 1px; padding-bottom: 0; }
+[data-density="compact"] .rail { width: 40px; height: 40px; }
+
+/* Text size: the app uses pixel sizes, so scale the whole page like the browser's zoom (layouts stay in proportion). */
+[data-text-size="small"] body { zoom: 0.92; }
+[data-text-size="large"] body { zoom: 1.12; }
+
+/* Accent colour: re-points the brand tokens at another palette colour from tokens.css.
+   Buttons keep white text (light-theme hue, darkened a little in dark mode); text and tints use each theme's own value. */
+[data-accent="blue"] { --c-brand: var(--c-info); --c-brand-hover: color-mix(in srgb, var(--c-info) 85%, black); --c-tint: var(--c-info-tint); --c-brand-text: var(--c-info); }
+[data-accent="green"] { --c-brand: var(--c-success); --c-brand-hover: color-mix(in srgb, var(--c-success) 85%, black); --c-tint: var(--c-success-tint); --c-brand-text: var(--c-success); }
+[data-accent="amber"] { --c-brand: var(--c-warning); --c-brand-hover: color-mix(in srgb, var(--c-warning) 85%, black); --c-tint: var(--c-warn-tint); --c-brand-text: var(--c-warning); }
+[data-accent="rose"] { --c-brand: var(--c-danger); --c-brand-hover: color-mix(in srgb, var(--c-danger) 85%, black); --c-tint: var(--c-danger-tint); --c-brand-text: var(--c-danger); }
+/* Dark theme: the bright dark-mode hues are for text; buttons use a deeper mix so white text stays readable. */
+[data-theme="dark"][data-accent="blue"] { --c-brand: color-mix(in srgb, var(--c-info) 62%, black); --c-brand-hover: color-mix(in srgb, var(--c-info) 72%, black); }
+[data-theme="dark"][data-accent="green"] { --c-brand: color-mix(in srgb, var(--c-success) 50%, black); --c-brand-hover: color-mix(in srgb, var(--c-success) 60%, black); }
+[data-theme="dark"][data-accent="amber"] { --c-brand: color-mix(in srgb, var(--c-warning) 55%, black); --c-brand-hover: color-mix(in srgb, var(--c-warning) 65%, black); }
+[data-theme="dark"][data-accent="rose"] { --c-brand: color-mix(in srgb, var(--c-danger) 62%, black); --c-brand-hover: color-mix(in srgb, var(--c-danger) 72%, black); }

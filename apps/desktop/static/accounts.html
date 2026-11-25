@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Connect</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  /* Accounts strip: the left edge of the main window, shown only when 2+ accounts are added (main.ts → layout). */
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  /* The page is as wide as the window (the account view covers the rest); the strip is the first 72px. */
+  body { background: var(--c-well); font: 13px/1 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--c-text); user-select: none; }
+  .strip { width: 72px; height: 100%; box-sizing: border-box; border-right: 1px solid var(--c-border); overflow-y: auto; overflow-x: hidden; }
+  .top { height: 44px; -webkit-app-region: drag; } /* macOS traffic lights sit here; Windows: drag the window */
+  ul { list-style: none; margin: 0; padding: 6px 0 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  li { position: relative; }
+  button.acc { width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--c-surface); color: var(--c-text); font: 700 15px/1 inherit; font-family: inherit; cursor: pointer; box-shadow: inset 0 0 0 1px var(--c-border2); display: flex; align-items: center; justify-content: center; letter-spacing: .02em; }
+  button.acc:hover { background: var(--c-hover); }
+  button.acc[aria-current="true"] { background: var(--c-brand); color: var(--c-on-brand); box-shadow: 0 0 0 2px var(--c-well), 0 0 0 4px var(--c-brand); }
+  button:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+  .badge { position: absolute; top: -5px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--c-danger); color: #fff; font: 700 11px/18px inherit; font-family: inherit; text-align: center; box-shadow: 0 0 0 2px var(--c-well); font-variant-numeric: tabular-nums; pointer-events: none; }
+  button.add { width: 44px; height: 44px; border: 1px dashed var(--c-border2); border-radius: 12px; background: transparent; color: var(--c-text2); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  button.add:hover { background: var(--c-hover); color: var(--c-text); }
+</style>
+</head>
+<body>
+<div class="strip">
+<div class="top"></div>
+<ul id="list" aria-label="Accounts"></ul>
+</div>
+<script>
+  const t = window.connectTool;
+  const list = document.getElementById("list");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const theme = () => document.documentElement.setAttribute("data-theme", dark.matches ? "dark" : "light");
+  theme();
+  dark.addEventListener("change", theme);
+  const mod = t.platform === "darwin" ? "⌘" : "Ctrl+";
+
+  function render(state) {
+    if (!state || !Array.isArray(state.items)) return;
+    list.textContent = "";
+    state.items.forEach((a, i) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "acc";
+      b.textContent = a.initials;
+      b.title = `${a.label}${i < 9 ? ` (${mod}${i + 1})` : ""}${a.unread ? ` · ${a.unread} unread` : ""}\nRight-click to rename or remove`;
+      b.setAttribute("aria-label", `${a.label}${a.unread ? `, ${a.unread} unread` : ""}`);
+      b.setAttribute("aria-current", a.active ? "true" : "false");
+      b.addEventListener("click", () => t.switchAccount(a.id));
+      b.addEventListener("contextmenu", (e) => { e.preventDefault(); t.accountMenu(a.id); });
+      li.appendChild(b);
+      if (a.unread) {
+        const s = document.createElement("span");
+        s.className = "badge";
+        s.textContent = a.unread > 99 ? "99+" : String(a.unread);
+        li.appendChild(s);
+      }
+      list.appendChild(li);
+    });
+    if (state.canAdd) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "add";
+      b.title = "Add another account";
+      b.setAttribute("aria-label", "Add another account");
+      b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+      b.addEventListener("click", () => t.addAccount());
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+  }
+  t.onAccounts(render);
+  t.accounts().then(render);
+</script>
+</body>
+</html>

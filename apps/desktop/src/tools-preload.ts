@@ -1,5 +1,6 @@
 /**
- * window.connectTool — for the shell's own small pages (static/find.html, static/downloads.html). Not the web app.
+ * window.connectTool — for the shell's own small pages (static/find.html, downloads.html, accounts.html, rename.html).
+ * Not the web app.
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
@@ -24,4 +25,13 @@ contextBridge.exposeInMainWorld("connectTool", {
   cancel: (id: string) => ipcRenderer.send("connect:download-cancel", String(id)),
   clear: () => ipcRenderer.send("connect:downloads-clear"),
   folder: () => ipcRenderer.send("connect:downloads-folder"),
+  // Accounts strip (left edge of the main window, only with 2+ accounts)
+  accounts: () => ipcRenderer.invoke("connect:accounts-list"),
+  onAccounts: (cb: (state: unknown) => void) => listen("connect:accounts", cb),
+  switchAccount: (id: string) => ipcRenderer.send("connect:account-switch", String(id)),
+  accountMenu: (id: string) => ipcRenderer.send("connect:account-menu", String(id)),
+  addAccount: () => ipcRenderer.send("connect:account-add"),
+  // Rename window
+  renameInfo: () => ipcRenderer.invoke("connect:rename-info") as Promise<{ name: string; placeholder: string }>,
+  renameSave: (name: string | null) => ipcRenderer.send("connect:rename-save", name === null ? null : String(name)),
 });

@@ -5,6 +5,7 @@ import { listPins } from "@connect/db/pins";
 import { ChatShell, type ConvRow } from "@/components/chat/chat-shell";
 import { orgDirectory, statusesOf } from "@/lib/chat";
 import { requireOrg } from "@/lib/session";
+import { hasPermission } from "@connect/db/people";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +19,9 @@ export default async function ChatLayout({ children }: { children: React.ReactNo
       pinned: await listPins(tx, org.id, user.id, "conversation"),
       sections: await listSections(tx, org.id, user.id),
       drafts: (await listDrafts(tx, org.id, user.id)).map((d) => ({ target: d.target, body: d.body })),
-      people: await orgDirectory(tx, org.id),
-      statuses: await statusesOf(tx, org.id),
-      canCreate: role !== "guest" && (settings?.whoCanCreateChannels !== "admins" || isAdminRole(role)),
+      people: await orgDirectory(tx, org.id, user.id), // guests / clients see only people they share a chat with
+      statuses: await statusesOf(tx, org.id, user.id),
+      canCreate: role !== "guest" && (settings?.whoCanCreateChannels !== "admins" || isAdminRole(role)) && (await hasPermission(tx, org.id, user.id, "create_channels")),
     };
   });
   const me = data.people.find((p) => p.id === user.id) ?? { id: user.id, name: user.name || user.email, email: user.email, image: null, role };

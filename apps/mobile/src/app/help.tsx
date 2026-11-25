@@ -5,20 +5,23 @@ import { Linking, ScrollView } from "react-native";
 import { Group, Row } from "@/components/kit";
 import { Screen, T } from "@/components/ui";
 import { API_URL } from "@/lib/config";
+import { useT } from "@/lib/i18n";
 
 /** You → Help & feedback: support page, privacy, and which version / server this is (handy when reporting a problem). */
 export default function Help() {
+  const t = useT();
   const version = `${Application.nativeApplicationVersion ?? "?"} (${Application.nativeBuildVersion ?? "?"})`;
-  const update = Updates.updateId ? Updates.updateId.slice(0, 8) : "built-in";
+  const update = Updates.updateId ? Updates.updateId.slice(0, 8) : t("settings.builtIn");
   return (
     <Screen>
-      <Stack.Screen options={{ headerShown: true, title: "Help & feedback", headerBackTitle: "You" }} />
+      <Stack.Screen options={{ headerShown: true, title: t("settings.help"), headerBackTitle: t("tabs.you") }} />
       <ScrollView contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
         <Group>
-          <Row icon="help" label="Help, support and feedback" hint="How to reach the Connect team — tell us what’s broken or what you’d like" onPress={() => void Linking.openURL(`${API_URL}/support`)} />
-          <Row icon="shield" label="Privacy" onPress={() => void Linking.openURL(`${API_URL}/privacy`)} last />
+          <Row icon="help" label={t("settings.helpRow")} hint={t("settings.helpHint")} onPress={() => void Linking.openURL(`${API_URL}/support`)} />
+          <Row icon="shield" label={t("settings.privacy")} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} last />
         </Group>
-        <T tone="muted" size={12} style={{ textAlign: "center", paddingHorizontal: 24 }}>Connect {version} · update {update}{"\n"}Connected to {API_URL.replace(/^https?:\/\//, "")}</T>
+        <T tone="muted" size={12} style={{ textAlign: "center", paddingHorizontal: 24 }}>{t("settings.versionLine", { version, update })}{"\n"}{t("settings.connectedTo", { host: API_URL.replace(/^https?:\/\//, "") })}</T>
+
       </ScrollView>
     </Screen>
   );

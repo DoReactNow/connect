@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { TemplateData } from "@connect/db/schema";
 import { TaskProvider, type TPerson, type TProject } from "./task-ui";
+import { useT } from "@/lib/i18n/client";
 
 export interface TaskMeta {
   me: TPerson;
@@ -35,6 +36,7 @@ export function TaskMetaProvider({ children }: { children: (meta: TaskMeta) => R
   const [meta, setMeta] = useState<TaskMeta | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const t = useT();
   useEffect(() => {
     let live = true;
     setFailed(false);
@@ -48,11 +50,11 @@ export function TaskMetaProvider({ children }: { children: (meta: TaskMeta) => R
   if (!meta)
     return failed ? (
       <p className="p-4 text-[13px] text-muted">
-        Couldn’t load ·{" "}
-        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="font-semibold text-brand-text hover:underline">Try again</button>
+        {t("tasks.couldntLoad")} ·{" "}
+        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="font-semibold text-brand-text hover:underline">{t("common.retry")}</button>
       </p>
     ) : (
-      <p className="p-4 text-[13px] text-muted">Loading…</p>
+      <p className="p-4 text-[13px] text-muted">{t("common.loading")}</p>
     );
   return (
     <TaskProvider me={meta.me} tz={meta.tz} prefix={meta.prefix} role={meta.role} people={meta.people} projects={meta.projects} teams={meta.teams}>

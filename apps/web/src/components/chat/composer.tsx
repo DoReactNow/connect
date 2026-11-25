@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { sendMessageAction } from "@/app/(app)/chat/actions";
+import { scheduleMessageAction, sendMessageAction } from "@/app/(app)/chat/actions";
 import { quickAddAction } from "@/app/(app)/tasks/actions";
 import { useRealtime } from "../realtime-provider";
 import { Icon, type IconName } from "../icons";
@@ -12,6 +12,13 @@ import { EmojiPicker } from "./emoji-picker";
 import { plainLine, QUOTE_EVENT, type QuoteDetail } from "./message-item";
 import { shrinkImage } from "@/lib/shrink-image";
 import { promptDialog } from "../dialog";
+import { toast } from "../toast";
+import { useT } from "@/lib/i18n/client";
+import { reloadScheduled, useChatExtras } from "./extras";
+import { ScheduleMenu, ScheduledBar } from "./schedule";
+import { PollModal } from "./poll";
+import { GifPicker } from "./gif-picker";
+import { MicIcon, VoiceRecorder, voiceSupported } from "./voice";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 export const EMOJI = ["👍", "🙏", "😊", "😂", "🎉", "❤️", "✅", "👀", "🔥", "💯", "🤝", "👏", "😅", "🤔", "😮", "😢", "🚀", "⭐", "📞", "📦", "🚚", "💰", "📝", "⏰", "☕", "🙌", "👌", "❗", "❓", "➕"];
@@ -42,6 +49,7 @@ export function Composer({
   alsoSendLabel?: string;
 }) {
   const { me, people, names, teams, drafts, saveDraft } = useChat();
+  const t = useT();
   const [quote, setQuote] = useState<QuoteDetail | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
   const compact = variant === "compact";
@@ -65,6 +73,22 @@ export function Composer({
   const [sel, setSel] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Round 2: Schedule menu next to Send, "+" menu (file / poll), GIFs, voice messages
+  const { features } = useChatExtras();
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [showPlus, setShowPlus] = useState(false);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [showGif, setShowGif] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [canRecord, setCanRecord] = useState(false);
+  useEffect(() => setCanRecord(voiceSupported()), []);
+  const plusRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showPlus) return;
+    const close = (e: MouseEvent) => !plusRef.current?.contains(e.target as Node) && setShowPlus(false);
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [showPlus]);
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
@@ -95,11 +119,29 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remote]);
 
+  // Grow with the text (up to 200px). Re-measure when the box's width changes too: measured while the page was still
+  // laying out (narrow), an empty box came out 200px tall.
   useEffect(() => {
     const el = ta.current;
     if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+    const fit = () => {
+      if (!el.value) {
+        el.style.height = "";
+        return;
+      }
+      el.style.height = "0px";
+      el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+    };
+    fit();
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== w) {
+        w = el.clientWidth;
+        fit();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [text]);
 
   useEffect(() => {
@@ -166,7 +208,7 @@ export function Composer({
       const tempId = crypto.randomUUID();
       const f = await shrinkImage(original, MAX_BYTES); // big photos are made smaller first (like the phone app)
       if (f.size > MAX_BYTES) {
-        setUploads((u) => [...u, { tempId, name: f.name, size: f.size, state: "error", error: `${(f.size / 1048576).toFixed(1)} MB — the limit is 2 MB` }]);
+        setUploads((u) => [...u, { tempId, name: f.name, size: f.size, state: "error", error: t("message.composer.tooBig", { size: (f.size / 1048576).toFixed(1) }) }]);
         continue;
       }
       setUploads((u) => [...u, { tempId, name: f.name, size: f.size, state: "uploading" }]);
@@ -181,8 +223,8 @@ export function Composer({
         } catch {}
       }
       const r = await fetch("/api/chat/files", { method: "POST", body: fd }).catch(() => null);
-      const j = r ? ((await r.json().catch(() => ({}))) as { id?: string; error?: string }) : { error: "Network error" };
-      setUploads((u) => u.map((x) => (x.tempId === tempId ? (r?.ok && j.id ? { ...x, state: "done", id: j.id } : { ...x, state: "error", error: j.error ?? "Upload failed" }) : x)));
+      const j = r ? ((await r.json().catch(() => ({}))) as { id?: string; error?: string }) : { error: t("message.composer.networkError") };
+      setUploads((u) => u.map((x) => (x.tempId === tempId ? (r?.ok && j.id ? { ...x, state: "done", id: j.id } : { ...x, state: "error", error: j.error ?? t("message.composer.uploadFailed") }) : x)));
     }
   }
 
@@ -199,7 +241,7 @@ export function Composer({
       return;
     }
     const ready = uploads.filter((u) => u.state === "done").map((u) => u.id!);
-    if (uploads.some((u) => u.state === "uploading")) return setError("Wait for the upload to finish");
+    if (uploads.some((u) => u.state === "uploading")) return setError(t("message.composer.waitUpload"));
     const body = toStorage(text, picked).trim();
     if (!body && !ready.length) return;
     const clientId = crypto.randomUUID();
@@ -242,6 +284,43 @@ export function Composer({
     }
   }
 
+  /** A GIF (its address is the message) or a voice message (attachment only): sent straight away. */
+  async function sendDirect(body: string, files: { id: string; name: string; mime: string; size: number; width: number | null; height: number | null }[]) {
+    const clientId = crypto.randomUUID();
+    onOptimistic({
+      id: `pending-${clientId}`, conversationId, seq: Number.MAX_SAFE_INTEGER, authorId: me.id, kind: "text", body, threadRootId, replyCount: 0, lastReplyAt: null,
+      editedAt: null, deletedAt: null, createdAt: new Date().toISOString(), clientId, data: null, reactions: [], attachments: files, pinned: false,
+    });
+    const r = await sendMessageAction({ conversationId, body, threadRootId, attachmentIds: files.map((f) => f.id), clientId });
+    if (r.ok) onSent(r.data, clientId);
+    else {
+      onSent(null, clientId, r.error);
+      throw new Error(r.error);
+    }
+  }
+
+  /** Schedule send (R2-1): text only; the server works out the time in my own time zone. */
+  const scheduleBlocked = uploads.length ? t("message.composer.schedTextOnly") : /^\/task\s/i.test(text) ? t("message.composer.schedNoCommands") : !text.trim() ? t("message.composer.schedWriteFirst") : null;
+  async function schedule(when: string) {
+    setShowSchedule(false);
+    const body = toStorage(text, picked).trim();
+    if (!body) return;
+    const keep = { text, picked };
+    setText("");
+    setPicked([]);
+    setQuote(null);
+    const r = await scheduleMessageAction({ conversationId, body, when, threadRootId });
+    if (!r.ok) {
+      setText(keep.text);
+      setPicked(keep.picked);
+      setError(r.error);
+      return;
+    }
+    lastSaved.current = "";
+    toast(t("message.composer.scheduledFor", { label: r.data.label }), { tone: "success" });
+    void reloadScheduled();
+  }
+
   /** Wraps the selection in a markdown marker (or inserts text at the cursor) — the formatting the renderer supports. */
   function wrap(before: string, after = before) {
     const el = ta.current;
@@ -254,7 +333,7 @@ export function Composer({
   async function addLink() {
     const el = ta.current;
     const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
-    const raw = (await promptDialog({ title: "Add a link", label: "Link address", placeholder: "https://…", confirmLabel: "Add link" }))?.trim();
+    const raw = (await promptDialog({ title: t("message.composer.addLinkTitle"), label: t("message.composer.linkAddress"), placeholder: "https://…", confirmLabel: t("message.composer.addLink") }))?.trim();
     if (!raw) return;
     const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     const sel = text.slice(a, b);
@@ -306,7 +385,7 @@ export function Composer({
               <button type="button" role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(c); }} className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] ${i === sel ? "bg-tint" : "hover:bg-hover"}`}>
                 {c.person ? <Avatar person={c.person} size={22} /> : <span className="w-[22px] text-center">{c.id.startsWith("team:") ? "👥" : "📣"}</span>}
                 <span className="truncate">{c.person ? c.label : `@${c.label}`}</span>
-                {!c.person && <span className="ml-auto shrink-0 text-[12px] text-muted">{c.id.startsWith("team:") ? "team" : "notify everyone"}</span>}
+                {!c.person && <span className="ml-auto shrink-0 text-[12px] text-muted">{c.id.startsWith("team:") ? t("message.composer.team") : t("message.composer.notifyEveryone")}</span>}
               </button>
             </li>
           ))}
@@ -317,8 +396,8 @@ export function Composer({
           {uploads.map((u) => (
             <span key={u.tempId} className={`inline-flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-[12px] ${u.state === "error" ? "bg-danger-tint text-danger" : "bg-well"}`}>
               <span className="truncate">{u.name}</span>
-              <span className="shrink-0">{u.state === "uploading" ? "uploading…" : u.state === "error" ? u.error : `${Math.ceil(u.size / 1024)} KB`}</span>
-              <button type="button" aria-label={`Remove ${u.name}`} onClick={() => setUploads((x) => x.filter((y) => y.tempId !== u.tempId))} className="shrink-0">✕</button>
+              <span className="shrink-0">{u.state === "uploading" ? t("message.composer.uploading") : u.state === "error" ? u.error : `${Math.ceil(u.size / 1024)} KB`}</span>
+              <button type="button" aria-label={t("message.composer.removeFile", { name: u.name })} onClick={() => setUploads((x) => x.filter((y) => y.tempId !== u.tempId))} className="shrink-0">✕</button>
             </span>
           ))}
         </div>
@@ -327,23 +406,34 @@ export function Composer({
         <div className="flex items-start gap-2 border-b border-border px-3 py-2">
           <span aria-hidden className="w-[3px] self-stretch rounded-[3px] bg-brand" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="text-[12px] font-bold text-text">Replying to {names.get(quote.authorId ?? "") ?? "Someone"}</span>
+            <span className="text-[12px] font-bold text-text">{t("message.composer.replyingTo", { name: names.get(quote.authorId ?? "") ?? t("message.someone") })}</span>
             <span className="truncate text-[12px] text-text2">{plainLine(quote.text, names)}</span>
           </span>
-          <button type="button" aria-label="Remove quote" onClick={() => setQuote(null)} className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text"><Icon name="x" size={14} /></button>
+          <button type="button" aria-label={t("message.composer.removeQuote")} onClick={() => setQuote(null)} className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text2 hover:bg-hover hover:text-text"><Icon name="x" size={14} /></button>
         </div>
       )}
       {!compact && (
-        <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5 px-2 pt-1.5">
-          {tool("bold", "Bold", () => wrap("**"))}
-          {tool("italic", "Italic", () => wrap("_"))}
-          {tool("strike", "Strikethrough", () => wrap("~"))}
+        <div role="toolbar" aria-label={t("message.composer.formatting")} className="flex items-center gap-0.5 px-2 pt-1.5">
+          {tool("bold", t("message.composer.bold"), () => wrap("**"))}
+          {tool("italic", t("message.composer.italic"), () => wrap("_"))}
+          {tool("strike", t("message.composer.strike"), () => wrap("~"))}
           {sep}
-          {tool("link", "Link", addLink)}
-          {tool("list", "Bulleted list", bullets)}
-          {tool("code", "Code", code)}
+          {tool("link", t("message.composer.link"), addLink)}
+          {tool("list", t("message.composer.bullets"), bullets)}
+          {tool("code", t("message.composer.code"), code)}
         </div>
       )}
+      {recording ? (
+        <VoiceRecorder
+          conversationId={conversationId}
+          onCancel={() => setRecording(false)}
+          onSend={async (f) => {
+            await sendDirect("", [f]);
+            setRecording(false);
+          }}
+        />
+      ) : (
+      <>
       <textarea
         ref={ta}
         rows={1}
@@ -398,36 +488,85 @@ export function Composer({
       />
       <div className="flex items-center gap-0.5 px-2 pb-2">
         <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = ""; }} />
-        {tool("plus", "Attach a file (up to 2 MB)", () => fileInput.current?.click())}
+        {threadRootId ? (
+          tool("plus", t("message.composer.attachFile"), () => fileInput.current?.click())
+        ) : (
+          <div ref={plusRef} className="relative">
+            {tool("plus", t("message.composer.addMenu"), () => setShowPlus((v) => !v))}
+            {showPlus && (
+              <div role="menu" className="absolute bottom-full left-0 z-30 mb-1 w-[230px] rounded-xl border border-border bg-raised p-1 shadow-overlay">
+                <button type="button" role="menuitem" onClick={() => { setShowPlus(false); fileInput.current?.click(); }} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
+                  <Icon name="file" size={15} className="text-text2" /><span className="truncate whitespace-nowrap">{t("message.composer.uploadFile")}</span> <span className="ml-auto text-[11px] font-medium text-muted">2 MB</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setShowPlus(false); setPollOpen(true); }} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
+                  <Icon name="list" size={15} className="text-text2" /><span className="truncate whitespace-nowrap">{t("message.composer.createPoll")}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         <div className="relative">
-          {tool("smile", "Emoji", () => setShowEmoji((s) => !s))}
+          {tool("smile", t("message.composer.emoji"), () => setShowEmoji((s) => !s))}
           {showEmoji && <EmojiPicker className="absolute bottom-full left-0 mb-1" onClose={() => setShowEmoji(false)} onPick={(em) => { setText((t) => t + em); setShowEmoji(false); ta.current?.focus(); }} />}
         </div>
-        {tool("at", "Mention someone", () => wrap(text && !/\s$/.test(text) ? " @" : "@", ""))}
-        {!compact && tool("slash", "Commands (/task)", () => wrap(text ? "" : "/", ""))}
+        {features.gifs && (
+          <div className="relative">
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setShowGif((v) => !v)} aria-label={t("message.composer.gif")} title={t("message.composer.gif")}
+              className="inline-flex h-[30px] items-center justify-center rounded-lg px-1.5 text-[11px] font-extrabold tracking-wide text-text2 hover:bg-hover hover:text-text">GIF</button>
+            {showGif && (
+              <GifPicker
+                onClose={() => setShowGif(false)}
+                onPick={(url) => {
+                  setShowGif(false);
+                  void sendDirect(url, []).catch((e: unknown) => setError(e instanceof Error ? e.message : t("message.composer.gifFailed")));
+                }}
+              />
+            )}
+          </div>
+        )}
+        {tool("at", t("message.composer.mention"), () => wrap(text && !/\s$/.test(text) ? " @" : "@", ""))}
+        {canRecord && (
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setError(null); setRecording(true); }} aria-label={t("message.composer.recordVoice")} title={t("message.composer.voiceTitle")}
+            className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-text">
+            <MicIcon size={16} />
+          </button>
+        )}
+        {!compact && tool("slash", t("message.composer.commands"), () => wrap(text ? "" : "/", ""))}
         <span className="flex-1" />
-        {!compact && tool("newtask", "Create a task from this message (/task)", () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
+        {!compact && tool("newtask", t("message.composer.taskFromMessage"), () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
         {!compact && sep}
+        <div className="relative">
+          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setShowSchedule((v) => !v)} aria-label={t("message.composer.schedule")} title={t("message.composer.scheduleLater")} aria-expanded={showSchedule}
+            className="mr-1 inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text">
+            <Icon name="clock" size={16} />
+          </button>
+          {showSchedule && <ScheduleMenu onClose={() => setShowSchedule(false)} onPick={(w) => void schedule(w)} disabledReason={scheduleBlocked} />}
+        </div>
         {compact ? (
-          <button type="button" onClick={() => void send()} aria-label="Send reply" title="Send reply" className="inline-flex h-8 w-9 items-center justify-center rounded-[10px] bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
+          <button type="button" onClick={() => void send()} aria-label={t("message.composer.sendReply")} title={t("message.composer.sendReply")} className="inline-flex h-8 w-9 items-center justify-center rounded-[10px] bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
             <Icon name="send" size={15} strokeWidth={2} />
           </button>
         ) : (
-          <button type="button" onClick={() => void send()} className="inline-flex h-8 items-center gap-2 rounded-[10px] bg-brand pr-3 pl-2.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
-            <Icon name="send" size={15} strokeWidth={2} /> Send
+          <button type="button" onClick={() => void send()} className="inline-flex h-8 items-center gap-2 whitespace-nowrap rounded-[10px] bg-brand pr-3 pl-2.5 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50" disabled={!text.trim() && !uploads.some((u) => u.state === "done")}>
+            <Icon name="send" size={15} strokeWidth={2} /> {t("message.composer.send")}
           </button>
         )}
       </div>
+      </>
+      )}
       {error && <p role="alert" className="px-3 pb-2 text-[13px] text-danger">{error}</p>}
+      {pollOpen && <PollModal conversationId={conversationId} onClose={() => setPollOpen(false)} />}
     </div>
   );
-  if (!alsoSendLabel) return box;
+  const bar = <ScheduledBar conversationId={conversationId} threadRootId={threadRootId} />;
+  if (!alsoSendLabel) return <div>{bar}{box}</div>;
   return (
     <div>
+      {bar}
       {box}
       <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-[13px] text-text2">
         <input type="checkbox" checked={alsoSend} onChange={(e) => setAlsoSend(e.target.checked)} className="h-4 w-4 rounded accent-[var(--c-brand)]" />
-        Also send to <strong className="font-semibold text-text">{alsoSendLabel}</strong>
+        {t("message.composer.alsoSendTo")} <strong className="font-semibold text-text">{alsoSendLabel}</strong>
       </label>
     </div>
   );

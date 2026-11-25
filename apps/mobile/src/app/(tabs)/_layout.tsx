@@ -10,6 +10,7 @@ import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { useApi } from "@/lib/use-api";
 import { useDebounced } from "@/lib/debounce";
+import { useT } from "@/lib/i18n";
 
 /**
  * Tabs (design boards "Mobile · …"): Home, Chats, Tasks, Activity, You, with red counts on Chats (conversations with
@@ -19,6 +20,7 @@ import { useDebounced } from "@/lib/debounce";
 export default function Tabs() {
   const c = useTheme();
   const { me } = useMe();
+  const t = useT();
   const leads = Boolean(me?.features.leads);
   const convs = useApi<{ conversations: { unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
   const activity = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
@@ -54,29 +56,30 @@ export default function Tabs() {
   return (
     <NativeTabs tintColor={c.brand} backgroundColor={c.surface} badgeBackgroundColor={c.danger} badgeTextColor="#FFFFFF">
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.home")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="chats">
-        <NativeTabs.Trigger.Label>Chats</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.chats")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bubble.left.and.bubble.right.fill" md="chat" />
         <NativeTabs.Trigger.Badge hidden={!unreadChats}>{badge(unreadChats)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="leads" hidden={!leads}>
-        <NativeTabs.Trigger.Label>Leads</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.leads")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="phone.bubble.fill" md="support_agent" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="tasks" hidden={me?.role === "guest"}>
-        <NativeTabs.Trigger.Label>Tasks</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.tasks")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="checkmark.circle.fill" md="task_alt" />
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="activity" hidden={leads}>
-        <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.activity")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bell.fill" md="notifications" />
         <NativeTabs.Trigger.Badge hidden={!unreadActivity}>{badge(unreadActivity)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="you">
-        <NativeTabs.Trigger.Label>You</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>{t("tabs.you")}</NativeTabs.Trigger.Label>
+
         <NativeTabs.Trigger.Icon sf="person.crop.circle.fill" md="account_circle" />
       </NativeTabs.Trigger>
     </NativeTabs>

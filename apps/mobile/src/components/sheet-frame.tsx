@@ -3,6 +3,7 @@ import { Animated, Keyboard, PanResponder, Platform, Pressable, Text, View, type
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAndroidKeyboardLift } from "@/components/keyboard-lift";
 import { useTheme } from "@/hooks/use-theme";
+import { t } from "@/lib/i18n/core";
 
 /**
  * Bottom sheet frame from the boards (design p6.py → sheet): dimmed backdrop, white panel with 22 px top corners and a
@@ -51,7 +52,7 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   const panel = (
     <Animated.View accessibilityViewIsModal style={{ backgroundColor: c.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: insets.bottom + 12, marginBottom: !keyboard ? 0 : Platform.OS === "ios" ? kb : androidLift, maxHeight, transform: [{ translateY: y }] }}>
       <View {...pan.panHandlers} style={{ paddingBottom: 12 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={closeOnce} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t("common.close")} onPress={closeOnce} hitSlop={12} style={{ alignSelf: "center", width: 40, height: 5, borderRadius: 3, backgroundColor: c.border2 }} />
         {title ? (
           <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
             <Text accessibilityRole="header" style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>{title}</Text>
@@ -64,7 +65,8 @@ export function SheetFrame({ title, subtitle, onClose, children, keyboard, maxHe
   );
   return (
     <View ref={frameRef} collapsable={false} style={{ flex: 1, justifyContent: "flex-end" }}>
-      <Pressable accessibilityLabel="Close" onPress={closeOnce} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
+      <Pressable accessibilityLabel={t("common.close")} onPress
+={closeOnce} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(20,24,36,0.45)" }} />
       {panel}
     </View>
   );

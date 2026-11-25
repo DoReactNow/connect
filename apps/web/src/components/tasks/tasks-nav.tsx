@@ -9,6 +9,7 @@ import { NewTaskButton } from "./new-task-button";
 import { Icon, type IconName } from "../icons";
 import { useTaskList, useTasks } from "./task-ui";
 import { toast } from "@/components/toast";
+import { tNow, useT } from "@/lib/i18n/client";
 
 // ★ Favourite projects: saved to the person's account (user_pins) and listed first in the Tasks menu.
 // Older versions kept them in this browser — moved up once on first load (if the account has none), then cleared.
@@ -47,7 +48,7 @@ function FavouritesProvider({ initial, children }: { initial: string[]; children
       if (r.ok) setFavs(r.data);
       else {
         setFavs((cur) => (on ? cur.filter((x) => x !== id) : [...cur, id])); // undo
-        toast(on ? "Couldn’t add to favourites — try again" : "Couldn’t remove from favourites — try again", { tone: "error" });
+        toast(on ? tNow("tasks.favAddFailed") : tNow("tasks.favRemoveFailed"), { tone: "error" });
       }
     });
   }, []);
@@ -75,6 +76,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
   const [newProject, setNewProject] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const { favs } = useFavouriteProjects();
+  const t = useT();
   // Open-task counts beside the views (design board: My Tasks 12 · Assigned by me 8 · …)
   const mine = useTaskList("scope=my").tasks?.length;
   const assigned = useTaskList("scope=assigned_by_me").tasks?.length;
@@ -90,17 +92,17 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
   const list = projects.filter((p) => showArchived || !p.archived).sort((a, b) => Number(favs.includes(b.id)) - Number(favs.includes(a.id)));
   return (
     // Design board "Project board" → Tasks navigation (240px card)
-    <nav className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface md:flex" aria-label="Tasks">
+    <nav className="hidden min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface md:flex" aria-label={t("tasks.title")}>
       <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
-        <h2 className="flex-1 text-[18px] leading-6 font-bold">Tasks</h2>
+        <h2 className="flex-1 text-[18px] leading-6 font-bold">{t("tasks.title")}</h2>
         {role !== "guest" && <NewTaskButton variant="icon" listen={false} />}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
-        {item("/tasks", "inbox", "My Tasks", mine)}
-        {item("/tasks/assigned", "send", "Assigned by me", assigned)}
-        {item("/tasks/review", "checks", "To review", review)}
-        {canManage && item("/tasks/automations", "zap", "Automations")}
-        <div className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">Projects</div>
+        {item("/tasks", "inbox", t("tasks.myTasks"), mine)}
+        {item("/tasks/assigned", "send", t("tasks.assignedByMe"), assigned)}
+        {item("/tasks/review", "checks", t("tasks.toReview"), review)}
+        {canManage && item("/tasks/automations", "zap", t("tasks.automations"))}
+        <div className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{t("tasks.projects")}</div>
         {list.map((p) => {
           const on = path.startsWith(`/tasks/p/${p.id}`);
           return (
@@ -108,21 +110,21 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
               className={`flex h-[34px] items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] ${on ? "bg-tint font-semibold text-brand-text" : "font-medium text-text hover:bg-hover"} ${p.archived ? "opacity-60" : ""}`}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color }} />
               <span className="flex-1 truncate">{p.name}</span>
-              {favs.includes(p.id) && <Icon name="star" size={12} strokeWidth={2} className="text-warning" aria-label="Favourite" />}
-              {p.visibility === "private" && <span title="Private" role="img" aria-label="Private" className="text-muted"><Icon name="lock" size={12} strokeWidth={2} /></span>}
+              {favs.includes(p.id) && <Icon name="star" size={12} strokeWidth={2} className="text-warning" aria-label={t("tasks.favourite")} />}
+              {p.visibility === "private" && <span title={t("tasks.private")} role="img" aria-label={t("tasks.private")} className="text-muted"><Icon name="lock" size={12} strokeWidth={2} /></span>}
               {p.visibility === "team" && <Icon name="users" size={13} className="text-muted" />}
             </Link>
           );
         })}
-        {!projects.length && <p className="px-2.5 text-[12px] text-muted">No projects yet.</p>}
+        {!projects.length && <p className="px-2.5 text-[12px] text-muted">{t("tasks.noProjects")}</p>}
         {role !== "guest" && (
           <button type="button" onClick={() => setNewProject(true)} className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] font-semibold text-brand-text hover:bg-hover">
-            <Icon name="plus" size={16} />New project
+            <Icon name="plus" size={16} /><span className="truncate">{t("tasks.newProject")}</span>
           </button>
         )}
-        {projects.some((p) => p.archived) && <button type="button" onClick={() => setShowArchived((s) => !s)} className="mt-1 px-2.5 text-[12px] text-muted">{showArchived ? "Hide archived" : "Show archived"}</button>}
+        {projects.some((p) => p.archived) && <button type="button" onClick={() => setShowArchived((s) => !s)} className="mt-1 px-2.5 text-[12px] text-muted">{showArchived ? t("tasks.hideArchived") : t("tasks.showArchived")}</button>}
       </div>
-      {canManage && <div className="border-t border-border p-2.5">{item("/tasks/dashboard", "monitor", "Manager dashboard")}</div>}
+      {canManage && <div className="border-t border-border p-2.5">{item("/tasks/dashboard", "monitor", t("tasks.managerDashboard"))}</div>}
       {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}
     </nav>
   );
@@ -131,6 +133,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
 /** Small tab bar for phones (the side menu is hidden there). */
 export function TasksMobileTabs() {
   const path = usePathname();
-  const t = (href: string, label: string) => <Link href={href} className={`rounded-full px-3 py-1 text-[13px] font-semibold ${path === href ? "bg-tint text-brand-text" : "text-text2"}`}>{label}</Link>;
-  return <div className="mb-3 flex gap-1 overflow-x-auto md:hidden">{t("/tasks", "Mine")}{t("/tasks/assigned", "Assigned by me")}{t("/tasks/review", "To review")}</div>;
+  const tr = useT();
+  const t = (href: string, label: string) => <Link href={href} className={`rounded-full px-3 py-1 text-[13px] font-semibold whitespace-nowrap ${path === href ? "bg-tint text-brand-text" : "text-text2"}`}>{label}</Link>;
+  return <div className="mb-3 flex gap-1 overflow-x-auto md:hidden">{t("/tasks", tr("tasks.mine"))}{t("/tasks/assigned", tr("tasks.assignedByMe"))}{t("/tasks/review", tr("tasks.toReview"))}</div>;
 }

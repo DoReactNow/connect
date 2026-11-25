@@ -4,9 +4,10 @@ import webpush from "web-push";
 import { Emitter } from "@socket.io/redis-emitter";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { firstUrl, inDnd, processMessageReminders, toPayloads, unreadBadge } from "@connect/db/chat";
+import { firstUrl, inDnd, processMessageReminders, processScheduledMessages, toPayloads, unreadBadge } from "@connect/db/chat";
 import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
+import { startExportWorker } from "./export";
 import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
@@ -14,6 +15,7 @@ import { getDb, schema, withOrg } from "@connect/db";
 import { eraseOverdueDeletions, pushAllowed } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import {
+  GIPHY_MEDIA_RE,
   installCrashLogging,
   logError,
   QueueName,
@@ -256,6 +258,7 @@ async function unfurl(messageId: string) {
   if (!msg || msg.deletedAt) return { skipped: true };
   const url = firstUrl(msg.body);
   if (!url) return { skipped: true };
+  if (GIPHY_MEDIA_RE.test(msg.body.trim())) return { skipped: "gif" }; // GIF messages show the picture itself
   const preview = await fetchPreview(url).catch(() => null);
   if (!preview) return { none: true };
   // Only if the message hasn't been edited to something else meanwhile
@@ -329,10 +332,24 @@ async function dailyDigest() {
   return { inApp: notificationIds.length, emails: sent };
 }
 
+/**
+ * Scheduled send (R2-1): post every due message as its author, like a normal send (live update, pushes, link
+ * previews). Not a member any more → not posted, marked failed, and the author gets a notification.
+ */
+async function scheduledSend() {
+  const r = await processScheduledMessages(db);
+  for (const id of r.notifications) await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 });
+  for (const e of r.emits) if (e.rooms.length) emitter.to(e.rooms).emit(e.event, e.payload);
+  for (const messageId of r.unfurl) await chatQueue.add("unfurl", { messageId }, { attempts: 2, backoff: { type: "fixed", delay: 5000 }, removeOnComplete: 200, removeOnFail: 200 });
+  if (r.sent || r.failed) console.log(`[worker] scheduled messages: ${r.sent} sent, ${r.failed} failed`);
+  return { sent: r.sent, failed: r.failed };
+}
+
 const chatWorker = new Worker(
   QueueName.Chat,
   async (job) => {
     if (job.name === "unfurl") return unfurl((job.data as { messageId: string }).messageId);
+    if (job.name === "scheduled-send") return scheduledSend();
     if (job.name === "digest") return digest();
     if (job.name === "daily-digest") return dailyDigest();
     return null;
@@ -341,6 +358,7 @@ const chatWorker = new Worker(
 );
 chatWorker.on("failed", (job, err) => logError("worker", "chat job failed", err, { jobId: job?.id, name: job?.name }));
 void chatQueue.upsertJobScheduler("chat-digest", { every: 5 * 60_000 }, { name: "digest", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+void chatQueue.upsertJobScheduler("scheduled-send", { every: 30_000 }, { name: "scheduled-send", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 void chatQueue.upsertJobScheduler("daily-digest", { every: 5 * 60_000 }, { name: "daily-digest", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 // Phase 6 integrations: outgoing webhooks (outbox) every 15 s; GST invoices for last month, checked daily.
@@ -371,7 +389,11 @@ void integrationsQueue.upsertJobScheduler("webhooks-deliver", { every: 15_000 },
 void integrationsQueue.upsertJobScheduler("erase-deletions-daily", { pattern: "45 3 * * *", tz: "Asia/Kolkata" }, { name: "erase-deletions", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 void integrationsQueue.upsertJobScheduler("invoices-daily", { pattern: "30 3 * * *", tz: "Asia/Kolkata" }, { name: "invoices", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
+// Round 2: Settings → Export → "Export everything" (ZIP into file storage, link valid 7 days) — ./export.ts
+const exportWorker = startExportWorker(connection, async (id) => void (await notifyQueue.add("deliver", { notificationId: id }, { attempts: 3, backoff: { type: "exponential", delay: 2000 }, removeOnComplete: 1000 })));
+
 const shutdown = async () => {
+  await exportWorker.close();
   await integrationsWorker.close();
   await chatWorker.close();
   await leadsWorker.close();

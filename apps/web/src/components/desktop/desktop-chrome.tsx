@@ -18,6 +18,7 @@ import { Logo } from "@/components/logo";
 import { useRealtime } from "@/components/realtime-provider";
 import { btn, field } from "@/components/ui";
 import { desktop, NOTIFICATIONS_CHANGED, rpc, setTopSpace, type DesktopCommand } from "./bridge";
+import { useT } from "@/lib/i18n/client";
 
 const WIN_BAR = 36;
 const POPOUT_BAR = 40;
@@ -27,11 +28,11 @@ const CSS = `
 .connect-drag button,.connect-drag a,.connect-nodrag{-webkit-app-region:no-drag}
 :root{--connect-top:calc(var(--connect-bar,0px) + var(--connect-banner,0px))}
 html[data-connect-shift] [data-app-root]{height:calc(100dvh - var(--connect-top));margin-top:var(--connect-top);transform:translateZ(0)}
-html[data-desktop="darwin"]:not([data-fullscreen]):not([data-popout]) nav[aria-label="Primary"]{padding-top:44px}
+html[data-desktop="darwin"]:not([data-fullscreen]):not([data-popout]) nav[data-rail]{padding-top:44px}
 html[data-desktop="darwin"]:not([data-fullscreen]):not([data-popout]) .connect-offline{padding-left:84px}
 html[data-popout] [data-app-root]>div>header:first-child{display:none}
 html[data-popout] [data-app-root] .fixed.top-14{top:0!important}
-html[data-popout] a[aria-label="Back to chats"]{display:none}
+html[data-popout] a[data-back-to-chats]{display:none}
 `;
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
@@ -88,6 +89,7 @@ function usePageTitle(meId: string) {
 }
 
 export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; name: string } }) {
+  const tr = useT();
   const router = useRouter();
   const { socket } = useRealtime();
   const [platform, setPlatform] = useState<string | null>(null); // null = normal browser
@@ -251,7 +253,7 @@ export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; 
           <button type="button" onClick={openPalette}
             className="inline-flex h-[26px] w-[420px] max-w-[40vw] items-center gap-2 rounded-md bg-surface px-2.5 text-[12px] text-muted shadow-[inset_0_0_0_1px_var(--c-border2)] hover:bg-hover">
             <Icon name="search" size={13} />
-            <span className="flex-1 truncate text-left">Search or jump to…</span>
+            <span className="flex-1 truncate text-left">{tr("nav.desktop.searchOrJump")}</span>
             <span>Ctrl K</span>
           </button>
           <span />
@@ -263,13 +265,13 @@ export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; 
         <div className={`connect-drag fixed inset-x-0 top-0 z-[60] flex h-10 items-center gap-2 border-b border-border bg-surface pr-2 select-none ${platform === "darwin" ? "pl-[84px]" : "pl-3"}`}>
           <span className="min-w-0 flex-1 truncate text-center text-[13px] font-semibold">{title}</span>
           {platform && desktop()?.setKeepOnTop && (
-            <button type="button" aria-pressed={keepOnTop} aria-label="Keep on top" title={keepOnTop ? "Stop keeping on top" : "Keep on top of other apps"}
+            <button type="button" aria-pressed={keepOnTop} aria-label={tr("nav.desktop.keepOnTop")} title={keepOnTop ? tr("nav.desktop.stopKeepOnTop") : tr("nav.desktop.keepOnTopTitle")}
               onClick={() => void desktop()!.setKeepOnTop!(!keepOnTop).then(setKeepOnTop)}
               className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${keepOnTop ? "bg-tint text-brand-text" : "text-text2 hover:bg-hover hover:text-text"}`}>
               <Icon name="pin" size={15} />
             </button>
           )}
-          <button type="button" aria-label="Return to main window" title="Return to main window"
+          <button type="button" aria-label={tr("nav.desktop.returnToMain")} title={tr("nav.desktop.returnToMain")}
             onClick={() => {
               const d = desktop();
               if (d?.returnToMain) return d.returnToMain(here());
@@ -289,6 +291,7 @@ export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; 
 
 /** Tray → Pause notifications → Custom… */
 function PauseDialog({ onClose }: { onClose: () => void }) {
+  const tr = useT();
   const pad = (n: number) => String(n).padStart(2, "0");
   const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const [value, setValue] = useState(() => local(new Date(Date.now() + 2 * 3600_000)));
@@ -304,14 +307,14 @@ function PauseDialog({ onClose }: { onClose: () => void }) {
       <form role="dialog" aria-modal="true" aria-labelledby="pause-title"
         onSubmit={(e) => { e.preventDefault(); if (!ok) return; desktop()?.pauseUntil?.(ts); onClose(); }}
         className="w-[360px] max-w-full rounded-lg border border-border bg-raised p-5 shadow-overlay">
-        <h2 id="pause-title" className="flex items-center gap-2 text-[16px] font-bold"><Icon name="pause" size={18} />Pause notifications</h2>
-        <p className="mt-1 text-[13px] text-text2">Desktop notifications stay quiet until then. Messages still arrive in Connect.</p>
-        <label htmlFor="pause-until" className="mt-4 block text-[13px] font-semibold">Until</label>
+        <h2 id="pause-title" className="flex items-center gap-2 text-[16px] font-bold"><Icon name="pause" size={18} />{tr("nav.desktop.pauseTitle")}</h2>
+        <p className="mt-1 text-[13px] text-text2">{tr("nav.desktop.pauseBody")}</p>
+        <label htmlFor="pause-until" className="mt-4 block text-[13px] font-semibold">{tr("nav.desktop.until")}</label>
         <input id="pause-until" type="datetime-local" autoFocus value={value} min={local(new Date())} onChange={(e) => setValue(e.target.value)} className={`${field} mt-1`} />
-        {!ok && <p className="mt-1 text-[12px] text-danger">Pick a time in the next 14 days.</p>}
+        {!ok && <p className="mt-1 text-[12px] text-danger">{tr("nav.desktop.pickTime")}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={`${btn.secondary} h-9 px-4 text-[13px]`}>Cancel</button>
-          <button type="submit" disabled={!ok} className={`${btn.primary} h-9 px-4 text-[13px]`}>Pause</button>
+          <button type="button" onClick={onClose} className={`${btn.secondary} h-9 px-4 text-[13px]`}>{tr("common.cancel")}</button>
+          <button type="submit" disabled={!ok} className={`${btn.primary} h-9 px-4 text-[13px]`}>{tr("nav.desktop.pause")}</button>
         </div>
       </form>
     </div>

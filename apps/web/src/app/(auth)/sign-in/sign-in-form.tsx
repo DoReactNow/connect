@@ -8,7 +8,7 @@ import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { safeNext } from "@/lib/next-path";
 
-export function SignInForm({ providers }: { providers: { google: boolean; microsoft: boolean } }) {
+export function SignInForm({ providers }: { providers: { google: boolean; microsoft: boolean; sso?: boolean } }) {
   const router = useRouter();
   const sp = useSearchParams();
   const next = safeNext(sp.get("next")); // e.g. back to an invite link
@@ -28,6 +28,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     setBusy(true);
     const { data, error } = await authClient.signIn.email({ email: clean, password });
     setBusy(false);
+    if (error && error.status === 403 && error.message) return setError(error.message); // e.g. "Your company signs in with single sign-on"
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : "Wrong email or password. No password yet? Use “Forgot password” to set one, or sign in with a code.");
     if (data && "twoFactorRedirect" in data) return router.push(`/sign-in/two-factor?next=${encodeURIComponent(next)}`); // two-step sign-in
     router.push(next);
@@ -52,7 +53,24 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
     if (error) setError(error.message ?? "Sign-in failed.");
   }
 
-  const anySocial = providers.google || providers.microsoft;
+  /** Single sign-on (R2-8): the work email's domain picks the company's identity provider, then we go there. */
+  async function withSso() {
+    setError(null);
+    const clean = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return setError("Enter your work email first, then choose Continue with SSO.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/sign-in/sso", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: clean, callbackURL: next, errorCallbackURL: "/sign-in?sso=failed" }) });
+      const data = (await res.json().catch(() => null)) as { url?: string; message?: string } | null;
+      if (res.ok && data?.url) return void (window.location.href = data.url);
+      setError(res.status === 404 || /provider/i.test(data?.message ?? "") ? "Single sign-on isn’t set up for that email’s company. Use a code or password instead." : (data?.message ?? "Couldn’t start single sign-on."));
+    } catch {
+      setError("Couldn’t reach Connect — check your connection.");
+    }
+    setBusy(false);
+  }
+
+  const anySocial = providers.google || providers.microsoft || Boolean(providers.sso);
 
   return (
     <>
@@ -80,6 +98,11 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
                 Continue with Microsoft
               </button>
             )}
+            {providers.sso && (
+              <button type="button" onClick={() => void withSso()} disabled={busy} className={`${btn.secondary} h-11 w-full gap-2.5 text-sm`}>
+                Continue with SSO
+              </button>
+            )}
           </div>
           <div role="separator" className="my-5 flex items-center gap-3 text-[12px] text-muted">
             <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
@@ -87,6 +110,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
         </>
       )}
 
+      {sp.get("sso") === "failed" && <p role="alert" className="mt-4 text-[13px] text-danger">Single sign-on didn’t finish. Try again, or ask your admin to check the set-up.</p>}
       {sp.get("reset") && <p role="status" className="mt-4 text-[13px] text-success">Password saved — sign in with it below.</p>}
       <form onSubmit={withPassword} className={anySocial ? "" : "mt-6"} noValidate>
         <label htmlFor="email" className="mb-1.5 block text-[13px] font-semibold">Work email</label>
