@@ -5,6 +5,9 @@ import { PLANS } from "@connect/db/billing";
 import { ORG_TEMPLATES } from "@connect/db/org-templates";
 import { platformOrgDetail, platformOrgs } from "@connect/db/platform";
 import { requirePlatformAdmin } from "@/lib/platform";
+import { eq } from "drizzle-orm";
+import { schema } from "@connect/db";
+import { OrgDomains } from "./domains";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +19,7 @@ export default async function PlatformOrgPage({ params }: { params: Promise<{ id
   const org = (await platformOrgs(db)).find((o) => o.id === decodeURIComponent(id));
   if (!org) notFound();
   const d = await platformOrgDetail(db, org.id);
+  const domains = (await db.select({ domain: schema.organizationDomains.domain }).from(schema.organizationDomains).where(eq(schema.organizationDomains.organizationId, org.id))).map((r) => r.domain).sort();
   const card = "rounded-2xl border border-border bg-surface p-4";
   const max = Math.max(1, ...d.weekly.map((w) => w.messages));
   const tpl = org.template && org.template in ORG_TEMPLATES ? ORG_TEMPLATES[org.template as keyof typeof ORG_TEMPLATES].label : org.template;
@@ -66,6 +70,12 @@ export default async function PlatformOrgPage({ params }: { params: Promise<{ id
           </ul>
         </section>
       </div>
+
+      <section className={card}>
+        <h2 className="text-[14px] font-bold">Company email domains</h2>
+        <p className="mb-3 text-[12px] text-text2">Anyone who signs in with an email at these domains joins {org.name} as a Member (admins can change their role later). Only you can add them here, because single sign-on trusts these domains too. Free email providers (Gmail, Outlook…) are refused.</p>
+        <OrgDomains orgId={org.id} domains={domains} />
+      </section>
 
       <section className={card}>
         <h2 className="mb-2 text-[14px] font-bold">Recent admin changes</h2>

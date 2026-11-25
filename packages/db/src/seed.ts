@@ -18,6 +18,7 @@ import { removeDemo, seedDemoChatExtras, seedDemoIntegrations, seedDemoWork } fr
 const db = getDb();
 const demo = process.argv.includes("--demo") || process.env.SEED_DEMO === "true";
 
+const JD_EXTRA_DOMAINS = ["tagoreautoparts.com"];
 const JD = { id: "org_jdfusion", name: "JD Fusion", slug: "jdfusion", domain: process.env.JDFUSION_STAFF_DOMAIN ?? "jdfusion.in" };
 const DEMO_ORG = { id: "org_demo", name: "Demo Company", slug: "demo" };
 
@@ -45,7 +46,8 @@ async function setFeatureIfMissing(organizationId: string, feature: string, enab
 
 async function base() {
   await db.insert(schema.organizations).values({ id: JD.id, name: JD.name, slug: JD.slug }).onConflictDoNothing();
-  await db.insert(schema.organizationDomains).values({ domain: JD.domain, organizationId: JD.id, defaultRole: "member" }).onConflictDoNothing();
+  // Company email domains: everyone with these addresses joins JD Fusion as a Member (Tagore Auto Parts staff, Amit 2026-11-26)
+  for (const domain of [JD.domain, ...JD_EXTRA_DOMAINS]) await db.insert(schema.organizationDomains).values({ domain, organizationId: JD.id, defaultRole: "member" }).onConflictDoNothing();
   await setFeatureIfMissing(JD.id, "leads", true); // Leads: JD Fusion only
   await setFeatureIfMissing(JD.id, "tasks", true);
   await setFeatureIfMissing(JD.id, "calls", false);

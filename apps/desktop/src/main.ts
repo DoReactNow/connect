@@ -14,7 +14,7 @@
  * commands, pop-out pin / return, update). The page side lives in apps/web/src/components/desktop/*.
  * App URL: CONNECT_URL env (open:local = http://localhost:3000), otherwise https://app.jdconnect.in.
  */
-import { app, BrowserWindow, Menu, Notification, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
+import { app, BrowserWindow, Menu, Notification, powerMonitor, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import os from "node:os";
@@ -1139,14 +1139,18 @@ function createMenu() {
 function restartToUpdate() {
   if (!updateReady) return;
   quitting = true;
-  autoUpdater.quitAndInstall();
+  // Windows: install quietly (no installer window) and open Connect again straight after
+  autoUpdater.quitAndInstall(true, true);
 }
 
 function setupUpdates() {
   if (!app.isPackaged || process.env.CONNECT_NO_UPDATE === "1") return;
   // Test builds ("dir" target) have no update feed file; installers (dmg/zip/nsis) do.
   if (!fs.existsSync(path.join(process.resourcesPath, "app-update.yml"))) return;
+  // Updates over the air (Windows + Linux; Mac once the app is signed): download in the background, install when
+  // Connect restarts or quits — nobody has to download an installer again.
   autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on("update-downloaded", (info) => {
     updateReady = info.version;
     refreshTray();
@@ -1160,7 +1164,8 @@ function setupUpdates() {
   });
   const check = () => void autoUpdater.checkForUpdates().catch(() => {});
   check();
-  setInterval(check, 4 * 3600_000);
+  setInterval(check, 3600_000); // every hour
+  powerMonitor.on("resume", check); // laptop opened again after sleep
 }
 
 ipcMain.on("connect:restart-to-update", restartToUpdate);

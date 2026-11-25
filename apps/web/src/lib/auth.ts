@@ -52,6 +52,11 @@ async function autoJoinByDomain(user: { id: string; email: string }) {
     where: and(eq(schema.members.organizationId, d.organizationId), eq(schema.members.userId, user.id)),
   });
   if (existing) return;
+  // Someone an admin removed doesn't come back just by signing in again
+  const removed = await db.query.auditLog.findFirst({
+    where: and(eq(schema.auditLog.organizationId, d.organizationId), eq(schema.auditLog.action, "member.removed"), eq(schema.auditLog.targetId, user.id)),
+  });
+  if (removed) return;
   await db.insert(schema.members).values({ id: crypto.randomUUID(), organizationId: d.organizationId, userId: user.id, role: d.defaultRole });
   await audit(db, { organizationId: d.organizationId, actorUserId: user.id, action: "member.joined", data: { via: "email-domain", domain } });
 }
@@ -207,7 +212,14 @@ export const auth = betterAuth({
         before: async (session) => {
           const s = session as typeof session & { activeOrganizationId?: string | null };
           if (s.activeOrganizationId) return;
-          return { data: { ...session, activeOrganizationId: await firstOrgOf(session.userId) } };
+          let orgId = await firstOrgOf(session.userId);
+          // Not in any organisation yet (e.g. signed in before their company domain was added): join by domain now
+          if (!orgId) {
+            const u = await db.query.users.findFirst({ where: eq(schema.users.id, session.userId), columns: { id: true, email: true } });
+            if (u) await autoJoinByDomain(u).catch((err) => logError("web", "auto-join failed", err, { userId: u.id }));
+            orgId = await firstOrgOf(session.userId);
+          }
+          return { data: { ...session, activeOrganizationId: orgId } };
         },
         after: async (session) => {
           const s = session as typeof session & { activeOrganizationId?: string | null };

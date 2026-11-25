@@ -99,7 +99,7 @@ export function AppRail(props: {
   );
   const guest = props.role === "guest";
   return (
-    <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1 overflow-y-auto border-r border-border bg-surface pt-3.5 pb-4 md:flex">
+    <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
       <OrgSwitcher current={props.org} variant="rail" />
       <span aria-hidden className="my-2 h-px w-7 bg-border" />
       {item("/", "home", t("nav.home"), on("/"))}
