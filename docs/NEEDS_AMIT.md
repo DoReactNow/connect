@@ -1,12 +1,15 @@
 # What's waiting on Amit
 
-## Round 3 (built 2026-11-26 — lead access, QA fixes, platform dashboard) — NOT deployed yet
-- **Go-ahead to deploy** to app.jdconnect.in (database change 0027 adds the lead access table; take the usual backup first).
-- **Managers now see only their team's leads** (your answer). A manager in **no team** sees only their own leads + unassigned ones — on the demo data that's Fatima. Put each manager in their team (Settings → Teams & locations) or give them their own rule in Settings → Lead access.
-- **Offices**: set each team's office and each person's office (profile) so "Location leads" and the Office filter work.
-- **Platform dashboard** `/platform`: opens for the `SEED_OWNER_EMAIL` account already. To add someone else, set GitHub variable `PLATFORM_ADMIN_EMAILS` (comma-separated). Turn on two-step sign-in for that account.
-- **Desktop 0.3.1** (security switches on): Mac copy in `builds/Connect-0.3.1-arm64.dmg` (unsigned, for your Mac). Windows / Linux get it when the desktop workflow runs after the push.
-- **Phone**: no store update needed for this round (JS-only change pushed with `ota.sh` after the website deploy). The duplicate-package warning from expo-doctor gets fixed with phone build 1.1.0.
+## Round 3 (2026-11-26) — all deployed and live
+Lead access (R3-1), QA round 3 fixes, platform dashboard `/platform` (R3-2), desktop security switches (R3-3, desktop 0.3.5),
+company email domains (R3-4: jdfusion.in + tagoreautoparts.com), desktop over-the-air updates (R3-5, Windows/Linux — tested,
+0.3.3 → 0.3.4 updated itself), platform owner in every channel and protected (R3-6), office network lock (R3-7 — switched
+**On** by Amit and tested with Kashish), delete organisation on `/platform`.
+Still open from this round:
+- Delete Kashish's two test organisations ("Testing", "kashish-industries") in `/platform` → company → Delete organisation.
+- Managers in **no team** see only their own + unassigned leads — put each manager in their team (Settings → Teams & locations).
+- Mac app: install `builds/Connect-0.3.5-arm64.dmg` by hand (Mac can't update itself until signed).
+- Phone: duplicate-package warning (expo-doctor) to fix with phone build 1.1.0.
 
 ## Round 2 (built 2026-11-25 — Steps 1–5 of docs/COMPARE_SLACK_CLIQ.md)
 Built and tested locally; see docs/DECISIONS.md R2-1…R2-11 for the defaults chosen (change any).

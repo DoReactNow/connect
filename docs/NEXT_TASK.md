@@ -1,4 +1,19 @@
-# Next task (recorded 2026-11-25, Amit)
+# Next task (recorded 2026-11-26, Amit): make Connect public on Android, iOS and Windows
+
+Amit: "we'll work on making the app live for public on android, ios and windows tomorrow."
+Start with `store/PUBLISH-CHECKLIST.md` and `store/SUBMIT-STEPS.md`, then `docs/NEEDS_AMIT.md`.
+- **Android / iOS:** new store builds (1.1.0: share-into-Connect, widgets, voice recording; fix the expo-doctor
+  duplicate packages first), store listings, reviewer login, privacy/support pages (`LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL`
+  GitHub variables), Play Console + App Store Connect (Amit signs in himself).
+- **Windows:** code-signing certificate (removes "Windows protected your PC"), public download page for the installer
+  (`https://app.jdconnect.in/desktop/updates/` already serves the latest), Microsoft Store optional.
+- **Public sign-up:** check sign-up → create organisation flow, billing switch, office network lock stays per-organisation.
+- One step at a time; ask before publishing anything to a store.
+
+---
+
+# Done 2026-11-26: desktop notifications as real Mac / Windows banners (desktop 0.3.5)
+
 
 ## Desktop notifications must appear like any other Mac / Windows app
 
