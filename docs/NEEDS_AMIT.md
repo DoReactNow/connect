@@ -1,4 +1,15 @@
-# What's waiting on Amit (Phases 4–6)
+# What's waiting on Amit
+
+## Round 2 (built 2026-11-25 — Steps 1–5 of docs/COMPARE_SLACK_CLIQ.md)
+Built and tested locally; see docs/DECISIONS.md R2-1…R2-11 for the defaults chosen (change any).
+- **Keys (GitHub → Settings → Secrets):** `GIPHY_API_KEY` (GIF button stays hidden without it — free key at developers.giphy.com), `ANTHROPIC_API_KEY` (Translate + AI catch-up stay hidden without it).
+- **SSO:** an identity provider app (Okta / Microsoft Entra / Google Workspace) — paste its metadata URL or issuer + client id/secret in Settings → Single sign-on. The email domain must be in the organisation's verified domains. Test in a private window before "Require SSO".
+- **Signed desktop builds:** Apple Developer ID (Mac build + Mac auto-update) and a Windows code-signing certificate (no "Windows protected your PC" warning). Windows auto-update works unsigned once the desktop workflow has run once after publishing.
+- **Phone build 1.1.0 (store update):** voice-message recording on the phone, "share into Connect" from other apps, and home-screen widgets need native code → a new store build. Everything else reached phones as an over-the-air update.
+- **Hindi wording:** a native Hindi speaker should read through the app once (Settings → Appearance → Language). Admin settings pages, emails and push text are still English (R2-11).
+- **Accent colours:** Rose looks like the red used for errors — swap it if you prefer.
+
+## Earlier (Phases 4–6)
 
 **App Store / Google Play (2026-11-25):** everything that needs you is in `store/PUBLISH-CHECKLIST.md` — server contact details (`LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL`), the reviewer login, new phone builds, then the two store consoles.
 
