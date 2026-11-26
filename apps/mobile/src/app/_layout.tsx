@@ -76,12 +76,15 @@ function Root({ themeReady }: { themeReady: boolean }) {
   const { data: session, isPending, refetch } = authClient.useSession();
   const [blocked, setBlocked] = useState(false);
   const [needs2fa, setNeeds2fa] = useState(false); // the org requires two-step sign-in and it isn't set up
+  const [noOrg, setNoOrg] = useState(false); // signed in but not in an organisation yet → Get started
   useEffect(
     () =>
       onAccessChange((s) => {
         if (s === "blocked") setBlocked(true);
         else if (s === "needs-2fa") setNeeds2fa(true);
         else if (s === "2fa-done") setNeeds2fa(false); // only the set-up screen clears this, so it can show backup codes first
+        else if (s === "no-org") setNoOrg(true);
+        else if (s === "org-ready") setNoOrg(false);
         else if (s === "signed-out") void refetch();
         else setBlocked(false);
       }),
@@ -109,10 +112,13 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <Stack.Protected guard={signedIn && !blocked && needsName}>
         <Stack.Screen name="your-name" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !blocked && !needsName && needs2fa}>
+      <Stack.Protected guard={signedIn && !blocked && !needsName && noOrg}>
+        <Stack.Screen name="start" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !blocked && !needsName && !noOrg && needs2fa}>
         <Stack.Screen name="setup-2fa" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !blocked && !needsName && !needs2fa}>
+      <Stack.Protected guard={signedIn && !blocked && !needsName && !noOrg && !needs2fa}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="thread/[id]" />
@@ -142,7 +148,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <ThemeProvider value={navTheme(scheme)}>
         <StatusBar key={scheme} style={scheme === "dark" ? "light" : "dark"} />
         {signedIn ? (
-          <MeProvider userId={session.user.id} key={`${session.session.id}:${blocked ? "blocked" : needs2fa ? "2fa" : "ok"}`}>
+          <MeProvider userId={session.user.id} key={`${session.session.id}:${blocked ? "blocked" : noOrg ? "noorg" : needs2fa ? "2fa" : "ok"}`}>
             <RealtimeProvider>
               <SignedIn>{stack}</SignedIn>
             </RealtimeProvider>

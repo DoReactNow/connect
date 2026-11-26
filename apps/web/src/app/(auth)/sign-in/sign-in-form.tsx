@@ -8,12 +8,14 @@ import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { safeNext } from "@/lib/next-path";
 
-export function SignInForm({ providers }: { providers: { google: boolean; microsoft: boolean; sso?: boolean } }) {
+export function SignInForm({ providers, mode = "signin" }: { providers: { google: boolean; microsoft: boolean; sso?: boolean }; mode?: "signin" | "signup" }) {
   const router = useRouter();
   const sp = useSearchParams();
-  const next = safeNext(sp.get("next")); // e.g. back to an invite link
-  const fromInvite = next.startsWith("/invite/") || next.startsWith("/join/"); // emailed invite or the org invite link
-  const creating = next === "/create-organisation";
+  const asked = safeNext(sp.get("next")); // e.g. back to an invite link
+  const fromInvite = asked.startsWith("/invite/") || asked.startsWith("/join/"); // emailed invite or the org invite link
+  // Sign up (2026-11-26): email → code → first + last name → /start (join your company or create one)
+  const signup = mode === "signup" || asked === "/create-organisation";
+  const next = signup && !fromInvite ? "/start" : asked;
   const [email, setEmail] = useState(sp.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +57,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
 
   async function social(provider: "google" | "microsoft") {
     setError(null);
-    const { error } = await authClient.signIn.social({ provider, callbackURL: "/" });
+    const { error } = await authClient.signIn.social({ provider, callbackURL: signup ? "/start" : "/" });
     if (error) setError(error.message ?? "Sign-in failed.");
   }
 
@@ -81,9 +83,16 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
   return (
     <>
       <Logo size={36} />
-      <h1 className="mt-7 mb-1.5 text-[24px] leading-[30px] font-bold">Sign in to Connect</h1>
+      {/* First screen: two clear choices */}
+      {!fromInvite && (
+        <div role="tablist" aria-label="Sign in or sign up" className="mt-6 grid grid-cols-2 gap-1 rounded-xl bg-hover p-1">
+          <Link role="tab" aria-selected={!signup} href={`/sign-in${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${!signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign in</Link>
+          <Link role="tab" aria-selected={signup} href={`/sign-up${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign up</Link>
+        </div>
+      )}
+      <h1 className="mt-6 mb-1.5 text-[24px] leading-[30px] font-bold">{signup ? "Create your Connect account" : fromInvite ? "Sign in to join your team" : "Welcome back"}</h1>
       <p className="text-[13px] leading-[19px] text-text2">
-        {creating ? "Enter your work email. We’ll send a code, then you can set up your organisation." : "Chat and tasks for your whole team."}
+        {signup ? "Use your work email — we’ll send you a 6-digit code. No password needed. If your company is already on Connect, you’ll join it next." : "Chat, tasks and leads for your whole team."}
       </p>
 
       {anySocial && (
@@ -92,7 +101,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
             {providers.google && (
               <button type="button" onClick={() => social("google")} className={`${btn.secondary} h-11 w-full gap-2.5 text-sm`}>
                 <span aria-hidden className="inline-block h-[18px] w-[18px] rounded-full" style={{ background: "conic-gradient(#EA4335 0 25%, #FBBC05 0 50%, #34A853 0 75%, #4285F4 0)" }} />
-                Continue with Google
+                {signup ? "Sign up with Google" : "Continue with Google"}
               </button>
             )}
             {providers.microsoft && (
@@ -101,7 +110,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
                   <span className="h-2 w-2 bg-[#F25022]" /><span className="h-2 w-2 bg-[#7FBA00]" />
                   <span className="h-2 w-2 bg-[#00A4EF]" /><span className="h-2 w-2 bg-[#FFB900]" />
                 </span>
-                Continue with Microsoft
+                {signup ? "Sign up with Microsoft" : "Continue with Microsoft"}
               </button>
             )}
             {providers.sso && (
@@ -133,7 +142,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
           aria-describedby={error ? "email-error" : undefined}
         />
         {/* Arriving from an invite: the invite promised a code, so skip the password box */}
-        {!fromInvite && (
+        {!fromInvite && !signup && (
           <>
             <div className="mt-3 mb-1.5 flex items-baseline justify-between">
               <label htmlFor="password" className="text-[13px] font-semibold">Password</label>
@@ -144,7 +153,7 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
         )}
         {error && <p id="email-error" role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
         <button type="submit" disabled={busy} className={`${btn.primary} mt-3 h-11 w-full text-sm`}>
-          {busy ? "Please wait…" : password ? "Sign in" : "Send code"}
+          {busy ? "Please wait…" : signup ? "Continue" : password ? "Sign in" : "Send code"}
         </button>
         {password && (
           <button type="button" onClick={() => void sendCode()} disabled={busy} className={`${btn.ghost} mt-2 h-10 w-full text-[13px]`}>Send a code instead</button>
@@ -152,10 +161,10 @@ export function SignInForm({ providers }: { providers: { google: boolean; micros
       </form>
       {!fromInvite && (
         <p className="mt-5 text-center text-[14px] text-text2">
-          {creating ? (
-            <>Already have an organisation? <Link href="/sign-in" className="font-bold text-brand-text hover:underline">Sign in</Link></>
+          {signup ? (
+            <>Already have an account? <Link href="/sign-in" className="font-bold text-brand-text hover:underline">Sign in</Link></>
           ) : (
-            <>New here? <Link href={`/sign-in?next=${encodeURIComponent("/create-organisation")}${email ? `&email=${encodeURIComponent(email.trim())}` : ""}`} className="font-bold text-brand-text hover:underline">Create an organisation</Link></>
+            <>New to Connect? <Link href={`/sign-up${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className="font-bold text-brand-text hover:underline">Create an account</Link></>
           )}
         </p>
       )}

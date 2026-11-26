@@ -54,10 +54,13 @@ export async function apiAuth(opts: { allowMissing2fa?: boolean } = {}) {
   const h = await headers();
   await expireIfIdle(h); // org's session timeout (Settings → Security)
   const s = await auth.api.getSession({ headers: h });
-  const orgId = s?.session.activeOrganizationId;
-  if (!s || !orgId) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!s) return Response.json({ error: "unauthorized" }, { status: 401 });
+  // Signed in but not in an organisation yet: the phone shows "Join your company / create one" (/api/m/start)
+  const noOrg = () => Response.json({ error: "You're not in an organisation yet", code: "no_org" }, { status: 403 });
+  const orgId = s.session.activeOrganizationId;
+  if (!orgId) return noOrg();
   const m = await getDb().query.members.findFirst({ where: and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, s.user.id)) });
-  if (!m) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!m) return noOrg();
   if (m.deactivatedAt) return Response.json({ error: "Your access to this organisation is switched off. Ask an admin to reactivate you." }, { status: 403 });
   if (!s.user.twoFactorEnabled && !opts.allowMissing2fa) {
     const st = await getDb().query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, orgId), columns: { require2fa: true } });

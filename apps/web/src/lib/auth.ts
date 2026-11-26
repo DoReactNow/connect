@@ -43,25 +43,6 @@ async function firstOrgOf(userId: string): Promise<string | null> {
   return m?.organizationId ?? null;
 }
 
-/** Staff whose email domain is registered to an org (jdfusion.in → JD Fusion) join it automatically. */
-async function autoJoinByDomain(user: { id: string; email: string }) {
-  const domain = user.email.split("@")[1]?.toLowerCase();
-  if (!domain) return;
-  const d = await db.query.organizationDomains.findFirst({ where: eq(schema.organizationDomains.domain, domain) });
-  if (!d) return;
-  const existing = await db.query.members.findFirst({
-    where: and(eq(schema.members.organizationId, d.organizationId), eq(schema.members.userId, user.id)),
-  });
-  if (existing) return;
-  // Someone an admin removed doesn't come back just by signing in again
-  const removed = await db.query.auditLog.findFirst({
-    where: and(eq(schema.auditLog.organizationId, d.organizationId), eq(schema.auditLog.action, "member.removed"), eq(schema.auditLog.targetId, user.id)),
-  });
-  if (removed) return;
-  await db.insert(schema.members).values({ id: crypto.randomUUID(), organizationId: d.organizationId, userId: user.id, role: d.defaultRole });
-  await audit(db, { organizationId: d.organizationId, actorUserId: user.id, action: "member.joined", data: { via: "email-domain", domain } });
-}
-
 /**
  * Two-step sign-in (Phase 6): authenticator app (TOTP) + 10 backup codes. Better Auth asks for the code after a
  * password sign-in; we also ask after an email-code sign-in (same hook, one more path). Google / Microsoft sign-ins
@@ -183,7 +164,7 @@ export const auth = betterAuth({
       roles,
       allowUserToCreateOrganization: false, // orgs are created by seed/admin until self-serve sign-up (Phase 6)
     }),
-    // SAML / OIDC single sign-on (R2-8). New people join their org through autoJoinByDomain (organization_domains),
+    // SAML / OIDC single sign-on (R2-8). New people join their org on /start (company domain → "Join", organization_domains),
     // not the plugin's own provisioning, so the default role and audit log stay the same as for email sign-ups.
     sso({ organizationProvisioning: { disabled: true }, providersLimit: 20 }),
     nextCookies(), // must be last
@@ -210,30 +191,13 @@ export const auth = betterAuth({
     }),
   },
   databaseHooks: {
-    user: {
-      create: {
-        after: async (user) => {
-          try {
-            await autoJoinByDomain(user);
-          } catch (err) {
-            logError("web", "auto-join failed", err, { userId: user.id });
-          }
-        },
-      },
-    },
     session: {
       create: {
         before: async (session) => {
           const s = session as typeof session & { activeOrganizationId?: string | null };
           if (s.activeOrganizationId) return;
-          let orgId = await firstOrgOf(session.userId);
-          // Not in any organisation yet (e.g. signed in before their company domain was added): join by domain now
-          if (!orgId) {
-            const u = await db.query.users.findFirst({ where: eq(schema.users.id, session.userId), columns: { id: true, email: true } });
-            if (u) await autoJoinByDomain(u).catch((err) => logError("web", "auto-join failed", err, { userId: u.id }));
-            orgId = await firstOrgOf(session.userId);
-          }
-          return { data: { ...session, activeOrganizationId: orgId } };
+          // Not in an organisation yet → the app sends them to /start ("Join JD Fusion" / create one)
+          return { data: { ...session, activeOrganizationId: await firstOrgOf(session.userId) } };
         },
         after: async (session) => {
           const s = session as typeof session & { activeOrganizationId?: string | null };

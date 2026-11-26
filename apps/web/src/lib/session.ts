@@ -41,14 +41,14 @@ export async function requireOrg(opts: { allowMissing2fa?: boolean } = {}) {
     member = await db.query.members.findFirst({ where: and(eq(schema.members.userId, s.user.id), isNull(schema.members.deactivatedAt)), orderBy: asc(schema.members.createdAt) });
     if (!member) {
       await enforceOfficeLock(s.user, null, s.session.id); // office network: no "create your own organisation" page
-      redirect("/no-organisation");
+      redirect("/start"); // Get started: join your company or create one
     }
     orgId = member.organizationId;
     await db.update(schema.sessions).set({ activeOrganizationId: orgId }).where(eq(schema.sessions.id, s.session.id));
   }
 
   const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, member.organizationId) });
-  if (!org) redirect("/no-organisation");
+  if (!org) redirect("/start");
   await enforceOfficeLock(s.user, org.id, s.session.id); // office network lock (Settings → Access)
   await enforceIp(org.id, s.user.id, member.role); // IP access rules (Settings → Access)
   if (!opts.allowMissing2fa && (await twoFactorMissing(org.id, s.user))) redirect("/setup-2fa");

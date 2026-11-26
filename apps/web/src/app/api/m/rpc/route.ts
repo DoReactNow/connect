@@ -17,6 +17,7 @@ import * as account from "@/app/account-actions";
 import * as status from "@/app/(app)/status-actions";
 import * as bookmarks from "@/app/(app)/chat/bookmark-actions";
 import * as appearance from "@/app/(app)/settings/appearance-actions";
+import { auth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -120,11 +121,18 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.accent": appearance.saveAccent, // ("indigo" | "blue" | "green" | "amber" | "rose")
 };
 
+const SESSION_ONLY = new Set(["me.name"]);
+
 export async function POST(req: Request) {
   if (!req.headers.get("content-type")?.includes("application/json")) return Response.json({ error: "JSON only" }, { status: 415 });
-  const a = await apiAuth();
-  if (a instanceof Response) return a;
   const body = (await req.json().catch(() => null)) as { action?: string; args?: unknown[] } | null;
+  // Saving your name works before you're in an organisation (phone "What's your name?" comes first)
+  if (body?.action && SESSION_ONLY.has(body.action)) {
+    if (!(await auth.api.getSession({ headers: req.headers }))) return Response.json({ error: "unauthorized" }, { status: 401 });
+  } else {
+    const a = await apiAuth();
+    if (a instanceof Response) return a;
+  }
   const fn = body?.action ? ACTIONS[body.action] : undefined;
   if (!fn || !Object.hasOwn(ACTIONS, body!.action!)) return Response.json({ error: "Unknown action" }, { status: 404 });
   const args = Array.isArray(body!.args) ? body!.args : [];

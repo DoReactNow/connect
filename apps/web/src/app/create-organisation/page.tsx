@@ -9,8 +9,10 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Create organisation · Connect" };
 
 /** Self-serve: any signed-in person can create an organisation (OrgWizard 1–4). */
-export default async function CreateOrganisationPage() {
+export default async function CreateOrganisationPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
   const { user } = await requireSession();
+  // Ask once first: if your company is already on Connect (or you're already in one), /start offers that instead
+  if ((await searchParams).new !== "1") redirect("/start?from=create");
   // Office network lock: no new organisations from a locked office network
   const office = await officeLockNow({ userId: user.id, email: user.email });
   if (!officeAllowsNewOrg(office.lock)) redirect(office.lock.locked && office.lock.allowedOrgIds.length ? "/" : "/blocked?r=office");
