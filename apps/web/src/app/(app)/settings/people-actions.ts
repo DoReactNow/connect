@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
-import {
+import { deleteUser,
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
   revokeInvite, signOutEverywhere, updateInviteLink, erasePersonalData, hasPermission, type Actor, type CsvUserRow, type InviteLink,
 } from "@connect/db/people";
@@ -161,6 +161,12 @@ export async function removeMemberAction(userId: string): Promise<R> {
     await removeMember(getDb(), ctx.org.id, actor, userId);
     return "Removed from the organisation.";
   });
+}
+
+/** Settings → Members → Delete user: remove from this organisation and, if it's their only one, delete the account. */
+export async function deleteUserAction(userId: string): Promise<R> {
+  const { ctx, actor } = await ctxFor("members.manage");
+  return attempt(async () => ((await deleteUser(getDb(), ctx.org.id, actor, String(userId))) === "deleted" ? "User deleted. Their old messages and tasks now show as “Deleted user”." : "Removed from the organisation. They also use another organisation, so their account stays there."));
 }
 
 /** Finish a "Delete my account" request: remove the person's personal data (their messages and tasks stay). */

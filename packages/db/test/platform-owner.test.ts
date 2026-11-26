@@ -55,3 +55,15 @@ test("nobody can remove, deactivate or change the platform owner", async () => {
   await deactivateMember(db, A, actor, b);
   assert.ok((await db.query.members.findFirst({ where: eq(schema.members.id, `${b}m`) }))!.deactivatedAt);
 });
+
+test("Delete user: account erased and membership gone; the platform owner can't be deleted", async () => {
+  const { deleteUser } = await import("../src/people/account-deletion");
+  const actor = { userId: admin, role: "owner" };
+  await assert.rejects(deleteUser(db, A, actor, boss), /platform owner/);
+  // b was deactivated by the previous test and is only in A → full delete
+  assert.equal(await deleteUser(db, A, actor, b), "deleted");
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, b) });
+  assert.equal(u!.name, "Deleted user");
+  assert.match(u!.email, /@deleted\.invalid$/);
+  assert.equal(await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, A), eq(schema.members.userId, b)) }), undefined);
+});

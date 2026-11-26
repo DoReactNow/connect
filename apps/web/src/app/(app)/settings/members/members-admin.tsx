@@ -9,7 +9,7 @@ import { Avatar, Eyebrow, PageHead, Pill, type Tone } from "@/components/setting
 import { btn, card, fieldBase } from "@/components/ui";
 import { assignRoleAction } from "../admin-actions";
 import {
-  bulkMembersAction, changeRoleAction, erasePersonalDataAction, removeMemberAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
+  bulkMembersAction, changeRoleAction, deleteUserAction, erasePersonalDataAction, resendInviteAction, resetTwoFactorAction, revokeInviteAction, setActiveAction, signOutMemberAction,
   type InviteLinkState,
 } from "../people-actions";
 import { CsvImport } from "./csv-import";
@@ -368,7 +368,14 @@ function MemberDrawer({ m, tz, meId, orgName, canTouch, assignable, customRoles,
                 <button type="button" disabled={pending || !m.twoFactor} className={`${btn.secondary} h-9 px-3 text-[13px]`} onClick={() => run(() => resetTwoFactorAction(m.userId), `Remove ${m.name}’s two-step sign-in? Use this when they’ve lost their phone.`)}>Reset 2FA</button>
                 <button type="button" disabled={pending} className={`${btn.secondary} h-9 px-3 text-[13px]`} onClick={() => run(() => signOutMemberAction(m.userId), `Sign ${m.name} out of all devices?`)}>Sign out of all devices</button>
               </div>
-              <button type="button" disabled={pending} className="mt-4 text-[13px] font-semibold text-danger hover:underline" onClick={() => run(() => removeMemberAction(m.userId), `Remove ${m.name} from ${orgName}? They leave every channel and team. Their past messages and tasks stay. To come back they need a new invite.`, onClose)}>Remove from organisation</button>
+              <Eyebrow className="mt-[18px] mb-2">Remove</Eyebrow>
+              <div className="flex flex-col gap-2 rounded-xl border border-danger/30 p-3">
+                <p className="text-[12px] text-text2"><strong className="text-text">Deactivate</strong> (below) if they might come back. <strong className="text-text">Delete user</strong> removes them for good: their account (name, email, password, sign-ins, phones) is deleted; their past messages and tasks stay as “Deleted user”.</p>
+                <button type="button" disabled={pending} className={`${btn.secondary} h-9 self-start px-3 text-[13px] font-semibold text-danger`}
+                  onClick={() => run(() => deleteUserAction(m.userId), `Delete ${m.name}? They’re removed from ${orgName} and every channel and team, and their account is deleted (name, email, password, sign-ins, phones). Their past messages and tasks stay, shown as “Deleted user”. This can’t be undone.`, onClose)}>
+                  Delete user
+                </button>
+              </div>
             </>
           ) : (
             <p className="mt-4 text-[13px] text-text2">{m.platformOwner ? (m.userId === meId ? "You’re Connect’s platform owner: nobody can remove you, change your role or sign you out, and you’re in every channel." : "Connect’s platform owner — can’t be removed or changed, and is in every channel.") : m.userId === meId ? "This is you — another admin can change your role or access." : "Only an owner can change another owner."}</p>

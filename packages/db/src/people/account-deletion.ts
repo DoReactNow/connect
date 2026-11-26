@@ -152,3 +152,27 @@ export async function eraseOverdueDeletions(db: Db, now = new Date()) {
   }
   return n;
 }
+
+/**
+ * Settings → Members → "Delete user" (Amit 2026-11-26). Owners/admins (same rules as Remove; never the platform
+ * owner, never yourself):
+ *  - they also use another organisation → just removed from this one (their account stays for the other);
+ *  - otherwise → removed and their account deleted: name becomes "Deleted user", email / password / sign-ins /
+ *    phones / profile gone (erasePersonalData). Past messages and tasks stay. Their email can sign up again fresh.
+ */
+export async function deleteUser(db: Db, orgId: string, actor: { userId: string; role: string; ip?: string | null }, userId: string): Promise<"removed" | "deleted"> {
+  const { deactivateMember, removeMember } = await import("./core");
+  const elsewhere = await db.query.members.findFirst({
+    where: and(eq(schema.members.userId, userId), isNull(schema.members.deactivatedAt), sql`${schema.members.organizationId} <> ${orgId}`),
+  });
+  if (elsewhere) {
+    await removeMember(db, orgId, actor, userId); // all the usual checks
+    return "removed";
+  }
+  await deactivateMember(db, orgId, actor, userId); // permissions, platform owner, last owner — throws if not allowed
+  await erasePersonalData(db, userId, { orgId, actorUserId: actor.userId });
+  await withOrg(orgId, (tx) => tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.organizationId, orgId), eq(schema.conversationMembers.userId, userId))));
+  await db.delete(schema.members).where(and(eq(schema.members.organizationId, orgId), eq(schema.members.userId, userId)));
+  await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.deleted", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null });
+  return "deleted";
+}
