@@ -14,6 +14,7 @@ import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema, withOrg } from "@connect/db";
 import { eraseOverdueDeletions, pushAllowed } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
+import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 import {
   GIPHY_MEDIA_RE,
   installCrashLogging,
@@ -300,11 +301,22 @@ async function digest() {
   for (const [, items] of byUser) {
     const lines = items.slice(0, 20).map((i) => `• ${i.n.title}\n  ${i.n.body ?? ""}\n  ${appUrl}${i.n.url ?? ""}`);
     try {
+      const first = (items[0]!.name || "").split(" ")[0] ?? "";
       await mailer.sendMail({
-        from: process.env.EMAIL_FROM ?? process.env.SMTP_USER,
+        from: emailFrom(),
         to: items[0]!.email,
         subject: `${items.length} unread ${items.length === 1 ? "message" : "messages"} for you on Connect`,
         text: `Hi ${items[0]!.name || ""},\n\nYou have unread mentions or direct messages:\n\n${lines.join("\n\n")}\n\nOpen Connect: ${appUrl}/chat\nTurn these emails off in Settings → Notifications.`,
+        html: renderEmail({
+          preheader: `${items.length} unread ${items.length === 1 ? "message" : "messages"} waiting for you`,
+          heading: `${items.length} unread ${items.length === 1 ? "message" : "messages"}`,
+          intro: `Hi ${escapeHtml(first)}, these mentions and direct messages are waiting for you:<br><br>${items
+            .slice(0, 10)
+            .map((i) => `<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #E6E8EF;border-radius:10px"><strong>${escapeHtml(i.n.title)}</strong>${i.n.body ? `<br><span style="color:#5A6275">${escapeHtml(i.n.body)}</span>` : ""}</div>`)
+            .join("")}`,
+          button: { label: "Open Connect", url: `${appUrl}/chat` },
+          reason: "You get this when messages stay unread for 2 hours. Turn it off in Settings → Notifications.",
+        }, appUrl),
       });
       await db.update(schema.notifications).set({ emailedAt: new Date() }).where(inArray(schema.notifications.id, items.map((i) => i.n.id)));
     } catch (err) {
@@ -323,7 +335,13 @@ async function dailyDigest() {
   if (mailer)
     for (const e of emails) {
       try {
-        await mailer.sendMail({ from: process.env.EMAIL_FROM ?? process.env.SMTP_USER, to: e.email, subject: `Your Connect digest: ${e.content.body}`, text: e.content.text });
+        await mailer.sendMail({
+          from: emailFrom(),
+          to: e.email,
+          subject: `Your Connect digest: ${e.content.body}`,
+          text: e.content.text,
+          html: renderEmail({ preheader: e.content.body, heading: "Your daily digest", intro: escapeHtml(e.content.text).replace(/\n/g, "<br>"), button: { label: "Open Connect", url: appUrl }, reason: "You chose a daily digest by email. Change it on Home → Daily digest." }, appUrl),
+        });
         sent++;
       } catch (err) {
         logError("worker", "daily digest email failed", err, { userId: e.userId });

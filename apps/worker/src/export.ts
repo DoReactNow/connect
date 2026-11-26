@@ -15,6 +15,7 @@ import nodemailer from "nodemailer";
 import { getDb, schema } from "@connect/db";
 import { collectExport, EXPORT_LINK_DAYS, EXPORT_QUEUE, exportFileKey, markExport, notifyExportReady } from "@connect/db/people";
 import { logError } from "@connect/shared";
+import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 
 // Same folder as the website's file storage. Dev: the web app runs in apps/web, so default to its .data/files.
 const filesRoot = () => path.resolve(process.env.FILES_DIR ?? path.join(process.cwd(), "../web/.data/files"));
@@ -82,13 +83,18 @@ async function emailRequester(userId: string | null, orgId: string, url: string,
   ]);
   if (!u) return;
   try {
+    const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
+    const orgName = org?.name ?? "your workspace";
     await mailer.sendMail({
-      from: process.env.EMAIL_FROM ?? process.env.SMTP_USER,
+      from: emailFrom(),
       to: u.email,
       subject: ok ? `Your ${org?.name ?? "Connect"} export is ready` : `Your ${org?.name ?? "Connect"} export failed`,
       text: ok
-        ? `Hi ${u.name || ""},\n\nThe full export of ${org?.name ?? "your workspace"} is ready. Download it here (sign in first) within ${EXPORT_LINK_DAYS} days:\n\n${url}\n\nIt contains every channel, the direct messages you can see, tasks, leads and members. Keep it somewhere safe — it holds private company data.`
-        : `Hi ${u.name || ""},\n\nThe export of ${org?.name ?? "your workspace"} didn't finish. Try again from ${url}.`,
+        ? `Hi ${u.name || ""},\n\nThe full export of ${orgName} is ready. Download it here (sign in first) within ${EXPORT_LINK_DAYS} days:\n\n${url}\n\nIt contains every channel, the direct messages you can see, tasks, leads and members. Keep it somewhere safe — it holds private company data.`
+        : `Hi ${u.name || ""},\n\nThe export of ${orgName} didn't finish. Try again from ${url}.`,
+      html: ok
+        ? renderEmail({ preheader: `Your ${orgName} export is ready to download.`, heading: "Your export is ready", intro: `The full export of <strong>${escapeHtml(orgName)}</strong> is ready — every channel, the direct messages you can see, tasks, leads and members.`, button: { label: "Download export", url }, note: `The link works for ${EXPORT_LINK_DAYS} days (sign in first). Keep the file somewhere safe — it holds private company data.`, reason: "You asked for this export in Settings → Export data." }, base || undefined)
+        : renderEmail({ preheader: `Your ${orgName} export didn't finish.`, heading: "Your export didn’t finish", intro: `The export of <strong>${escapeHtml(orgName)}</strong> didn’t finish. Please try again.`, button: { label: "Try again", url }, reason: "You asked for this export in Settings → Export data." }, base || undefined),
     });
   } catch (err) {
     logError("worker", "export email failed", err);

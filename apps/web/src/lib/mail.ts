@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 
 /** True when real SMTP settings are present (Gmail app password set). */
 export function smtpConfigured(): boolean {
@@ -27,30 +28,37 @@ export async function sendMail(msg: { to: string; subject: string; text: string;
     console.log(`\n[mail] NOT SENT (SMTP not configured) → ${msg.to}\n[mail] ${msg.subject}\n[mail] ${msg.devNote ?? msg.text}\n`);
     return;
   }
-  await getTransport().sendMail({ from: process.env.EMAIL_FROM ?? process.env.SMTP_USER, ...msg });
+  // Always "Connect <address>" — the name shows in the inbox even if EMAIL_FROM is only an address
+  await getTransport().sendMail({ from: emailFrom(), replyTo: process.env.SUPPORT_EMAIL || undefined, ...msg });
 }
 
 export function signInCodeEmail(code: string) {
-  const text = `Your Connect sign-in code is ${code}\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#141824">
-  <p>Your Connect sign-in code is</p>
-  <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p>
-  <p style="color:#5A6275">It expires in 10 minutes. If you didn't ask for it, you can ignore this email.</p>
-</div>`;
+  const text = `Your Connect sign-in code is ${code}\n\nEnter it on the sign-in screen. It expires in 10 minutes.\n\nIf you didn't try to sign in, you can ignore this email — nobody can get in without this code.\n\nConnect · ${appUrl("")}`;
+  const html = renderEmail({
+    preheader: `${code} is your sign-in code. It expires in 10 minutes.`,
+    heading: "Your sign-in code",
+    intro: "Enter this code on the Connect sign-in screen to continue.",
+    code,
+    note: "It expires in 10 minutes. If you didn’t try to sign in, you can ignore this email — nobody can get in without this code.",
+    reason: "You’re getting this because someone asked to sign in to Connect with this email address.",
+  }, appUrl(""));
   return { subject: `${code} is your Connect sign-in code`, text, html, devNote: `CODE: ${code}` };
 }
 
 export function passwordResetCodeEmail(code: string) {
-  const text = `Your Connect password code is ${code}\n\nEnter it with your new password. It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#141824">
-  <p>Use this code to set your Connect password</p>
-  <p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p>
-  <p style="color:#5A6275">It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.</p>
-</div>`;
+  const text = `Your Connect password code is ${code}\n\nEnter it with your new password. It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.\n\nConnect · ${appUrl("")}`;
+  const html = renderEmail({
+    preheader: `${code} — use it to set your Connect password.`,
+    heading: "Set your password",
+    intro: "Enter this code together with your new password.",
+    code,
+    note: "It expires in 10 minutes. If you didn’t ask for it, you can ignore this email — your password stays the same.",
+    reason: "You’re getting this because someone asked to set a password for this email address on Connect.",
+  }, appUrl(""));
   return { subject: `${code} is your Connect password code`, text, html, devNote: `CODE: ${code}` };
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = escapeHtml;
 
 /** Public address of the web app, for links in emails. */
 export function appUrl(path: string) {
@@ -61,11 +69,14 @@ export function appUrl(path: string) {
 export function inviteEmail(p: { orgName: string; inviter: string; role: string; url: string; expiresAt: Date }) {
   const until = p.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
   const text = `${p.inviter} invited you to join ${p.orgName} on Connect as ${p.role}.\n\nAccept the invite: ${p.url}\n\nThe link works until ${until}. You'll sign in with a code we email you — no password needed.`;
-  const html = `<div style="font-family:system-ui,sans-serif;font-size:14px;color:#141824">
-  <p><strong>${esc(p.inviter)}</strong> invited you to join <strong>${esc(p.orgName)}</strong> on Connect as ${esc(p.role)}.</p>
-  <p style="margin:20px 0"><a href="${esc(p.url)}" style="background:#5B4FE9;color:#fff;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600">Accept invite</a></p>
-  <p style="color:#5A6275">The link works until ${until}. You’ll sign in with a code we email you — no password needed.</p>
-</div>`;
+  const html = renderEmail({
+    preheader: `${p.inviter} invited you to ${p.orgName} on Connect.`,
+    heading: `Join ${p.orgName} on Connect`,
+    intro: `<strong>${esc(p.inviter)}</strong> invited you to join <strong>${esc(p.orgName)}</strong> as ${esc(p.role)} — team chat, tasks and leads in one place.`,
+    button: { label: "Accept invite", url: p.url },
+    note: `The invite works until ${until}. You’ll sign in with a code we email you — no password needed.`,
+    reason: "You’re getting this because someone invited this email address to Connect.",
+  }, appUrl(""));
   return { subject: `${p.inviter} invited you to ${p.orgName} on Connect`, text, html, devNote: `INVITE LINK: ${p.url}` };
 }
 
