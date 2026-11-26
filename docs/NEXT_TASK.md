@@ -1,4 +1,11 @@
-# Next task (recorded 2026-11-26, Amit): make Connect public on Android, iOS and Windows
+# Now: office trial (2026-11-26 → about 2026-12-26), then the public launch
+
+Amit (2026-11-26): "I want all my office to use this app for 1 month or so and then we will make it live for everyone else."
+Office builds are in `builds/` (iPhone 1.0.0 (3) for TestFlight, Android 1.0.0 (3) APK, Windows 0.3.5, Mac 0.3.5).
+Fix what the office reports one step at a time; phone JS changes go out with `ota.sh`. The public-launch plan below
+and in `docs/PUBLIC_LAUNCH.md` starts after the trial (Step 1 there is still to do).
+
+# Later: make Connect public on Android, iOS and Windows
 
 Amit: "we'll work on making the app live for public on android, ios and windows tomorrow."
 Start with `store/PUBLISH-CHECKLIST.md` and `store/SUBMIT-STEPS.md`, then `docs/NEEDS_AMIT.md`.

@@ -1,5 +1,17 @@
 # What's waiting on Amit
 
+## Office trial (from 2026-11-26, about a month) — before the public launch
+Decision: the whole office uses Connect for ~1 month first; the public launch (`docs/PUBLIC_LAUNCH.md`) comes after.
+Built and live 2026-11-26 (late): unopened-lead highlight + "New for you", Leads filters redesign, delete channel/group,
+first + last name required, Sign in / Sign up + Get started (one-click "Join your company"), work emails only
+(decisions R3-8 … R3-10).
+- **iPhone:** upload `builds/Connect-1.0.0-3.ipa` with Transporter (Testorithm account) → TestFlight (internal testers,
+  or an external group with a public link — needs a reviewer login; Claude can add a "Create reviewer login" button).
+- **Android:** share `builds/Connect-1.0.0-3.apk`. **Windows:** share `builds/Connect-Setup-0.3.5.exe` (updates itself).
+- **Mac:** install `builds/Connect-0.3.5-arm64.dmg` by hand.
+- Check Ed Roger (signed up before the new flow) is in Settings → Members; delete any organisation he created in `/platform`.
+
+
 ## Round 3 (2026-11-26) — all deployed and live
 Lead access (R3-1), QA round 3 fixes, platform dashboard `/platform` (R3-2), desktop security switches (R3-3, desktop 0.3.5),
 company email domains (R3-4: jdfusion.in + tagoreautoparts.com), desktop over-the-air updates (R3-5, Windows/Linux — tested,
