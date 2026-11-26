@@ -2,13 +2,13 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg, type Tx } from "@connect/db";
-import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, maskLead, type LeadScope } from "@connect/db/leads";
+import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, leadsNeedingYou, maskLead, type LeadScope } from "@connect/db/leads";
 import { requireOrg } from "./session";
 import { fmtDateTime, type Clock } from "./time-format";
 
-export const VIEWS = ["open", "unassigned", "late", "mine", "won", "all"] as const;
+export const VIEWS = ["new", "open", "unassigned", "late", "mine", "won", "all"] as const;
 export type LeadView = (typeof VIEWS)[number];
-export const VIEW_LABEL: Record<LeadView, string> = { open: "All open", unassigned: "Unassigned", late: "Past time limit", mine: "Mine", won: "Won", all: "Everything" };
+export const VIEW_LABEL: Record<LeadView, string> = { new: "New for you", open: "All open", unassigned: "Unassigned", late: "Past time limit", mine: "Mine", won: "Won", all: "Everything" };
 
 export const KIND_LABEL: Record<string, string> = {
   quote: "Quote",
@@ -35,8 +35,10 @@ export async function requireLeads() {
 
 const open = () => and(isNull(schema.leads.deletedAt), notInArray(schema.leads.status, ["won", "lost"]));
 
-function viewFilter(view: LeadView, userId: string, now: Date): SQL | undefined {
+function viewFilter(view: LeadView, userId: string, now: Date, scope?: LeadScope): SQL | undefined {
   switch (view) {
+    case "new": // the leads behind the number on the Leads icon (not opened by you yet)
+      return scope ? leadsNeedingYou(userId, scope) : sql`false`;
     case "open":
       return open();
     case "unassigned":
@@ -86,6 +88,7 @@ export async function leadCounts(tx: Tx, userId: string, scope: LeadScope, now =
   const count = (f: SQL | undefined) => sql<number>`count(*) filter (where ${f})`.mapWith(Number);
   const [r] = await tx
     .select({
+      new: count(viewFilter("new", userId, now, scope)),
       open: count(viewFilter("open", userId, now)),
       unassigned: count(viewFilter("unassigned", userId, now)),
       late: count(viewFilter("late", userId, now)),
@@ -99,7 +102,7 @@ export async function leadCounts(tx: Tx, userId: string, scope: LeadScope, now =
 
 export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; scope: LeadScope; filters?: LeadFilters; limit?: number }) {
   const now = new Date();
-  const conds: (SQL | undefined)[] = [viewFilter(opts.view, opts.userId, now), visibleTo(opts.scope), ...filterWhere(opts.filters ?? {})];
+  const conds: (SQL | undefined)[] = [viewFilter(opts.view, opts.userId, now, opts.scope), visibleTo(opts.scope), ...filterWhere(opts.filters ?? {})];
   return tx
     .select({
       id: schema.leads.id,
@@ -118,6 +121,8 @@ export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; 
       sourceShort: schema.leadSources.short,
       assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`,
       assigneeId: schema.leads.assignedTo,
+      // Not opened by you yet and still needs you → highlighted in the list and counted on the Leads icon
+      unread: sql<boolean>`(${leadsNeedingYou(opts.userId, opts.scope)})`.mapWith(Boolean),
     })
     .from(schema.leads)
     .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))

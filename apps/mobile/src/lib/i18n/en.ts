@@ -636,6 +636,8 @@ export const en = {
     },
     notOn: "Leads aren’t switched on for you",
     allOpen: "All open",
+    newForYou: "New for you",
+    notOpened: "Not opened yet",
     unassigned: "Unassigned",
     late: "Late",
     mine: "Mine",

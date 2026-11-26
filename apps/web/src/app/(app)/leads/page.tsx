@@ -152,10 +152,10 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           </div>
           {/* Views on one line (scrolls sideways on narrow screens) */}
           <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]" role="tablist" aria-label={t("leads.views")}>
-            {(scope.level !== "own" ? (["open", ...(scope.unassigned ? (["unassigned"] as const) : []), "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
+            {(scope.level !== "own" ? (["new", "open", ...(scope.unassigned ? (["unassigned"] as const) : []), "late", "mine", "won"] as const) : (["new", "open", "late", "won"] as const)).map((v) => (
               <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={`${chip(view === v)} flex-none`}>
                 {scope.level === "own" && v === "open" ? t("leads.myOpen") : labelOf(t, "view", VIEW_LABEL, v)}
-                {counts[v] ? <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span> : null}
+                {counts[v] ? (v === "new" ? <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">{counts[v]}</span> : <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span>) : null}
               </Link>
             ))}
           </div>
@@ -175,11 +175,14 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{scope.level !== "own" ? t("leads.noneHere") : t("leads.noneMine")}</li>}
           {rows.map((r) => (
             <li key={r.id}>
-              <Link href={qs(base, { id: r.id })} aria-current={sp.id === r.id ? "true" : undefined} className={`flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${sp.id === r.id ? "bg-tint" : "hover:bg-hover"}`}>
+              <Link href={qs(base, { id: r.id })} aria-current={sp.id === r.id ? "true" : undefined} data-unread={r.unread ? "true" : undefined}
+                className={`relative flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${sp.id === r.id ? "bg-tint" : r.unread ? "bg-brand/[0.09] hover:bg-hover" : "hover:bg-hover"}`}>
+                {/* Not opened yet: dot on the left + bold name (counted on the Leads icon) */}
+                {r.unread && sp.id !== r.id && <span role="img" aria-label={t("leads.notOpened")} className="absolute top-1/2 left-[3px] h-2 w-2 -translate-y-1/2 rounded-full bg-brand" />}
                 <SiteBadge short={r.sourceShort} size={30} />
                 <span className="flex min-w-0 flex-1 flex-col gap-px">
                   <span className="flex items-baseline gap-2">
-                    <strong className="truncate text-[14px]">{r.name || t("leads.customer")}</strong>
+                    <strong className={`truncate text-[14px] ${r.unread ? "font-extrabold text-text" : ""}`}>{r.name || t("leads.customer")}</strong>
                     {r.state && <span className="text-[12px] text-muted">{r.state}</span>}
                     {r.test && <span className="text-[11px] font-semibold text-muted">{t("leads.test")}</span>}
                     <span className="flex-1" />

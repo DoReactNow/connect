@@ -4,7 +4,7 @@ import type { Shape } from "../core";
 export const leadsEn = {
   title: "Leads",
   status: { new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won", lost: "Lost" },
-  view: { open: "All open", unassigned: "Unassigned", late: "Past time limit", mine: "Mine", won: "Won", all: "Everything" },
+  view: { new: "New for you", open: "All open", unassigned: "Unassigned", late: "Past time limit", mine: "Mine", won: "Won", all: "Everything" },
   kind: { quote: "Quote", order_request: "Order request", checkout: "Checkout", abandoned_checkout: "Abandoned checkout", price_text: "Text me the price", inbound_text: "Text message", other: "Other" },
   myOpen: "My open leads",
   views: "Lead views",
@@ -57,6 +57,7 @@ export const leadsEn = {
   dateTo: "To",
   clearFilters: "Clear",
   clearAll: "Clear all",
+  notOpened: "Not opened yet",
   done: "Done",
   statusLabel: "Status",
   received: "Received",
@@ -145,7 +146,7 @@ export const leadsEn = {
 export const leadsHi: Shape<typeof leadsEn> = {
   title: "लीड",
   status: { new: "नई", contacted: "संपर्क हुआ", quoted: "कोटेशन दिया", won: "मिल गई", lost: "हाथ से गई" },
-  view: { open: "सभी खुली", unassigned: "किसी को नहीं दी", late: "समय सीमा पार", mine: "मेरी", won: "मिल गई", all: "सब" },
+  view: { new: "आपके लिए नई", open: "सभी खुली", unassigned: "किसी को नहीं दी", late: "समय सीमा पार", mine: "मेरी", won: "मिल गई", all: "सब" },
   kind: { quote: "कोटेशन", order_request: "ऑर्डर अनुरोध", checkout: "चेकआउट", abandoned_checkout: "अधूरा चेकआउट", price_text: "कीमत टेक्स्ट करें", inbound_text: "टेक्स्ट मैसेज", other: "अन्य" },
   myOpen: "मेरी खुली लीड",
   views: "लीड व्यू",
@@ -198,6 +199,7 @@ export const leadsHi: Shape<typeof leadsEn> = {
   dateTo: "तक",
   clearFilters: "हटाएँ",
   clearAll: "सब हटाएँ",
+  notOpened: "अभी खोली नहीं",
   done: "हो गया",
   statusLabel: "स्थिति",
   received: "कब आई",
