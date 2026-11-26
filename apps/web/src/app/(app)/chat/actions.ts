@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import { hasPermission } from "@connect/db/people";
 import {
+  deleteConversation,
   ChatError,
   createSection,
   deleteSection,
@@ -104,6 +105,12 @@ export async function joinChannelAction(conversationId: string) {
 }
 export async function leaveAction(conversationId: string) {
   return chatAction(({ tx, fx, ctx }) => leaveConversation(tx, fx, conversationId, ctx.user.id));
+}
+/** Delete a channel / private channel / group for everyone (organisation admins, channel admins, group starter). */
+export async function deleteConversationAction(conversationId: string) {
+  const r = await chatAction(async ({ tx, fx, ctx }) => ({ ...(await deleteConversation(tx, fx, String(conversationId), { userId: ctx.user.id, orgRole: ctx.role })), userId: ctx.user.id }));
+  if (r.ok) await audit(getDb(), { organizationId: r.data.organizationId, actorUserId: r.data.userId, action: "chat.conversation_deleted", targetType: "conversation", targetId: String(conversationId), data: { name: r.data.name, kind: r.data.kind, members: r.data.members } });
+  return r.ok ? { ok: true as const } : r;
 }
 export async function muteAction(conversationId: string, muted: boolean) {
   return chatAction(async ({ tx, fx, ctx }) => {

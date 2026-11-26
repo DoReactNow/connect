@@ -286,6 +286,30 @@ export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId:
   await emitConversation(tx, fx, conv.id, before);
 }
 
+/**
+ * Delete a channel, private channel or group chat for everyone (2026-11-26, Amit) — messages, files, pins,
+ * bookmarks and polls go with it; tasks and projects that pointed at it stay (their link is cleared).
+ * Who: organisation owners/admins; a channel's own admins; for a group chat, the person who started it.
+ * Not direct messages and not default channels (#general…) — archive those instead.
+ */
+export async function deleteConversation(tx: Tx, fx: ChatEffects, conversationId: string, actor: { userId: string; orgRole: string }) {
+  const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, conversationId) });
+  if (!conv || conv.kind === "dm") throw new ChatError("Conversation not found", 404);
+  if (conv.isDefault) throw new ChatError("Default channels can't be deleted — untick “Default channel” first, or archive it", 409);
+  const orgAdmin = actor.orgRole === "owner" || actor.orgRole === "admin";
+  if (!orgAdmin) {
+    const me = await tx.query.conversationMembers.findFirst({ where: and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, actor.userId)) });
+    const allowed = conv.kind === "group" ? conv.createdBy === actor.userId && Boolean(me) : me?.role === "admin";
+    if (!allowed) throw new ChatError(conv.kind === "group" ? "Only the person who started this group or an admin can delete it" : "Only channel admins and organisation admins can delete a channel", 403);
+  }
+  const before = await memberIdsOf(tx, conv.id);
+  // Notifications that link to it would open a missing chat
+  await tx.delete(schema.notifications).where(and(eq(schema.notifications.organizationId, conv.organizationId), sql`${schema.notifications.url} like ${`/chat/${conv.id}%`}`));
+  await tx.delete(schema.conversations).where(eq(schema.conversations.id, conv.id));
+  if (before.length) fx.emits.push({ rooms: before.map(rooms.user), event: RealtimeEvent.ChatConversation, payload: { conversationId: conv.id, deleted: true } });
+  return { name: conv.name, kind: conv.kind, organizationId: conv.organizationId, members: before.length };
+}
+
 /** Everyone in the org is in the default channels (#general, #sales…). Cheap to call on every chat visit. */
 export async function ensureDefaultChannels(tx: Tx, organizationId: string, userId: string) {
   // Guests and clients only see the channels they're added to (R2-6)

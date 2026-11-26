@@ -16,6 +16,7 @@ import { handlePushResponse, registerForPush } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { RealtimeProvider } from "@/lib/realtime";
 import { setLanguage } from "@/lib/i18n/core";
+import { hasFullName } from "@connect/shared";
 
 // Store screenshots from a test build: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar.
 // (Release builds never show it.)
@@ -91,6 +92,8 @@ function Root({ themeReady }: { themeReady: boolean }) {
   }, [isPending, themeReady]);
   if (isPending || !themeReady) return null;
   const signedIn = !!session;
+  // First + last name required before using the app (Amit 2026-11-26)
+  const needsName = signedIn && !hasFullName(session.user.name);
   // Sign-in screens are English (the server doesn't know the person yet); MeProvider sets their language after
   if (!signedIn) setLanguage("en");
 
@@ -103,10 +106,13 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <Stack.Protected guard={signedIn && blocked}>
         <Stack.Screen name="blocked" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !blocked && needs2fa}>
+      <Stack.Protected guard={signedIn && !blocked && needsName}>
+        <Stack.Screen name="your-name" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !blocked && !needsName && needs2fa}>
         <Stack.Screen name="setup-2fa" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={signedIn && !blocked && !needs2fa}>
+      <Stack.Protected guard={signedIn && !blocked && !needsName && !needs2fa}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="thread/[id]" />

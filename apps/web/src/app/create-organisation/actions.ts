@@ -6,6 +6,7 @@ import { createOrganization, PeopleError, slugAvailable, slugify, slugProblem } 
 import { clientIp, logOfficeBlock, officeLockNow } from "@/lib/access";
 import { officeAllowsNewOrg } from "@connect/db/access";
 import { requireSession } from "@/lib/session";
+import { fullNameProblem, hasFullName } from "@connect/shared";
 
 export async function checkSlug(raw: string): Promise<{ slug: string; ok: boolean; problem: string | null }> {
   await requireSession();
@@ -28,11 +29,11 @@ export async function createOrgAction(input: { name: string; slug: string; logo:
     return { ok: false as const, error: "On this office network you can only use your company’s Connect — creating or joining another organisation is switched off." };
   }
   const myName = input.myName?.trim().slice(0, 80);
-  if (!s.user.name?.trim() && !myName) return { ok: false as const, error: "Tell us your name" };
+  if (!hasFullName(s.user.name) && fullNameProblem(myName)) return { ok: false as const, error: fullNameProblem(myName)! };
   const [owned] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.members).where(and(eq(schema.members.userId, s.user.id), eq(schema.members.role, "owner")));
   if ((owned?.n ?? 0) >= MAX_OWNED) return { ok: false as const, error: `You already own ${MAX_OWNED} organisations. Write to support to add more.` };
   try {
-    if (myName && !s.user.name?.trim()) await db.update(schema.users).set({ name: myName }).where(eq(schema.users.id, s.user.id));
+    if (myName && !hasFullName(s.user.name)) await db.update(schema.users).set({ name: myName }).where(eq(schema.users.id, s.user.id));
     const org = await createOrganization(db, { userId: s.user.id, ip: await clientIp() }, input);
     await db.update(schema.sessions).set({ activeOrganizationId: org.id }).where(eq(schema.sessions.id, s.session.id));
     return { ok: true as const, ...org };

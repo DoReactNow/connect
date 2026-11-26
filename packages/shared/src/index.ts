@@ -7,6 +7,23 @@
 export const PROTOCOL_VERSION = 1;
 
 /**
+ * People's names (Amit 2026-11-26): everyone gives a first AND last name. Returns what's wrong, or null when fine.
+ * Used on the website (welcome, create organisation, profile) and the phone (name screen, edit profile).
+ */
+export function fullNameProblem(raw: string | null | undefined): string | null {
+  const name = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return "Enter your first and last name.";
+  if (/@|https?:\/\//i.test(name)) return "Use your name, not an email or link.";
+  if (name.length > 60) return "Keep it under 60 characters.";
+  const parts = name.split(" ").filter((p) => /\p{L}/u.test(p));
+  if (parts.length < 2) return "Enter your first and last name (e.g. Ravi Kumar).";
+  return null;
+}
+export const hasFullName = (name: string | null | undefined) => fullNameProblem(name) === null;
+/** "Ravi" + "Kumar" → "Ravi Kumar" (extra spaces removed). */
+export const joinName = (first: string, last: string) => `${first} ${last}`.replace(/\s+/g, " ").trim();
+
+/**
  * Notifications that are really messages (Amit 2026-11-26): they count on the Chats icon (unread DMs + mentions),
  * not on the bell. The bell / Activity count is everything else (tasks, leads, reactions, reminders…). They still
  * pop up as desktop / phone notifications.

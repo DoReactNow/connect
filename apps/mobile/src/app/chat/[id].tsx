@@ -408,12 +408,20 @@ export default function Conversation() {
       { text: t("common.cancel"), style: "cancel" },
       { text: t("chat.leave"), style: "destructive", onPress: () => void rpc("chat.leave", id).then(() => router.back()).catch(fail) },
     ]);
+  // Delete for everyone (owners and admins here; channel admins and group starters can also do it on the website)
+  const canDelete = (kind === "channel" || kind === "private" || kind === "group") && (me?.role === "owner" || me?.role === "admin");
+  const del = () =>
+    Alert.alert(t("chat.deleteTitle", { name: kind === "group" ? t("chat.thisGroup") : (title ?? t("common.thisChannel")).replace(/^# /, "#") }), t("chat.deleteBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("chat.deleteForEveryone"), style: "destructive", onPress: () => void rpc("chat.deleteConversation", id).then(() => router.back()).catch(fail) },
+    ]);
   const menu = () =>
     showSheet(title ?? t("common.conversation"), [
       { label: t("chat.searchInChat"), icon: "search", onPress: () => router.push({ pathname: "/search", params: { in: id, inName: (title ?? t("common.thisChat")).replace(/^# /, "#") } }) },
       { label: t("chat.bookmarks"), icon: "link", hint: t("chat.bookmarksHint"), onPress: () => router.push({ pathname: "/bookmarks" as never, params: { c: id, name: (title ?? t("common.thisChat")).replace(/^# /, "#"), member: joined ? "1" : "0" } as never }) },
       ...(joined ? [{ label: muted ? t("chat.unmute") : t("chat.mute"), icon: "bell" as const, hint: muted ? t("chat.mutedHint") : t("chat.muteHint"), onPress: toggleMute }] : []),
       ...(joined && (kind === "channel" || kind === "private") ? [{ label: t("chat.leaveChannel"), icon: "logout" as const, destructive: true, onPress: leave }] : []),
+      ...(canDelete ? [{ label: kind === "group" ? t("chat.deleteGroup") : t("chat.deleteChannel"), icon: "x" as const, destructive: true, onPress: del }] : []),
     ]);
 
   return (

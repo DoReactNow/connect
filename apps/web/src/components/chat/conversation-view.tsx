@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { addMembersAction, createSectionAction, followThreadAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, setConversationSectionAction, updateConversationAction } from "@/app/(app)/chat/actions";
+import { deleteConversationAction, addMembersAction, createSectionAction, followThreadAction, joinChannelAction, leaveAction, markReadAction, muteAction, removeMemberAction, setConversationSectionAction, updateConversationAction } from "@/app/(app)/chat/actions";
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { Modal } from "../modal";
@@ -805,6 +805,22 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
           )}
           <button type="button" onClick={async () => { if (await confirmDialog(info.archived ? { title: t("chat.details.unarchiveTitle"), confirmLabel: t("chat.details.unarchive") } : { title: t("chat.details.archiveTitle"), body: t("chat.details.archiveBody"), confirmLabel: t("chat.details.archive"), danger: true })) run(() => updateConversationAction(info.id, { archived: !info.archived })); }} className={`${btn.ghost} h-9 text-[13px] text-danger`}>
             {info.archived ? t("chat.details.unarchiveChannel") : t("chat.details.archiveChannel")}
+          </button>
+        </div>
+      )}
+      {/* Delete for everyone: org admins, channel admins, or whoever started a group (never #general-style default channels) */}
+      {info.kind !== "dm" && !info.isDefault && (isOrgAdmin || info.myRole === "admin" || (info.kind === "group" && info.createdBy === me.id)) && (
+        <div className="mt-3 border-t border-border pt-3">
+          <button
+            type="button"
+            onClick={async () => {
+              const label = info.kind === "group" ? t("chat.details.thisGroup") : `#${info.name ?? ""}`;
+              if (await confirmDialog({ title: t("chat.details.deleteTitle", { name: label }), body: t("chat.details.deleteBody"), confirmLabel: t("chat.details.deleteForEveryone"), danger: true }))
+                run(() => deleteConversationAction(info.id), () => { refresh(); router.push("/chat"); });
+            }}
+            className={`${btn.ghost} h-9 text-[13px] font-semibold text-danger`}
+          >
+            {info.kind === "group" ? t("chat.details.deleteGroup") : t("chat.details.deleteChannel")}
           </button>
         </div>
       )}

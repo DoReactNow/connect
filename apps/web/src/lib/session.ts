@@ -6,6 +6,7 @@ import { getDb, schema, type Role } from "@connect/db";
 import { enforceIp, enforceOfficeLock, touchLastActive } from "./access";
 import { auth } from "./auth";
 import { expireIfIdle } from "./session-timeout";
+import { hasFullName } from "@connect/shared";
 
 /** Signed-in user or redirect to /sign-in. */
 export async function requireSession() {
@@ -26,7 +27,7 @@ export async function twoFactorMissing(orgId: string, user: { twoFactorEnabled?:
 /** Signed-in user + their active organisation + their role there. Asks for a name first if missing. */
 export async function requireOrg(opts: { allowMissing2fa?: boolean } = {}) {
   const s = await requireSession();
-  if (!s.user.name?.trim()) redirect("/welcome");
+  if (!hasFullName(s.user.name)) redirect("/welcome"); // first + last name required
   const db = getDb();
   let orgId = s.session.activeOrganizationId ?? null;
 

@@ -11,3 +11,14 @@ test("PLATFORM_ADMIN_EMAILS wins; SEED_OWNER_EMAIL is the fallback; nobody when 
   assert.equal(isPlatformAdmin("owner@x.in", {}), false);
   assert.equal(isPlatformAdmin(null, { PLATFORM_ADMIN_EMAILS: "a@b.in" }), false);
 });
+
+test("names need a first and a last name", async () => {
+  const { fullNameProblem, joinName } = await import("@connect/shared");
+  assert.equal(fullNameProblem("Ravi Kumar"), null);
+  assert.equal(fullNameProblem("  Ananya   Iyer "), null);
+  assert.equal(fullNameProblem("राहुल शर्मा"), null);
+  assert.match(fullNameProblem("Priya") ?? "", /first and last/);
+  assert.match(fullNameProblem("") ?? "", /first and last/);
+  assert.match(fullNameProblem("ravi@x.com") ?? "", /not an email/);
+  assert.equal(joinName(" Ravi ", " Kumar "), "Ravi Kumar");
+});

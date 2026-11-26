@@ -13,6 +13,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "member.deactivated": "Deactivated member",
   "member.reactivated": "Reactivated member",
   "member.removed": "Removed member",
+  "chat.conversation_deleted": "Deleted a channel or group",
   "org.domain_added": "Added a company email domain",
   "access.office_lock_saved": "Changed the office network lock",
   "access.office_lock_blocked": "Refused on the office network",

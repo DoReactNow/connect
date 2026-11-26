@@ -16,6 +16,7 @@ import { CsvImport } from "../(app)/settings/members/csv-import";
 import { InviteLinkPanel } from "../(app)/settings/members/invite-link";
 import { inviteEmails } from "../(app)/settings/people-actions";
 import { checkSlug, createOrgAction } from "./actions";
+import { hasFullName, joinName } from "@connect/shared";
 
 const STEPS = ["Organisation", "Template", "Invite", "Get the apps"] as const;
 const TEMPLATE_ICON: Record<OrgTemplate, IconName> = { sales: "flag", support: "help", engineering: "code", hr: "users", general: "chat", empty: "plus" };
@@ -52,7 +53,9 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
   const router = useRouter();
   const [step, setStep] = useState(0);
   useEffect(() => { window.scrollTo(0, 0); }, [step]); // each step starts at the top on phones
-  const [myName, setMyName] = useState("");
+  const [myFirst, setMyFirst] = useState("");
+  const [myLast, setMyLast] = useState("");
+  const myName = joinName(myFirst, myLast); // first + last name both required
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -84,7 +87,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
     r.readAsDataURL(f);
   };
 
-  const step1ok = name.trim().length >= 2 && slugState?.ok && (!needsName || myName.trim().length > 0);
+  const step1ok = name.trim().length >= 2 && slugState?.ok && (!needsName || hasFullName(myName));
 
   const create = () =>
     start(async () => {
@@ -124,10 +127,16 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-4">
                 {needsName && (
-                  <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-                    Your name
-                    <input value={myName} onChange={(e) => setMyName(e.target.value)} autoComplete="name" placeholder="Amit Srivastav" className={`${field} h-10 text-sm font-normal`} />
-                  </label>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+                      Your first name
+                      <input value={myFirst} onChange={(e) => setMyFirst(e.target.value)} autoComplete="given-name" placeholder="Amit" maxLength={30} className={`${field} h-10 text-sm font-normal`} />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
+                      Last name
+                      <input value={myLast} onChange={(e) => setMyLast(e.target.value)} autoComplete="family-name" placeholder="Srivastav" maxLength={30} className={`${field} h-10 text-sm font-normal`} />
+                    </label>
+                  </div>
                 )}
                 <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
                   Organisation name

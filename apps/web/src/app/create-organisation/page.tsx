@@ -1,3 +1,4 @@
+import { hasFullName } from "@connect/shared";
 import { redirect } from "next/navigation";
 import { officeAllowsNewOrg } from "@connect/db/access";
 import { officeLockNow } from "@/lib/access";
@@ -14,5 +15,5 @@ export default async function CreateOrganisationPage() {
   const office = await officeLockNow({ userId: user.id, email: user.email });
   if (!officeAllowsNewOrg(office.lock)) redirect(office.lock.locked && office.lock.allowedOrgIds.length ? "/" : "/blocked?r=office");
   const origin = (process.env.BETTER_AUTH_URL ?? "https://app.jdconnect.in").replace(/\/$/, "");
-  return <Wizard needsName={!user.name?.trim()} appUrl={origin.replace(/^https?:\/\//, "")} appOrigin={origin} />;
+  return <Wizard needsName={!hasFullName(user.name)} appUrl={origin.replace(/^https?:\/\//, "")} appOrigin={origin} />;
 }

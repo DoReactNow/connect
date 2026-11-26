@@ -5,16 +5,20 @@ import { eq } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { TIMEZONES } from "@connect/shared";
 import { requireSession } from "@/lib/session";
+import { fullNameProblem, joinName } from "@connect/shared";
 
 export type ProfileResult = { ok: true; message?: string } | { ok: false; error: string };
 
 /** Save the signed-in person's own name (shown on leads, timelines and the websites' dashboards). */
 export async function saveProfile(form: FormData): Promise<ProfileResult> {
   const { user, session } = await requireSession();
-  const name = String(form.get("name") ?? "").replace(/\s+/g, " ").trim();
-  if (name.length < 2) return { ok: false, error: "Please enter your full name." };
-  if (name.length > 60) return { ok: false, error: "Keep it under 60 characters." };
-  if (/@|https?:\/\//i.test(name)) return { ok: false, error: "Use your name, not an email or link." };
+  // First and last name are both required (Amit 2026-11-26) — welcome page sends them as two fields
+  const first = form.get("firstName"), last = form.get("lastName");
+  const name = (first != null || last != null ? joinName(String(first ?? ""), String(last ?? "")) : String(form.get("name") ?? "")).replace(/\s+/g, " ").trim();
+  if (first != null && !String(first).trim()) return { ok: false, error: "Enter your first name." };
+  if (last != null && !String(last).trim()) return { ok: false, error: "Enter your last name." };
+  const problem = fullNameProblem(name);
+  if (problem) return { ok: false, error: problem };
   const db = getDb();
   await db.update(schema.users).set({ name }).where(eq(schema.users.id, user.id));
   await audit(db, { organizationId: session.activeOrganizationId ?? null, actorUserId: user.id, action: "user.profile_updated", data: { name } });
