@@ -40,8 +40,9 @@ export async function requireOrg(opts: { allowMissing2fa?: boolean } = {}) {
     // No (valid) active org on this session: fall back to the first active membership.
     member = await db.query.members.findFirst({ where: and(eq(schema.members.userId, s.user.id), isNull(schema.members.deactivatedAt)), orderBy: asc(schema.members.createdAt) });
     if (!member) {
-      await enforceOfficeLock(s.user, null, s.session.id); // office network: no "create your own organisation" page
-      redirect("/start"); // Get started: join your company or create one
+      // Get started: join your company or create one. /start applies the office network lock itself (on a locked
+      // office network: "Join <company>" stays, "Create" is hidden) — blocking here stopped new staff from joining.
+      redirect("/start");
     }
     orgId = member.organizationId;
     await db.update(schema.sessions).set({ activeOrganizationId: orgId }).where(eq(schema.sessions.id, s.session.id));
