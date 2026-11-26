@@ -92,7 +92,7 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
       )}
       <h1 className="mt-6 mb-1.5 text-[24px] leading-[30px] font-bold">{signup ? "Create your Connect account" : fromInvite ? "Sign in to join your team" : "Welcome back"}</h1>
       <p className="text-[13px] leading-[19px] text-text2">
-        {signup ? "Use your work email — we’ll send you a 6-digit code. No password needed. If your company is already on Connect, you’ll join it next." : "Chat, tasks and leads for your whole team."}
+        {signup ? "Use your work email (you@yourcompany.com — not Gmail, Yahoo or Outlook). We’ll send a 6-digit code, no password needed. If your company is already on Connect, you’ll join it next." : "Chat, tasks and leads for your whole team."}
       </p>
 
       {anySocial && (

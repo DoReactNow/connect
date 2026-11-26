@@ -5,11 +5,10 @@ import { redirect } from "next/navigation";
 import { and, eq, sql } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { requirePlatformAdmin } from "@/lib/platform";
+import { isFreeEmail } from "@connect/shared";
 
 type R = { ok: true; message: string } | { ok: false; error: string };
 
-/** Free email providers can never be a company domain (anyone could sign up and join). */
-const PUBLIC = new Set(["gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "zoho.com", "zohomail.in", "rediffmail.com", "gmx.com", "yandex.com", "mail.com"]);
 
 /**
  * Company email domains (platform admin only): everyone signing in with an address at this domain joins the
@@ -19,7 +18,7 @@ export async function addOrgDomainAction(orgId: string, raw: string): Promise<R>
   const s = await requirePlatformAdmin();
   const domain = String(raw ?? "").trim().toLowerCase().replace(/^@/, "");
   if (!/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/.test(domain)) return { ok: false, error: "Enter a domain like tagoreautoparts.com" };
-  if (PUBLIC.has(domain)) return { ok: false, error: `${domain} is a free email provider — anyone could join. Invite those people one by one instead.` };
+  if (isFreeEmail(`x@${domain}`)) return { ok: false, error: `${domain} is a free email provider — anyone could join. Invite those people one by one instead.` };
   const db = getDb();
   const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, orgId) });
   if (!org) return { ok: false, error: "Organisation not found" };

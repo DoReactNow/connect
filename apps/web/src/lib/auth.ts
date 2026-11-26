@@ -5,10 +5,10 @@ import { expo } from "@better-auth/expo";
 import { emailOTP, organization, twoFactor } from "better-auth/plugins";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { sso } from "@better-auth/sso";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { normalizeIp, officeAllowsSignIn, officeLockFor } from "@connect/db/access";
-import { logError } from "@connect/shared";
+import { FREE_EMAIL_MESSAGE, isFreeEmail, logError } from "@connect/shared";
 import { passwordResetCodeEmail, sendMail, signInCodeEmail } from "./mail";
 import { ac, roles } from "./permissions";
 
@@ -35,6 +35,18 @@ function socialProviders(): SocialProviders {
       tenantId: process.env.MICROSOFT_TENANT_ID ?? "common", // "common" = any work or personal Microsoft account
     };
   return p;
+}
+
+/**
+ * Work emails only for NEW accounts (Amit 2026-11-26): free / throwaway providers (Gmail, Yahoo, Outlook…) can't
+ * create an account unless that address has a pending invite. Existing accounts keep signing in.
+ */
+async function freeEmailBlocked(email: string): Promise<boolean> {
+  const e = email.trim().toLowerCase();
+  if (!isFreeEmail(e)) return false;
+  if (await db.query.users.findFirst({ where: eq(schema.users.email, e), columns: { id: true } })) return false;
+  const inv = await db.query.invitations.findFirst({ where: and(eq(schema.invitations.email, e), eq(schema.invitations.status, "pending"), gt(schema.invitations.expiresAt, new Date())), columns: { id: true } });
+  return !inv;
 }
 
 /** First organisation the user belongs to (oldest membership). */
@@ -175,6 +187,9 @@ export const auth = betterAuth({
       if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in Connect → Settings → Single sign-on" });
       if (CODE_OR_PASSWORD.has(path) && (await ssoRequiredFor((ctx.body as { email?: unknown } | undefined)?.email)))
         throw new APIError("FORBIDDEN", { message: "Your company signs in with single sign-on. Use “Continue with SSO”." });
+      // Work emails only for new accounts: stop before sending a code to a free address with no account / invite
+      if ((path === "/email-otp/send-verification-otp" || path === "/sign-in/email-otp") && (await freeEmailBlocked(String((ctx.body as { email?: unknown } | undefined)?.email ?? ""))))
+        throw new APIError("FORBIDDEN", { message: FREE_EMAIL_MESSAGE });
       // Office network lock: on a company's office network only that company's people can sign in (Settings → Access)
       if (CODE_OR_PASSWORD.has(path)) {
         const email = String((ctx.body as { email?: unknown } | undefined)?.email ?? "").trim().toLowerCase();
@@ -191,6 +206,14 @@ export const auth = betterAuth({
     }),
   },
   databaseHooks: {
+    user: {
+      create: {
+        // Same rule for Google / Microsoft / single sign-on: no new account on a free email without an invite
+        before: async (user) => {
+          if (await freeEmailBlocked(user.email)) throw new APIError("FORBIDDEN", { message: FREE_EMAIL_MESSAGE });
+        },
+      },
+    },
     session: {
       create: {
         before: async (session) => {

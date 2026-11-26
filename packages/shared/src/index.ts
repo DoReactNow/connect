@@ -20,6 +20,26 @@ export function fullNameProblem(raw: string | null | undefined): string | null {
   return null;
 }
 export const hasFullName = (name: string | null | undefined) => fullNameProblem(name) === null;
+/**
+ * Free and throwaway email providers (Amit 2026-11-26): new Connect accounts need a work email, so these can't sign
+ * up — unless the person has a pending invite. People who already have an account keep signing in.
+ */
+const FREE_EMAIL = new Set([
+  "gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.in", "yahoo.co.uk", "ymail.com", "rocketmail.com",
+  "outlook.com", "outlook.in", "hotmail.com", "hotmail.co.uk", "hotmail.in", "live.com", "live.in", "msn.com", "passport.com",
+  "icloud.com", "me.com", "mac.com", "aol.com", "aim.com", "proton.me", "protonmail.com", "pm.me", "zoho.com", "zohomail.com",
+  "zohomail.in", "rediffmail.com", "rediff.com", "gmx.com", "gmx.net", "gmx.de", "web.de", "yandex.com", "yandex.ru", "mail.ru",
+  "mail.com", "email.com", "inbox.com", "tutanota.com", "tuta.io", "fastmail.com", "hushmail.com", "qq.com", "163.com", "126.com",
+  "sina.com", "naver.com", "daum.net", "seznam.cz", "libero.it", "orange.fr", "free.fr", "laposte.net", "t-online.de",
+  "mailinator.com", "yopmail.com", "guerrillamail.com", "sharklasers.com", "10minutemail.com", "temp-mail.org", "tempmail.com",
+  "trashmail.com", "getnada.com", "dispostable.com", "maildrop.cc", "throwawaymail.com", "fakeinbox.com", "mintemail.com",
+]);
+export function isFreeEmail(email: string | null | undefined): boolean {
+  const d = String(email ?? "").trim().toLowerCase().split("@")[1] ?? "";
+  return FREE_EMAIL.has(d) || /^(yahoo|hotmail|outlook|live|gmx|yandex)\./.test(d);
+}
+export const FREE_EMAIL_MESSAGE = "Please use your work email (like you@yourcompany.com). Personal addresses such as Gmail, Yahoo or Outlook can’t create a Connect account — unless you’ve been invited.";
+
 /** "Ravi" + "Kumar" → "Ravi Kumar" (extra spaces removed). */
 export const joinName = (first: string, last: string) => `${first} ${last}`.replace(/\s+/g, " ").trim();
 
