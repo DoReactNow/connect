@@ -20,14 +20,14 @@ import { getTimePrefs } from "@/lib/time-prefs";
 import { I18nProvider } from "@/lib/i18n/client";
 import { getLang, getT } from "@/lib/i18n/server";
 
-import { leadScopeOf, leadScopeWhere, type LeadScope } from "@connect/db/leads";
+import { leadScopeOf, leadsNeedingYou, type LeadScope } from "@connect/db/leads";
 import { DocTitle } from "@/components/doc-title";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Rail badges: your open tasks due by the end of today (or overdue), and open leads still waiting for a first reply —
- * yours, plus unassigned ones if Lead access lets you see unassigned leads (so a new lead shows up straight away).
+ * Rail badges: your open tasks due by the end of today (or overdue), and leads that still need you — New, no reply,
+ * yours or unassigned (if you may see those), and not opened by you yet (packages/db/src/leads/reads.ts).
  */
 async function railBadges(orgId: string, userId: string, leadsOn: boolean, scope: LeadScope | null) {
   return withOrg(orgId, async (tx) => {
@@ -43,17 +43,7 @@ async function railBadges(orgId: string, userId: string, leadsOn: boolean, scope
       const [l] = await tx
         .select({ n: count() })
         .from(schema.leads)
-        .where(
-          and(
-            eq(schema.leads.organizationId, orgId),
-            scope?.unassigned ? or(eq(schema.leads.assignedTo, userId), isNull(schema.leads.assignedTo)) : eq(schema.leads.assignedTo, userId),
-            scope ? leadScopeWhere(scope) : undefined,
-            isNull(schema.leads.firstReplyAt),
-            isNull(schema.leads.deletedAt),
-            eq(schema.leads.test, false),
-            notInArray(schema.leads.status, ["won", "lost"]),
-          ),
-        );
+        .where(and(eq(schema.leads.organizationId, orgId), scope ? leadsNeedingYou(userId, scope) : sql`false`));
       leads = l?.n ?? 0;
     }
     return { tasks: t?.n ?? 0, leads };

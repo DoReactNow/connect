@@ -6,7 +6,7 @@ import { ReplyTimer } from "@/components/leads/timer";
 import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { Icon } from "@/components/icons";
 import { LeadFilterBar } from "@/components/leads/lead-filters";
-import { btn } from "@/components/ui";
+import { LeadSeen } from "@/components/leads/lead-seen";
 import {
   assignableMembers,
   filterOptions,
@@ -141,31 +141,35 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       {/* List */}
       <section aria-label={t("leads.title")} className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[360px] lg:flex-none xl:w-[400px] md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <h1 className="text-[18px] leading-6 font-bold">{t("leads.title")}</h1>
-            <LeadsShift orgId={org.id} userId={user.id} />
             <span className="flex-1" />
             <LeadsTabs active="inbox" canManage={scope.level !== "own"} />
-            {canManage && <Link href="/settings/lead-sources" title={t("leads.leadSources")} className={`${btn.secondary} h-8 gap-1.5 whitespace-nowrap px-2.5 text-[13px]`}><Icon name="settings" size={15} />{t("leads.sources")}</Link>}
+            {canManage && <Link href="/settings/lead-sources" title={t("leads.leadSources")} aria-label={t("leads.leadSources")} className="inline-flex h-8 w-8 flex-none items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="settings" size={17} /></Link>}
           </div>
-          <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label={t("leads.views")}>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <LeadsShift orgId={org.id} userId={user.id} />
+          </div>
+          {/* Views on one line (scrolls sideways on narrow screens) */}
+          <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]" role="tablist" aria-label={t("leads.views")}>
             {(scope.level !== "own" ? (["open", ...(scope.unassigned ? (["unassigned"] as const) : []), "late", "mine", "won"] as const) : (["open", "late", "won"] as const)).map((v) => (
-              <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={chip(view === v)}>
+              <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={`${chip(view === v)} flex-none`}>
                 {scope.level === "own" && v === "open" ? t("leads.myOpen") : labelOf(t, "view", VIEW_LABEL, v)}
                 {counts[v] ? <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span> : null}
               </Link>
             ))}
           </div>
-          <div className="mt-2.5">
-            <LeadFilterBar path="/leads" keep={{ view: sp.view, q: sp.q }} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, status: sp.status, st: sp.st, from: sp.from, to: sp.to }} options={{ ...options, teams: scope.level === "own" ? [] : options.teams, locations: scope.level === "own" ? [] : options.locations, agents: scope.level === "own" ? [] : options.agents }} />
+          <div className="mt-3">
+            <LeadFilterBar path="/leads" keep={{ view: sp.view, q: sp.q }} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, status: sp.status, st: sp.st, from: sp.from, to: sp.to }} options={{ ...options, teams: scope.level === "own" ? [] : options.teams, locations: scope.level === "own" ? [] : options.locations, agents: scope.level === "own" ? [] : options.agents }}>
+              <form action="/leads" className="relative min-w-0 flex-1">
+                {sp.view && <input type="hidden" name="view" value={sp.view} />}
+                {(["source", "team", "loc", "agent", "status", "st", "from", "to"] as const).map((k) => sp[k] && <input key={k} type="hidden" name={k} value={sp[k]} />)}
+                <label htmlFor="q" className="sr-only">{t("leads.search")}</label>
+                <Icon name="search" size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
+                <input id="q" name="q" defaultValue={sp.q} placeholder={t("leads.searchPh")} className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
+              </form>
+            </LeadFilterBar>
           </div>
-          <form action="/leads" className="relative mt-2.5">
-            {sp.view && <input type="hidden" name="view" value={sp.view} />}
-            {(["source", "team", "loc", "agent", "status", "st", "from", "to"] as const).map((k) => sp[k] && <input key={k} type="hidden" name={k} value={sp[k]} />)}
-            <label htmlFor="q" className="sr-only">{t("leads.search")}</label>
-            <Icon name="search" size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-            <input id="q" name="q" defaultValue={sp.q} placeholder={t("leads.searchPh")} className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
-          </form>
         </div>
         <ul className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
           {rows.length === 0 && <li className="p-8 text-center text-[13px] text-muted">{scope.level !== "own" ? t("leads.noneHere") : t("leads.noneMine")}</li>}
@@ -208,6 +212,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           <div className="flex h-full items-center justify-center text-[14px] text-muted">{sp.id ? t("leads.notFound") : t("leads.selectOne")}</div>
         ) : (
           <>
+            <LeadSeen key={lead.id} leadId={lead.id} />
             <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
               <Link href={qs(base, { id: undefined })} aria-label={t("leads.allLeads")} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
               <SiteBadge short={detail.source.short} name={detail.source.name} size={40} />

@@ -65,7 +65,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
         </div>
         {scope.canExport && <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>}
       </div>
-      <LeadFilterBar path="/leads/dashboard" keep={{ range: sp.range }} showStatus={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st, from: sp.from, to: sp.to }} options={options} />
+      <LeadFilterBar align="left" path="/leads/dashboard" keep={{ range: sp.range }} showStatus={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st, from: sp.from, to: sp.to }} options={options} />
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {([
@@ -137,7 +137,7 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
                 <li key={l.id} className="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-hover">
                   <SiteBadge short={l.short} size={28} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold" title={l.name || "Customer"}>{l.name || "Customer"}</div>
+                    <div className="font-semibold leading-5 break-words" title={l.name || "Customer"}>{l.name || "Customer"}</div>
                     <div className="truncate text-[12px] text-text2">LD-{l.number}{[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).length ? ` · ${[l.vehicle, l.partType?.toLowerCase()].filter(Boolean).join(" ")}` : ""} · {l.assignee ? `With ${l.assignee}` : "Unassigned"}</div>
                   </div>
                   <span className="tnum inline-flex h-[22px] flex-none items-center gap-1 rounded-full bg-danger-tint px-2 text-[12px] font-semibold text-danger"><Icon name="clock" size={12} strokeWidth={2} />{late(l.replyDueAt!)}</span>

@@ -240,3 +240,22 @@ export const leadAccessRules = pgTable(
   },
   (t) => [uniqueIndex("lead_access_subject_uniq").on(t.organizationId, t.subjectKind, t.subjectId)],
 );
+
+/**
+ * Who has opened which lead (2026-11-26, Amit): the Leads icon counts only leads still needing you — new, no
+ * reply yet, and not opened by you since they came in or were given to you (like unread messages).
+ */
+export const leadReads = pgTable(
+  "lead_reads",
+  {
+    organizationId: orgId(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: ts("read_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.leadId, t.userId] }), index("lead_reads_user_idx").on(t.organizationId, t.userId)],
+);

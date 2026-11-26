@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, assignLead, canSeeLead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
+import { addEvent, assignLead, canSeeLead, markLeadRead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -96,5 +96,16 @@ export async function setAvailabilityAction(status: "available" | "away"): Promi
   });
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "member.availability", data: { status } });
   revalidatePath("/leads");
+  return { ok: true };
+}
+
+/** Opening a lead marks it seen for you (the Leads icon counts only leads you haven't opened yet). */
+export async function markLeadSeenAction(leadId: string): Promise<Result> {
+  const ctx = await requireLeads();
+  if (!/^[0-9a-f-]{36}$/i.test(String(leadId))) return { ok: false, error: "Lead not found" };
+  await withOrg(ctx.org.id, async (tx) => {
+    const lead = await tx.query.leads.findFirst({ where: eq(schema.leads.id, leadId), columns: { id: true, assignedTo: true, sourceId: true } });
+    if (lead && canSeeLead(ctx.scope, lead)) await markLeadRead(tx, ctx.org.id, lead.id, ctx.user.id);
+  });
   return { ok: true };
 }

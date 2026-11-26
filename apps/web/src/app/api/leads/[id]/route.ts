@@ -1,4 +1,5 @@
 import { withOrg } from "@connect/db";
+import { markLeadRead } from "@connect/db/leads";
 import { assignableMembers, getLeadDetail } from "@/lib/leads";
 import { apiLeads } from "@/lib/mobile";
 
@@ -10,6 +11,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const data = await withOrg(a.orgId, async (tx) => {
     const d = await getLeadDetail(tx, id, a.scope);
+    if (d) await markLeadRead(tx, a.orgId, d.lead.id, a.s.user.id); // opened on the phone = seen
     return d && { ...d, members: a.canManage ? (await assignableMembers(tx, a.orgId)).filter((m) => a.scope.userIds === null || a.scope.userIds.includes(m.userId)) : [] };
   });
   if (!data) return Response.json({ error: "Lead not found" }, { status: 404 });
