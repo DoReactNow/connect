@@ -1,11 +1,12 @@
 /** Phase 5 integration tests (Home inbox, search permissions, dashboard scope, activity) — need a migrated, disposable DATABASE_URL. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { createChannel, markRead, newChatEffects, openDirect, sendMessage, toggleReaction } from "../src/chat/index";
+import { createChannel, markRead, newChatEffects, openDirect, sendMessage, toggleReaction, unreadBadge } from "../src/chat/index";
 import { createTask, getTaskForUpdate, newTaskEffects, setStatus, viewerFor } from "../src/tasks/index";
 import {
-  activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, markThreadRead, messagesForSummary, needsYou, peopleStats,
+  activityTypesFor, activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, markThreadRead, messagesForSummary, needsYou, peopleStats,
   searchEverything, searchableTypes, snoozeItem,
 } from "../src/home/index";
 
@@ -195,16 +196,104 @@ test("Threads you follow + summary input (never DMs, members only)", async () =>
   assert.ok(chan && chan.messages.length > 0 && chan.messages.every((m) => !m.text.includes("<@")));
 });
 
-test("Activity filters, unread counts", async () => {
-  const N = (kind: string, read = false) => ({ organizationId: A, userId: gue, kind, title: kind, readAt: read ? new Date() : null });
-  await withOrg(A, (tx) => tx.insert(schema.notifications).values([N("chat.mention"), N("chat.thread"), N("chat.dm", true), N("task.assigned"), N("task.overdue"), N("lead.missed")]));
+test("Activity filters, unread counts (messages excluded, reactions/reminders/task.mention kept)", async () => {
+  const N = (kind: string, read = false, extra?: { url?: string; body?: string }) => ({
+    organizationId: A,
+    userId: gue,
+    kind,
+    title: kind,
+    body: extra?.body ?? null,
+    url: extra?.url ?? null,
+    readAt: read ? new Date() : null,
+  });
+  await withOrg(A, (tx) =>
+    tx.insert(schema.notifications).values([
+      // Chat message kinds — must NOT appear in Activity or its unread counts
+      N("chat.mention"),
+      N("chat.thread"),
+      N("chat.dm"),
+      N("chat.message"),
+      N("chat.keyword"),
+      N("chat.dm", true),
+      // Non-message kinds — MUST appear in Activity
+      N("task.assigned"),
+      N("task.overdue"),
+      N("task.mention"),
+      N("lead.missed"),
+      N("chat.reaction"),
+      N("chat.reminder"),
+      N("system.test"),
+      N("task.completed", true),
+    ]),
+  );
+
   const c = await withOrg(A, (tx) => activityUnread(tx, A, gue));
-  assert.deepEqual(c, { all: 5, mentions: 1, threads: 1, dms: 0, tasks: 2, leads: 1, reactions: 0, bell: 3 }); // bell = all but messages
+  assert.deepEqual(c, { all: 7, mentions: 1, tasks: 3, leads: 1, reactions: 1, bell: 7 });
+  assert.equal(c.all, c.bell);
+
+  const all = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all" }));
+  assert.equal(all.rows.length, 8); // 7 unread + 1 read task.completed; zero chat message kinds
+  assert.ok(!all.rows.some((r) => ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"].includes(r.kind)));
+  assert.ok(all.rows.some((r) => r.kind === "chat.reaction"));
+  assert.ok(all.rows.some((r) => r.kind === "chat.reminder"));
+  assert.ok(all.rows.some((r) => r.kind === "task.mention"));
+
+  const mentions = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "mentions" }));
+  assert.deepEqual(mentions.rows.map((r) => r.kind), ["task.mention"]); // chat.mention & chat.keyword excluded
+
   const tasks = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "tasks" }));
-  assert.deepEqual(tasks.rows.map((r) => r.kind).sort(), ["task.assigned", "task.overdue"]);
-  const unread = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "dms", unreadOnly: true }));
-  assert.equal(unread.rows.length, 0);
+  assert.deepEqual(tasks.rows.map((r) => r.kind).sort(), ["task.assigned", "task.completed", "task.mention", "task.overdue"]);
+
+  const reactions = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "reactions" }));
+  assert.deepEqual(reactions.rows.map((r) => r.kind), ["chat.reaction"]);
+
+  const unreadAll = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all", unreadOnly: true }));
+  assert.equal(unreadAll.rows.length, 7);
+  assert.ok(!unreadAll.rows.some((r) => ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"].includes(r.kind)));
+
+  // Legacy filter values (e.g. from older mobile builds) must never leak message notifications
+  const legacyDms = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "dms" as never }));
+  assert.ok(!legacyDms.rows.some((r) => r.kind === "chat.dm"));
+
   const page = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all", limit: 4 }));
   assert.equal(page.rows.length, 4);
   assert.equal(page.more, true);
+
+  // activityTypesFor no longer advertises "threads" or "dms"
+  const adminTypes = activityTypesFor("admin", { leadsOn: true, tasksOn: true });
+  assert.deepEqual(adminTypes, ["all", "mentions", "tasks", "leads", "reactions"]);
+  const guestTypes = activityTypesFor("guest", { leadsOn: true, tasksOn: true });
+  assert.deepEqual(guestTypes, ["all", "mentions", "reactions"]);
+});
+
+test("Chat messages still create notifications & unreadBadge independently while staying out of Activity", async () => {
+  const baselineUnread = (await withOrg(A, (tx) => activityUnread(tx, A, kar))).all;
+  const dm = await withOrg(A, (tx) => openDirect(tx, newChatEffects(), A, boss, [kar]));
+  const fx = newChatEffects();
+  const m = await withOrg(A, (tx) => sendMessage(tx, fx, { conversationId: dm.id, authorId: boss, body: `Hey <@${kar}> check this` }));
+  assert.equal(fx.notifications.length, 1);
+
+  // Chat unread badge + notifications row still exist for push & email digest
+  const rawNotifs = await db.select().from(schema.notifications).where(eq(schema.notifications.userId, kar));
+  assert.ok(rawNotifs.some((n) => n.kind === "chat.dm" || n.kind === "chat.mention"));
+  const badgeBefore = await withOrg(A, (tx) => unreadBadge(tx, A, kar));
+  assert.ok(badgeBefore >= 1);
+
+  // But Activity for Karan must NOT show that chat DM/mention or bump Activity unread count
+  const actBefore = await withOrg(A, (tx) => listActivity(tx, A, kar, { type: "all" }));
+  assert.ok(!actBefore.rows.some((r) => ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"].includes(r.kind)));
+  const countsBefore = await withOrg(A, (tx) => activityUnread(tx, A, kar));
+  assert.equal(countsBefore.all, baselineUnread);
+
+  // Reading the DM clears chat unreadBadge & marks the underlying notification read for email digest
+  await withOrg(A, (tx) => markRead(tx, newChatEffects(), dm.id, kar, m.seq));
+  const rawAfterRead = await db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, kar), eq(schema.notifications.url, `/chat/${dm.id}?m=${m.id}`)));
+  assert.ok(rawAfterRead.length >= 1 && rawAfterRead.every((n) => n.readAt !== null));
+
+  // Reaction to Karan's reply DOES appear in Activity
+  const reply = await withOrg(A, (tx) => sendMessage(tx, newChatEffects(), { conversationId: dm.id, authorId: kar, body: "On it" }));
+  await withOrg(A, (tx) => toggleReaction(tx, newChatEffects(), reply.id, boss, "👍"));
+  const actAfter = await withOrg(A, (tx) => listActivity(tx, A, kar, { type: "all" }));
+  assert.equal(actAfter.rows[0]!.kind, "chat.reaction");
+  assert.equal((await withOrg(A, (tx) => activityUnread(tx, A, kar))).all, baselineUnread + 1);
 });

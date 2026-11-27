@@ -19,8 +19,8 @@ export function useRealtime() {
   return useContext(RealtimeCtx);
 }
 
-async function fetchToken(): Promise<string | null> {
-  const r = await fetch("/api/realtime/token", { cache: "no-store" });
+async function fetchToken(client: "desktop" | "web"): Promise<string | null> {
+  const r = await fetch(`/api/realtime/token?client=${client}`, { cache: "no-store" });
   if (!r.ok) return null;
   return ((await r.json()) as { token: string }).token;
 }
@@ -34,14 +34,19 @@ export function RealtimeProvider({ url, children }: { url: string; children: Rea
   const [presence, setPresence] = useState<Record<string, PresenceState>>({});
 
   useEffect(() => {
+    const shell = (window as unknown as { connectDesktop?: { isDesktop?: boolean; onIdle?: (cb: (v: boolean) => void) => () => void; idleState?: () => Promise<boolean> } }).connectDesktop;
+    const client = shell?.isDesktop ? "desktop" : "web";
+    let idle = false;
     const s = io(url || undefined, {
       transports: ["websocket"],
-      auth: (cb) => void fetchToken().then((token) => cb({ token })),
+      auth: (cb) => void fetchToken(client).then((token) => cb({ token })),
     });
     const loadPresence = () => s.emit(RealtimeEvent.PresenceList, null, (p: Record<string, PresenceState>) => setPresence(p ?? {}));
     s.on("connect", () => {
       setStatus("connected");
       loadPresence();
+      // Re-sync current idle state on reconnect so Redis device presence matches right away
+      s.emit(RealtimeEvent.PresenceSet, { state: idle ? "idle" : "online" });
     });
     s.on("disconnect", () => setStatus("offline"));
     s.on("connect_error", () => setStatus("offline"));
@@ -52,12 +57,11 @@ export function RealtimeProvider({ url, children }: { url: string; children: Rea
     setSocket(s);
 
     // Idle after 10 minutes without mouse/keyboard, or when the tab is hidden for that long.
-    let idle = false;
     let timer: ReturnType<typeof setTimeout>;
     const setIdle = (v: boolean) => {
       if (v === idle) return;
       idle = v;
-      s.emit(RealtimeEvent.PresenceSet, { state: v ? "idle" : "online" });
+      if (s.connected) s.emit(RealtimeEvent.PresenceSet, { state: v ? "idle" : "online" });
     };
     const activity = () => {
       setIdle(false);
@@ -65,7 +69,6 @@ export function RealtimeProvider({ url, children }: { url: string; children: Rea
       timer = setTimeout(() => setIdle(true), IDLE_AFTER_MS);
     };
     // Desktop app: the computer's own idle time and screen lock decide (you're not "away" while working in other apps)
-    const shell = (window as unknown as { connectDesktop?: { onIdle?: (cb: (v: boolean) => void) => () => void; idleState?: () => Promise<boolean> } }).connectDesktop;
     if (shell?.onIdle) {
       const stop = shell.onIdle((v) => setIdle(v));
       void shell.idleState?.().then((v) => setIdle(Boolean(v))).catch(() => {});

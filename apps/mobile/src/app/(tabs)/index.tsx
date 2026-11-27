@@ -37,7 +37,7 @@ export default function Home() {
   const { me } = useMe();
   const t = useT();
   const { data, loading, error, refreshing, reload: reloadHome, refresh: refreshHome } = useApi<HomeData>("/api/m/home");
-  const counts = useApi<{ counts: { all: number } }>("/api/m/activity?type=all");
+  const counts = useApi<{ counts: { all: number; bell?: number } }>("/api/m/activity?type=all");
   // "Now" for Overdue labels: taken when the page (re)loads, not on every render
   const [now, setNow] = useState(() => Date.now());
   const refresh = useCallback(() => refreshHome().then(() => setNow(Date.now())), [refreshHome]);
@@ -128,9 +128,9 @@ export default function Home() {
             <T size={24} weight="700" numberOfLines={1}>{first ? t("home.greetName", { greeting, name: first }) : greeting}</T>
             <T size={13} tone="text2" numberOfLines={1}>{data ? t("home.subtitle", { today, count: inbox.length }) : today}</T>
           </View>
-          <Pressable onPress={() => router.push("/notifications" as never)} accessibilityRole="button" accessibilityLabel={counts.data?.counts.all ? t("home.activityUnreadA11y", { count: counts.data.counts.all }) : t("home.activityA11y")} hitSlop={8} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
+          <Pressable onPress={() => router.push("/notifications" as never)} accessibilityRole="button" accessibilityLabel={(counts.data?.counts.bell ?? counts.data?.counts.all ?? 0) ? t("home.activityUnreadA11y", { count: counts.data!.counts.bell ?? counts.data!.counts.all }) : t("home.activityA11y")} hitSlop={8} style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
             <Icon name="bell" size={24} color={c.text2} />
-            {(counts.data?.counts.all ?? 0) > 0 && <View style={{ position: "absolute", top: 2, right: 0 }}><CountBadge n={counts.data!.counts.all} tone="danger" /></View>}
+            {(counts.data?.counts.bell ?? counts.data?.counts.all ?? 0) > 0 && <View style={{ position: "absolute", top: 2, right: 0 }}><CountBadge n={counts.data!.counts.bell ?? counts.data!.counts.all} tone="danger" /></View>}
           </Pressable>
         </View>
         <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />} contentContainerStyle={{ paddingTop: 14, paddingBottom: 32 }}>

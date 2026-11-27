@@ -26,7 +26,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       autoConnect: false,
       transports: ["websocket"],
       auth: (cb) =>
-        void api<{ token: string }>("/api/realtime/token")
+        void api<{ token: string }>("/api/realtime/token?client=mobile")
           .then((r) => cb({ token: r.token }))
           .catch(() => cb({})),
     }),
@@ -39,6 +39,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     // Back online after a drop (not the first connect): screens reload what they missed
     let connectedBefore = false;
     const onConnect = () => {
+      s.emit(RealtimeEvent.PresenceSet, { state: AppState.currentState === "active" ? "online" : "idle" });
       if (connectedBefore) resynced();
       else void flushOutbox(); // messages queued offline in an earlier session go out once the app is connected
       connectedBefore = true;

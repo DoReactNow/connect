@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 const KIND_LABEL = (k: string, t: TFn) =>
   t(k.startsWith("lead.") ? "activity.kindLead" : k === "chat.mention" || k === "task.mention" ? "activity.kindMention" : k === "chat.thread" ? "activity.kindThread" : k === "chat.dm" ? "activity.kindDm" : k.startsWith("task.") ? "activity.kindTask" : k === "chat.keyword" ? "activity.kindKeyword" : k === "chat.reaction" ? "activity.kindReaction" : k === "chat.reminder" ? "activity.kindReminder" : "activity.kindNotice");
-const TYPE_KEY: Record<ActivityType, TKey> = { all: "activity.typeAll", mentions: "activity.typeMentions", threads: "activity.typeThreads", dms: "activity.typeDms", tasks: "activity.typeTasks", leads: "activity.typeLeads", reactions: "activity.typeReactions" };
+const TYPE_KEY: Record<ActivityType, TKey> = { all: "activity.typeAll", mentions: "activity.typeMentions", tasks: "activity.typeTasks", leads: "activity.typeLeads", reactions: "activity.typeReactions" };
 
 /** Kind → badge icon + colour (design: avatar with a small coloured badge — @ mention, reply, done, due change…). */
 const KIND = (k: string): { icon: IconName; cls: string } =>

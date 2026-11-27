@@ -4,6 +4,9 @@
  * so new modules can be added without breaking old clients.
  */
 
+import type { DeviceKind } from "./devices";
+export * from "./devices";
+
 export const PROTOCOL_VERSION = 1;
 
 /**
@@ -137,6 +140,7 @@ export const rooms = {
 export interface RealtimeTokenClaims {
   sub: string; // user id
   org: string | null; // active organisation id
+  dev?: DeviceKind;
 }
 
 export const QueueName = {

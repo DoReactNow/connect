@@ -3,6 +3,7 @@
  * Database only. Call inside withOrg(orgId, …) unless a function says otherwise.
  */
 import { and, eq, gt, ilike, inArray, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { MESSAGE_NOTIFICATION_KINDS } from "@connect/shared";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import type { Tx } from "../leads/core";
@@ -609,18 +610,14 @@ export async function lastActive(db: Db, organizationId: string, userIds: string
 
 // ---------- Activity feed ----------
 
-export const ACTIVITY_TYPES = { all: "All", mentions: "Mentions", threads: "Threads", dms: "Direct messages", tasks: "Tasks", leads: "Leads", reactions: "Reactions" } as const;
+export const ACTIVITY_TYPES = { all: "All", mentions: "Mentions", tasks: "Tasks", leads: "Leads", reactions: "Reactions" } as const;
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 
 export function activityKindFilter(type: ActivityType): SQL | undefined {
   const k = schema.notifications.kind;
   switch (type) {
     case "mentions":
-      return or(eq(k, "chat.mention"), eq(k, "chat.keyword"), eq(k, "task.mention"));
-    case "threads":
-      return eq(k, "chat.thread");
-    case "dms":
-      return eq(k, "chat.dm");
+      return eq(k, "task.mention");
     case "tasks":
       return sql`${k} like 'task.%'`;
     case "leads":
@@ -644,7 +641,7 @@ export async function listActivity(tx: Tx, organizationId: string, userId: strin
   const rows = await tx
     .select()
     .from(n)
-    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
+    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS]), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
     .orderBy(sql`${n.createdAt} desc`)
     .limit(limit + 1);
   const page = rows.slice(0, limit);
@@ -657,18 +654,17 @@ export async function listActivity(tx: Tx, organizationId: string, userId: strin
   return { rows: page.map((r) => ({ ...r, actorId: actorOf(r), actorName: nm.get(actorOf(r) ?? "") ?? null })), more: rows.length > limit };
 }
 
-/** Unread count per Activity filter. */
+/** Unread count per Activity filter (excludes chat message kinds — those count on Chats). */
 export async function activityUnread(tx: Tx, organizationId: string, userId: string): Promise<Record<ActivityType | "bell", number>> {
   const n = schema.notifications;
   const c = (type: ActivityType) => sql<number>`count(*) filter (where ${activityKindFilter(type) ?? sql`true`})`.mapWith(Number);
   const [r] = await tx
     .select({
-      all: c("all"), mentions: c("mentions"), threads: c("threads"), dms: c("dms"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions"),
-      // bell / Activity tab badge: everything except messages (they count on Chats)
-      bell: sql<number>`count(*) filter (where ${n.kind} not in ('chat.dm', 'chat.mention', 'chat.thread', 'chat.message', 'chat.keyword'))`.mapWith(Number),
+      all: c("all"), mentions: c("mentions"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions"),
+      bell: c("all"),
     })
     .from(n)
-    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt)));
+    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS])));
   return r!;
 }
 

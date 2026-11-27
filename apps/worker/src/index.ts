@@ -4,16 +4,17 @@ import webpush from "web-push";
 import { Emitter } from "@socket.io/redis-emitter";
 import { and, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import nodemailer from "nodemailer";
-import { firstUrl, inDnd, processMessageReminders, processScheduledMessages, toPayloads, unreadBadge } from "@connect/db/chat";
+import { firstUrl, processMessageReminders, processScheduledMessages, toPayloads } from "@connect/db/chat";
 import { processTaskReminders } from "@connect/db/tasks";
 import { fetchPreview } from "./unfurl";
 import { startExportWorker } from "./export";
 import { deliverDue, pruneDeliveries } from "@connect/db/integrations";
 import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
-import { getDb, schema, withOrg } from "@connect/db";
-import { eraseOverdueDeletions, pushAllowed } from "@connect/db/people";
+import { getDb, schema } from "@connect/db";
+import { eraseOverdueDeletions } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
+import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 import {
   GIPHY_MEDIA_RE,
@@ -38,6 +39,7 @@ if (!redisUrl) {
 }
 
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+const deviceRedis = new Redis(redisUrl);
 const emitter = new Emitter(new Redis(redisUrl));
 const db = getDb();
 
@@ -48,123 +50,28 @@ if (vapidOk) {
   console.warn("[worker] VAPID keys missing — Web Push disabled (in-app + realtime still work)");
 }
 
-async function deliver(notificationId: string) {
-  const n = await db.query.notifications.findFirst({ where: eq(schema.notifications.id, notificationId) });
-  if (!n) return { skipped: "not found" };
-
-  const payload: NotificationPayload = {
-    id: n.id,
-    kind: n.kind,
-    priority: n.priority as NotificationPayload["priority"],
-    title: n.title,
-    body: n.body,
-    url: n.url,
-    createdAt: n.createdAt.toISOString(),
-  };
-
-  // 1. Live, to every open tab of this user.
-  emitter.to(rooms.user(n.userId)).emit(RealtimeEvent.NotificationNew, payload);
-
-  // 2. Web Push, to every device that turned on desktop notifications — not during the person's Do-not-disturb hours.
-  let pushed = 0;
-  const prefs = await db.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, n.organizationId), eq(schema.notificationPrefs.userId, n.userId)) });
-  const status = await db.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, n.organizationId), eq(schema.memberStatus.userId, n.userId)) });
-  // Do not disturb with a "clear after" time (the phone's "Pause notifications for 1 hour") stops silencing once it passes.
-  const dndOn = status?.status === "dnd" && !(status.statusExpiresAt && status.statusExpiresAt.getTime() < Date.now());
-  const quiet = (inDnd(prefs) || dndOn) && !n.kind.startsWith("lead."); // lead alerts always go through
-  if (vapidOk && !quiet && pushAllowed(prefs, n.kind, "desktop")) {
-    const subs = await db.query.pushSubscriptions.findMany({ where: eq(schema.pushSubscriptions.userId, n.userId) });
-    for (const s of subs) {
-      try {
-        await webpush.sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(payload),
-          { TTL: 60 * 60, urgency: n.priority === "high" ? "high" : "normal" },
-        );
-        pushed++;
-        await db.update(schema.pushSubscriptions).set({ lastSuccessAt: new Date() }).where(eq(schema.pushSubscriptions.id, s.id));
-      } catch (err) {
-        const code = (err as { statusCode?: number }).statusCode;
-        if (code === 404 || code === 410) {
-          // Device unsubscribed or browser data cleared — forget it.
-          await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, s.id));
-        } else {
-          logError("worker", "web push failed", err, { subscriptionId: s.id, statusCode: code });
-        }
-      }
-    }
-  }
-  // 3. Phone app (Phase 4): Expo push service → Apple / Google. Same quiet rules; lead alerts always go through.
-  let phones = 0;
-  if (!quiet && pushAllowed(prefs, n.kind, "mobile")) phones = await pushToPhones(n.userId, payload); // Settings → Notifications → Mobile column
-  return { pushed, phones, quiet };
-}
-
-/** App-icon number: unread direct messages + @mentions across all the person's organisations (null if it can't be counted). */
-async function iconBadge(userId: string): Promise<number | null> {
-  try {
-    const orgs = await db.select({ id: schema.members.organizationId }).from(schema.members).where(and(eq(schema.members.userId, userId), isNull(schema.members.deactivatedAt)));
-    let n = 0;
-    for (const o of orgs.slice(0, 20)) n += await withOrg(o.id, (tx) => unreadBadge(tx, o.id, userId));
-    return n;
-  } catch (err) {
-    logError("worker", "icon badge count failed", err, { userId });
-    return null;
-  }
-}
-
-/** Send to every phone the person is signed in on. Lead alerts get Open / Call buttons (category "lead"). */
-async function pushToPhones(userId: string, p: NotificationPayload) {
-  const devices = await db.query.mobileDevices.findMany({ where: eq(schema.mobileDevices.userId, userId) });
-  if (!devices.length) return 0;
-  const lead = p.kind.startsWith("lead.");
-  const badge = await iconBadge(userId);
-  const messages = devices.map((d) => ({
-    to: d.token,
-    title: p.title,
-    body: p.body ?? undefined,
-    data: { id: p.id, kind: p.kind, url: p.url },
-    sound: "default",
-    priority: p.priority === "high" || lead ? "high" : "default",
-    channelId: lead ? "leads" : "default",
-    // Lock-screen buttons (design MLock / MLeadPush), registered by the app in src/lib/push.ts:
-    // lead → Open lead / Call; chat → Reply (typed) / Mark read; new task → Accept / Open.
-    categoryId: lead && /^\/leads\?id=/.test(p.url ?? "") ? "lead" : p.kind.startsWith("chat.") && /^\/chat\//.test(p.url ?? "") ? "chat" : p.kind === "task.assigned" && /[?&]t=/.test(p.url ?? "") ? "task" : undefined,
-    interruptionLevel: lead ? "time-sensitive" : "active",
-    ttl: 60 * 60,
-    ...(badge != null ? { badge } : {}), // number on the app icon (iPhone; most Android launchers show it too)
-  }));
-  try {
+const deliverDeps: DeliverDeps = {
+  db,
+  redis: deviceRedis,
+  emitter,
+  vapidOk,
+  sendWebPush: (sub, payload, opts) => webpush.sendNotification(sub, payload, opts),
+  sendExpoPush: async (messages) => {
     const res = await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json", ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}) },
       body: JSON.stringify(messages),
     });
-    const json = (await res.json().catch(() => ({}))) as { data?: { status: string; message?: string; details?: { error?: string } }[]; errors?: unknown };
+    const json = (await res.json().catch(() => ({}))) as { data?: ExpoPushTicket[]; errors?: unknown };
     if (!res.ok) throw new Error(`Expo push ${res.status}: ${JSON.stringify(json.errors ?? json).slice(0, 300)}`);
-    let ok = 0;
-    for (const [i, t] of (json.data ?? []).entries()) {
-      const d = devices[i]!;
-      if (t.status === "ok") {
-        ok++;
-        await db.update(schema.mobileDevices).set({ lastSuccessAt: new Date(), lastError: null }).where(eq(schema.mobileDevices.id, d.id));
-      } else if (t.details?.error === "DeviceNotRegistered") {
-        await db.delete(schema.mobileDevices).where(eq(schema.mobileDevices.id, d.id)); // app removed / token expired
-      } else {
-        await db.update(schema.mobileDevices).set({ lastError: (t.message ?? t.details?.error ?? "error").slice(0, 300) }).where(eq(schema.mobileDevices.id, d.id));
-      }
-    }
-    return ok;
-  } catch (err) {
-    logError("worker", "phone push failed", err, { userId });
-    return 0;
-  }
-}
+    return json.data ?? [];
+  },
+};
 
 const worker = new Worker<DeliverNotificationJob>(
   QueueName.Notifications,
   async (job) => {
-    const r = await deliver(job.data.notificationId);
+    const r = await deliverNotification(deliverDeps, job.data.notificationId);
     console.log(`[worker] notification ${job.data.notificationId} delivered`, r);
     return r;
   },
@@ -416,6 +323,7 @@ const shutdown = async () => {
   await chatWorker.close();
   await leadsWorker.close();
   await worker.close();
+  await deviceRedis.quit();
   await connection.quit();
   process.exit(0);
 };

@@ -86,7 +86,8 @@ export type ScheduledItem = {
   conversation: { id: string; kind: string; name: string | null };
 };
 
-const scheduledStore = store<ScheduledItem[]>([], async () => {
+const EMPTY_SCHEDULED: ScheduledItem[] = [];
+const scheduledStore = store<ScheduledItem[]>(EMPTY_SCHEDULED, async () => {
   const r = await fetch("/api/chat/scheduled", { cache: "no-store" });
   return r.ok ? ((await r.json()) as { items: ScheduledItem[] }).items : null;
 });
@@ -94,7 +95,7 @@ export const reloadScheduled = () => scheduledStore.reload();
 
 /** My scheduled messages (all conversations), kept fresh by the realtime "scheduled" signal. */
 export function useScheduled() {
-  const items = useSyncExternalStore(scheduledStore.subscribe, scheduledStore.get, () => [] as ScheduledItem[]);
+  const items = useSyncExternalStore(scheduledStore.subscribe, scheduledStore.get, () => EMPTY_SCHEDULED);
   const { socket } = useRealtime();
   useEffect(() => {
     if (!socket) return;

@@ -19,9 +19,9 @@ import { useDebounced } from "@/lib/debounce";
 import { useT } from "@/lib/i18n";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
-type Counts = { all: number; mentions: number; threads: number; dms: number; tasks: number; leads: number; reactions?: number };
+type Counts = { all: number; mentions: number; tasks: number; leads: number; reactions?: number; bell?: number };
 type Reminder = { id: string; label: string; authorName: string; where: string; text: string; url: string };
-const TYPES = [["all", "activity.types.all"], ["mentions", "activity.types.mentions"], ["threads", "activity.types.threads"], ["dms", "activity.types.dms"], ["tasks", "activity.types.tasks"], ["leads", "activity.types.leads"], ["reactions", "activity.types.reactions"]] as const;
+const TYPES = [["all", "activity.types.all"], ["mentions", "activity.types.mentions"], ["tasks", "activity.types.tasks"], ["leads", "activity.types.leads"], ["reactions", "activity.types.reactions"]] as const;
 /** "Ravi reacted 👍 to your message" → "👍" (design: the reaction's emoji is the avatar badge). */
 const reactionEmoji = (n: Item) => (n.kind === "chat.reaction" ? (n.title.match(/ reacted (.+?) to your message$/)?.[1] ?? null) : null);
 
