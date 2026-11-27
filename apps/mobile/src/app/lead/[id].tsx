@@ -18,7 +18,7 @@ import { KeyboardLift } from "@/components/keyboard-lift";
 import { useT, type TKey } from "@/lib/i18n";
 
 type Detail = {
-  lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
+  lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; productUrl: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
   source: { name: string; short: string };
   events: { id: string; type: string; at: string; actor: string | null; actorName: string | null; data: Record<string, unknown> | null }[];
   members: { id: string; name: string }[];
@@ -147,6 +147,13 @@ export default function LeadDetail() {
           </View>
           {lead.partType ? <KeyValue label={t("lead.part")} width={96}>{lead.partType}</KeyValue> : null}
           {lead.vehicle ? <KeyValue label={t("lead.vehicle")} width={96}>{lead.vehicle}</KeyValue> : null}
+          {lead.productUrl ? (
+            <KeyValue label={t("lead.product")} width={96}>
+              <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(lead.productUrl!)}>
+                <T size={14} weight="600" tone="brandText" numberOfLines={2}>{lead.productUrl.replace(/^https?:\/\//, "")}</T>
+              </Pressable>
+            </KeyValue>
+          ) : null}
           {location ? <KeyValue label={t("lead.location")} width={96}>{location}</KeyValue> : null}
           {lead.phone ? (
             <KeyValue label={t("lead.phone")} width={96}>

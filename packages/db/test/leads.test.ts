@@ -158,3 +158,33 @@ test("lead.deleted hides the lead and stops its timer", async () => {
   assert.ok(r5.deletedAt);
   assert.equal(r5.nextMissCheckAt, null);
 });
+
+test("productUrl: stores valid https/relative URLs, rejects unsafe ones, updates via lead.updated, and allows null for general queries", async () => {
+  // General query with no productUrl -> null
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "P1", kind: "quote", name: "Gen", phone: "+13125550011" }), onShift);
+  const p1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "P1")) }))!;
+  assert.equal((p1 as { productUrl?: string | null }).productUrl, null);
+
+  // Full https productUrl stored as-is
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "P2", kind: "quote", name: "Prod", phone: "+13125550012", productUrl: "https://junkyardgold.com/parts/2015-honda-accord-engine?ref=JG-1" }), onShift);
+  const p2 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "P2")) }))!;
+  assert.equal((p2 as { productUrl?: string | null }).productUrl, "https://junkyardgold.com/parts/2015-honda-accord-engine?ref=JG-1");
+
+  // Site-relative path normalized using source.domain
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "P3", kind: "order_request", name: "Rel", phone: "+13125550013", productUrl: "/parts/2018-camry-trans" }), onShift);
+  const p3 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "P3")) }))!;
+  assert.equal((p3 as { productUrl?: string | null }).productUrl, "https://junkyardgold.com/parts/2018-camry-trans");
+
+  // Unsafe URLs rejected
+  for (const [idx, bad] of ["javascript:alert(1)", "data:text/html,hi", "//evil.com/steal", "https://user:pass@junkyardgold.com/parts/x", "   "].entries()) {
+    const ext = `P_BAD_${idx}`;
+    await handleSiteEvent(db, await src(), ev("lead.created", { id: ext, kind: "quote", name: "Bad", phone: `+1312555002${idx}`, productUrl: bad }), onShift);
+    const row = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, ext)) }))!;
+    assert.equal((row as { productUrl?: string | null }).productUrl, null, `rejected ${bad}`);
+  }
+
+  // lead.updated updates productUrl
+  await handleSiteEvent(db, await src(), ev("lead.updated", { id: "P1", productUrl: "https://junkyardgold.com/parts/updated-slug" }), onShift);
+  const p1After = (await db.query.leads.findFirst({ where: eq(schema.leads.id, p1.id) }))!;
+  assert.equal((p1After as { productUrl?: string | null }).productUrl, "https://junkyardgold.com/parts/updated-slug");
+});

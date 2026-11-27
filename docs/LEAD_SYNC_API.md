@@ -46,6 +46,7 @@ from its own clock. Compare signatures in constant time.
     "message": "Car is at a shop, can they install?",   // the customer's own note only
     "assignedTo": null,            // staff name on the site, if any
     "followUpAt": null,
+    "productUrl": "https://junkyardgold.com/parts/2015-honda-accord-trans",
     "adminUrl": "https://junkyardgold.com/admin/leads/clx9…",
     "createdAt": "2026-11-24T15:01:00.000Z"
   }

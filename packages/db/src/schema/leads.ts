@@ -109,6 +109,7 @@ export const leads = pgTable(
     state: text("state"),
     customerTimezone: text("customer_timezone"),
     message: text("message"),
+    productUrl: text("product_url"),
     adminUrl: text("admin_url"),
     siteAssignedTo: text("site_assigned_to"), // free-text name the site reported
     assignedTo: text("assigned_to").references(() => users.id, { onDelete: "set null" }),

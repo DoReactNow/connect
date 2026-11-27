@@ -238,6 +238,12 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               {kv(t("leads.part"), lead.partType || "—")}
               {kv(t("leads.vehicle"), lead.vehicle || "—")}
               {lead.vin && kv(t("leads.vin"), <span className="font-mono text-[13px]">{lead.vin}</span>)}
+              {lead.productUrl && kv(t("leads.product"), (
+                <a href={lead.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 break-all text-brand-text hover:underline">
+                  <span>{lead.productUrl.replace(/^https?:\/\//, "")}</span>
+                  <Icon name="link" size={14} className="shrink-0" />
+                </a>
+              ))}
               {lead.message && kv(t("leads.customerNote"), <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
 
               <div className={lab}>{t("leads.contact")}</div>

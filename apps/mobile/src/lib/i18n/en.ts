@@ -708,6 +708,7 @@ export const en = {
     followUpAt: "Follow up {when}",
     part: "Part",
     vehicle: "Vehicle",
+    product: "Product",
     location: "Location",
     phone: "Phone",
     email: "Email",

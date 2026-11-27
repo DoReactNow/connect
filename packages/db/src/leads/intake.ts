@@ -62,11 +62,26 @@ interface CleanLead {
   message: string | null;
   assignedTo: string | null;
   followUpAt: Date | null;
+  productUrl: string | null;
   adminUrl: string | null;
   createdAt: Date | null;
 }
 
-function clean(raw: unknown): CleanLead | null {
+/** Accept safe https/http product URLs or resolve site-relative paths (e.g. "/parts/...") against sourceDomain. */
+function normalizeProductUrl(raw: unknown, sourceDomain?: string | null): string | null {
+  const s = clip(raw, 500);
+  if (!s || s.startsWith("//")) return null;
+  try {
+    const candidate = s.startsWith("/") && sourceDomain ? `https://${sourceDomain.replace(/^https?:\/\//i, "").replace(/\/+$/, "")}${s}` : s;
+    const u = new URL(candidate);
+    if ((u.protocol !== "https:" && u.protocol !== "http:") || u.username || u.password) return null;
+    return u.toString().slice(0, 500);
+  } catch {
+    return null;
+  }
+}
+
+function clean(raw: unknown, sourceDomain?: string | null): CleanLead | null {
   if (!raw || typeof raw !== "object") return null;
   const l = stripCardKeys(raw as Record<string, unknown>);
   const id = l.id;
@@ -93,6 +108,7 @@ function clean(raw: unknown): CleanLead | null {
     message: scrubCardData(clip(l.message, 4000)),
     assignedTo: clip(l.assignedTo, 120),
     followUpAt: parseDate(l.followUpAt),
+    productUrl: normalizeProductUrl(l.productUrl, sourceDomain),
     adminUrl: adminUrl && /^https:\/\//.test(adminUrl) ? adminUrl : null,
     createdAt: parseDate(l.createdAt),
   };
@@ -139,6 +155,7 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
       state: c.state,
       customerTimezone: timezoneForState(c.state),
       message: c.message,
+      productUrl: c.productUrl,
       adminUrl: c.adminUrl,
       siteAssignedTo: c.assignedTo,
       duplicateOfId: dup?.id ?? null,
@@ -186,7 +203,7 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   // Outgoing webhooks (Settings → Integrations). Test leads are not sent.
   if (!opts.test)
     await queueOutgoing(tx, source.organizationId, "lead.created", {
-      lead: { id: current.id, label: leadLabel(current), kind: current.kind, status: current.status, name: current.name, phone: current.phone, email: current.email, partType: current.partType, vehicle: current.vehicle, state: current.state, assignedTo: current.assignedTo, receivedAt: current.receivedAt.toISOString() },
+      lead: { id: current.id, label: leadLabel(current), kind: current.kind, status: current.status, name: current.name, phone: current.phone, email: current.email, partType: current.partType, vehicle: current.vehicle, state: current.state, productUrl: current.productUrl, assignedTo: current.assignedTo, receivedAt: current.receivedAt.toISOString() },
       source: { id: source.id, name: source.name, domain: source.domain },
     });
   return current;
@@ -195,7 +212,7 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
 async function applySiteUpdate(tx: Tx, fx: Effects, source: LeadSource, lead: Lead, c: CleanLead, occurredAt: Date) {
   const patch: Partial<typeof schema.leads.$inferInsert> = {};
   const changes: Record<string, unknown> = {};
-  for (const k of ["name", "phone", "email", "partType", "vehicle", "vin", "zip", "city", "state", "message", "ref", "adminUrl"] as const) {
+  for (const k of ["name", "phone", "email", "partType", "vehicle", "vin", "zip", "city", "state", "message", "ref", "productUrl", "adminUrl"] as const) {
     if (c[k] && c[k] !== lead[k]) {
       (patch as Record<string, unknown>)[k] = c[k];
       changes[k] = true;
@@ -237,7 +254,7 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
   const body = (payload ?? {}) as Record<string, unknown>;
   const event = body.event as SiteEventName;
   if (!SITE_EVENTS.includes(event)) return { status: 422, body: { ok: false, error: "unknown event" }, fx };
-  const c = clean(body.lead);
+  const c = clean(body.lead, source.domain);
   if (!c) return { status: 422, body: { ok: false, error: "lead.id is required" }, fx };
   const occurredAt = parseDate(body.occurredAt) ?? now;
 

@@ -710,6 +710,7 @@ export const hi: typeof en = {
     followUpAt: "फ़ॉलो-अप {when}",
     part: "पार्ट",
     vehicle: "गाड़ी",
+    product: "प्रोडक्ट",
     location: "जगह",
     phone: "फ़ोन",
     email: "Email",
