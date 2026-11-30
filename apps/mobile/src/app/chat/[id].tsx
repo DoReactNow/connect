@@ -20,6 +20,7 @@ import { delivered, discard, enqueue, isOfflineError, onQueuedSent, retry, useOu
 import { useMe, usePeople } from "@/lib/me";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
+import { clearActiveNotificationTarget, dismissConversationPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { KeyboardLift } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
@@ -90,6 +91,7 @@ export default function Conversation() {
     if (seq > lastRead.current) {
       lastRead.current = seq;
       void rpc("chat.read", id, seq).catch(() => {});
+      void dismissConversationPush(id);
     }
   }, [id]);
 
@@ -124,6 +126,7 @@ export default function Conversation() {
       applyMeta(r);
       if (uid && r.readSeqs?.[uid] != null) setFirstUnread(r.readSeqs[uid]!);
       if (r.joined !== false) markRead(r.messages);
+      void dismissConversationPush(id);
       setServerLoaded(true);
     }).catch((e: unknown) => setLoadError(e instanceof Error ? e.message : t("errors.checkConnection")));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -199,10 +202,12 @@ export default function Conversation() {
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
+      if (id) setActiveNotificationTarget({ conversationId: id });
       return () => {
         focused.current = false;
+        if (id) clearActiveNotificationTarget({ conversationId: id });
       };
-    }, []),
+    }, [id]),
   );
   useEffect(
     () =>

@@ -102,6 +102,7 @@ async function pushToPhones(
 export async function deliverNotification(deps: DeliverDeps, notificationId: string) {
   const n = await deps.db.query.notifications.findFirst({ where: eq(schema.notifications.id, notificationId) });
   if (!n) return { skipped: "not found" as const };
+  if (n.readAt) return { skipped: "already read" as const, pushed: 0, phones: 0 };
 
   const payload: NotificationPayload = {
     id: n.id,

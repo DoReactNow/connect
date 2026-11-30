@@ -5,15 +5,43 @@ import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { router } from "expo-router";
 import { openChatAt } from "./open-url";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { api } from "./api";
+import { badgesChanged } from "./badges";
 import { rpc } from "./rpc";
 import { t } from "./i18n/core";
+import {
+  clearActiveNotificationTarget,
+  dismissNotificationsForConversation,
+  dismissNotificationsForIds,
+  dismissNotificationsForThread,
+  dismissReadConversationNotifications,
+  setActiveNotificationTarget,
+  shouldPresentForegroundNotification,
+} from "./push-tray";
 
-// Show banners while the app is open too (leads can't wait).
+export { clearActiveNotificationTarget, setActiveNotificationTarget };
+
+// Show banners while the app is open, except for the conversation/thread the user is actively viewing right now.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true }),
+  handleNotification: async (n) =>
+    shouldPresentForegroundNotification(
+      n.request.content.data as { url?: string; kind?: string } | undefined,
+      AppState.currentState === "active",
+    ),
 });
+
+export const dismissConversationPush = (conversationId: string) =>
+  dismissNotificationsForConversation(conversationId, Notifications);
+
+export const dismissThreadPush = (threadRootId: string) =>
+  dismissNotificationsForThread(threadRootId, Notifications);
+
+export const dismissReadChatsPush = (conversations: { id: string; unread: number; mentions?: number }[]) =>
+  dismissReadConversationNotifications(conversations, Notifications);
+
+export const dismissNotificationIdsPush = (ids: string[]) =>
+  dismissNotificationsForIds(ids, Notifications);
 
 let lastToken: string | null = null;
 export const currentPushToken = () => lastToken;
@@ -111,7 +139,14 @@ export async function handlePushResponse(r: Notifications.NotificationResponse) 
       const m = await api<{ messages: { seq: number }[] }>(`/api/chat/conversations/${conv}/messages`);
       const seq = m.messages.reduce((x, y) => Math.max(x, y.seq), 0);
       if (seq) await rpc("chat.read", conv, seq);
-      if (data.kind === "chat.thread" && msg) await api(`/api/chat/threads/${msg}`).catch(() => {}); // opening a thread marks it read
+      if (data.kind === "chat.thread" && msg) {
+        await api(`/api/chat/threads/${msg}`).catch(() => {}); // opening a thread marks it read
+        await dismissThreadPush(msg);
+      } else {
+        await dismissConversationPush(conv);
+      }
+      await Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
+      badgesChanged();
       return;
     }
     if (r.actionIdentifier === "accept") {
@@ -125,5 +160,6 @@ export async function handlePushResponse(r: Notifications.NotificationResponse) 
   } catch {
     // Fall through to opening the screen, where the person can try again.
   }
+  void Notifications.dismissNotificationAsync(req.identifier).catch(() => {});
   openPushUrl(url, r.actionIdentifier);
 }

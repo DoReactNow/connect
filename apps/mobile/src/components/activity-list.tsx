@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { badgesChanged } from "@/lib/badges";
 import { useMe } from "@/lib/me";
 import { openUrl } from "@/lib/open-url";
+import { dismissNotificationIdsPush } from "@/lib/push";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { useApi } from "@/lib/use-api";
@@ -67,6 +68,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const open = (n: Item) => {
     if (!n.read) {
       setReadNow((s) => new Set(s).add(n.id));
+      void dismissNotificationIdsPush([n.id]);
       void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
     }
     if (n.url) openUrl(n.url, { fallback: false });
@@ -81,13 +83,16 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const markAll = async () => {
     setMarking(true);
     try {
+      const markedIds: string[] = [];
       // The server takes up to 200 ids at a time; a few rounds cover a long backlog.
       for (let i = 0; i < 5; i++) {
         const r = await api<{ items: Item[]; counts: Counts }>("/api/m/activity?type=all");
         const ids = r.items.filter((x) => !x.read).map((x) => x.id);
         if (!ids.length) break;
+        markedIds.push(...ids);
         await rpc("activity.read", ids);
       }
+      if (markedIds.length) void dismissNotificationIdsPush(markedIds);
       await refresh();
       badgesChanged();
     } catch (e) {

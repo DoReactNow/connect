@@ -7,6 +7,7 @@ import { LeadTimerPill } from "@/components/lead-timer";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { callNumber } from "@/lib/call";
+import { buildAssignItems, type AssignableMember } from "@/lib/lead-assign";
 import { useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -21,7 +22,7 @@ type Detail = {
   lead: { id: string; number: number; name: string | null; phone: string | null; email: string | null; state: string | null; zip: string | null; partType: string | null; vehicle: string | null; productUrl: string | null; message: string | null; kind: string; status: string; timed: boolean; replyDueAt: string | null; firstReplyAt: string | null; followUpAt: string | null; assignedTo: string | null; receivedAt: string };
   source: { name: string; short: string };
   events: { id: string; type: string; at: string; actor: string | null; actorName: string | null; data: Record<string, unknown> | null }[];
-  members: { id: string; name: string }[];
+  members: AssignableMember[];
   canEdit: boolean;
   canManage: boolean;
 };
@@ -110,7 +111,23 @@ export default function LeadDetail() {
           ]
         : []),
       ...(data.canEdit ? [{ label: t("lead.followUpDots"), icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet(t("lead.followUp"), followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) }))) }] : []),
-      ...(data.canManage ? [{ label: t("lead.assignDots"), icon: "userplus" as const, onPress: () => showSheet(t("lead.assignTo"), [...data.members.map((m) => ({ label: m.name, checked: m.id === lead.assignedTo, onPress: () => void act(() => rpc("lead.assign", id, m.id)) })), { label: t("lead.unassign"), destructive: true, onPress: () => void act(() => rpc("lead.assign", id, null)) }]) }] : []),
+      ...(data.canManage
+        ? [
+            {
+              label: t("lead.assignDots"),
+              icon: "userplus" as const,
+              onPress: () =>
+                showSheet(
+                  t("lead.assignTo"),
+                  buildAssignItems(data.members, lead.assignedTo, {
+                    unassignLabel: t("lead.unassign"),
+                    fallbackLabel: t("common.someone"),
+                    onSelect: (userId) => void act(() => rpc("lead.assign", id, userId)),
+                  }),
+                ),
+            },
+          ]
+        : []),
     ]);
   const save = () =>
     void act(async () => {

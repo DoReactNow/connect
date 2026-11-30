@@ -155,3 +155,15 @@ test("DND silences normal notifications even when offline, but lead alerts still
   await removeLiveDevice(redis, userId, "d1");
 });
 
+test("already-read notification does not send web push or mobile Expo push", async () => {
+  const chatId = await createNote("chat.dm", "Already read DM");
+  await db.update(schema.notifications).set({ readAt: new Date() }).where(eq(schema.notifications.id, chatId));
+
+  const r = await deliverNotification(makeDeps(), chatId);
+  assert.equal(r.pushed, 0);
+  assert.equal(r.phones, 0);
+  assert.equal(webPushes.length, 0);
+  assert.equal(expoBatches.length, 0);
+  assert.equal(emitted.length, 0);
+});
+

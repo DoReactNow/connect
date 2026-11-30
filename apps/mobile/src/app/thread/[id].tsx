@@ -1,6 +1,6 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
-import { Stack, router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { FlatList, Platform, Pressable, View } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { MessageRow, TypingLine } from "@/components/chat/message";
@@ -13,6 +13,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
+import { clearActiveNotificationTarget, dismissThreadPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { KeyboardLift } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
@@ -47,9 +48,18 @@ export default function Thread() {
       setReplies(r.replies);
       setFollowing(r.following ?? null);
       setLoadError(null);
+      void dismissThreadPush(id);
     }).catch((e: unknown) => setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : t("thread.gone")));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, attempt]);
+  const rootConvId = root?.conversationId;
+  useFocusEffect(
+    useCallback(() => {
+      if (!rootConvId || !id) return;
+      setActiveNotificationTarget({ conversationId: rootConvId, threadRootId: id });
+      return () => clearActiveNotificationTarget({ conversationId: rootConvId, threadRootId: id });
+    }, [rootConvId, id]),
+  );
   // Opened from a notification: look up the channel name for the subtitle.
   useEffect(() => {
     if (where || !root) return;

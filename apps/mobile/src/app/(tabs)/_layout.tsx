@@ -2,7 +2,7 @@ import { RealtimeEvent } from "@connect/shared";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect } from "react";
 import { AppState } from "react-native";
-import { setAppBadge } from "@/lib/push";
+import { dismissConversationPush, dismissReadChatsPush, setAppBadge } from "@/lib/push";
 import { loadChatExtras, loadDrafts } from "@/lib/chat-extras";
 import { onBadgesChanged } from "@/lib/badges";
 import { useTheme } from "@/hooks/use-theme";
@@ -22,13 +22,16 @@ export default function Tabs() {
   const { me } = useMe();
   const t = useT();
   const leads = Boolean(me?.features.leads);
-  const convs = useApi<{ conversations: { unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
+  const convs = useApi<{ conversations: { id: string; unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
   const activity = useApi<{ counts: { all: number; bell?: number } }>("/api/m/activity?type=all");
   // Live events come in bursts (message + read + conversation): each count reloads once, 400 ms after the last event
   const soonConvs = useDebounced(convs.refresh);
   const soonActivity = useDebounced(activity.refresh);
   useRealtime(RealtimeEvent.ChatMessage, soonConvs);
-  useRealtime(RealtimeEvent.ChatRead, soonConvs);
+  useRealtime<{ conversationId?: string; userId?: string }>(RealtimeEvent.ChatRead, (p) => {
+    soonConvs();
+    if (p?.conversationId && p.userId && p.userId === me?.user.id) void dismissConversationPush(p.conversationId);
+  });
   useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : soonConvs()));
   useRealtime(RealtimeEvent.NotificationNew, soonActivity);
   const refreshActivity = activity.refresh;
@@ -40,10 +43,19 @@ export default function Tabs() {
   useRealtime(RealtimeEvent.ChatMessage, soonOrgs);
   useRealtime(RealtimeEvent.ChatRead, soonOrgs);
   const refreshOrgs = orgs.refresh;
+  const refreshConvs = convs.refresh;
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (st) => st === "active" && void refreshOrgs());
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") {
+        void refreshOrgs();
+        void refreshConvs();
+      }
+    });
     return () => sub.remove();
-  }, [refreshOrgs]);
+  }, [refreshOrgs, refreshConvs]);
+  useEffect(() => {
+    if (convs.data?.conversations) void dismissReadChatsPush(convs.data.conversations);
+  }, [convs.data?.conversations]);
   useEffect(() => {
     void loadChatExtras(); // @group teams + saved messages
   }, []);

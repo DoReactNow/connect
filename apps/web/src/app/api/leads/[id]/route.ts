@@ -22,7 +22,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     source: { id: source.id, name: source.name, short: source.short },
     events,
     related,
-    members,
+    members: members.map((m) => ({ ...m, id: m.userId, name: m.name || m.email })),
     canEdit: a.canManage || lead.assignedTo === a.s.user.id,
     canManage: a.canManage,
   });
