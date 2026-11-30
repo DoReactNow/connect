@@ -45,6 +45,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.mute": chat.muteAction,
   "chat.join": chat.joinChannelAction,
   "chat.leave": chat.leaveAction,
+  "chat.addMembers": chat.addMembersAction, // (conversationId, userIds)
   "chat.deleteConversation": chat.deleteConversationAction, // (conversationId) channel / private channel / group, for everyone
   "chat.createChannel": chat.createChannelAction, // ({ name, kind: "channel" | "private", topic?, memberIds? })
   "me.status": chat.setMyStatusAction,

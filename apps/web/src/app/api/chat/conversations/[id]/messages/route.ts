@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const seen = await markConversationNotificationsRead(tx, s.user.id, id);
     const members = await tx.select({ userId: schema.conversationMembers.userId, lastReadSeq: schema.conversationMembers.lastReadSeq }).from(schema.conversationMembers).where(eq(schema.conversationMembers.conversationId, id));
     // joined/muted/kind: the phone shows "Join #channel" instead of the message box, and Mute/Unmute in the menu
-    return { messages, readSeqs: Object.fromEntries(members.map((m) => [m.userId, Number(m.lastReadSeq)])), memberCount: members.length, memberIds: members.map((m) => m.userId), joined: !!r.member, muted: !!r.member?.muted, kind: r.conv.kind, name: r.conv.name, seen };
+    return { messages, readSeqs: Object.fromEntries(members.map((m) => [m.userId, Number(m.lastReadSeq)])), memberCount: members.length, memberIds: members.map((m) => m.userId), joined: !!r.member, myRole: r.member?.role ?? null, muted: !!r.member?.muted, kind: r.conv.kind, name: r.conv.name, seen };
   });
   if (!data) return Response.json({ error: "not found" }, { status: 404 });
   if ("seen" in data && data.seen) notificationsRead(s.user.id); // phone bell / Activity counts drop straight away

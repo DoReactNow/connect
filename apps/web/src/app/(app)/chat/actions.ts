@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import { hasPermission } from "@connect/db/people";
 import {
+  addConversationMembers,
   deleteConversation,
   ChatError,
   createSection,
@@ -176,23 +177,16 @@ async function updateConversation(conversationId: string, input: { name?: string
 }
 
 export async function addMembersAction(conversationId: string, userIds: string[]) {
-  return chatAction(async ({ tx, fx, ctx }) => {
-    const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, conversationId) });
-    if (!conv || conv.kind === "dm") throw new ChatError("Conversation not found", 404);
-    const me = await tx.query.conversationMembers.findFirst({ where: and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, ctx.user.id)) });
-    if (!me) throw new ChatError("Join first", 403);
-    if (conv.kind === "private" && me.role !== "admin" && !isAdminRole(ctx.role)) throw new ChatError("Only channel admins can add people to a private channel", 403);
-    const valid = await tx.select({ userId: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, ctx.org.id)));
-    const ok = userIds.filter((u) => valid.some((v) => v.userId === u)).slice(0, 50);
-    if (!ok.length) return;
-    const added = await tx
-      .insert(schema.conversationMembers)
-      .values(ok.map((userId) => ({ organizationId: ctx.org.id, conversationId: conv.id, userId, lastReadSeq: Math.max(0, conv.lastSeq - 20) })))
-      .onConflictDoNothing()
-      .returning({ userId: schema.conversationMembers.userId });
-    if (added.length) await systemMessage(tx, fx, conv, ctx.user.id, { event: "added", userIds: added.map((a) => a.userId) });
-    await emitConversation(tx, fx, conv.id);
-  });
+  const list = Array.isArray(userIds) ? userIds.map(String) : [];
+  return chatAction(({ tx, fx, ctx }) =>
+    addConversationMembers(tx, fx, {
+      organizationId: ctx.org.id,
+      conversationId: String(conversationId),
+      actorId: ctx.user.id,
+      actorOrgRole: ctx.role,
+      userIds: list,
+    }),
+  );
 }
 
 export async function removeMemberAction(conversationId: string, userId: string) {

@@ -134,6 +134,7 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="new-channel" />
         <Stack.Screen name="search" />
         <Stack.Screen name="forward" />
+        <Stack.Screen name="add-members" />
         <Stack.Screen name="saved" />
         <Stack.Screen name="sections" />
         <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />

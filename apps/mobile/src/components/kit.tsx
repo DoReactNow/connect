@@ -2,11 +2,12 @@
 // avatar, count badge, chip, section label, pills, priority, buttons, top bar, bottom bar, FAB.
 import { Image } from "expo-image";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
 import { useTheme } from "@/hooks/use-theme";
 import { usePhoto, usePhotoSource } from "@/lib/avatars";
+import { fabBottomOffset, fabListClearance } from "@/lib/fab-layout";
 import { useT } from "@/lib/i18n";
 import { t } from "@/lib/i18n/core";
 
@@ -258,8 +259,8 @@ export function TopBar({ title, subtitle, org, right }: { title: string; subtitl
 
 /** Round "+" / compose button floating above the tab bar (design FAB); `extended` = Android wide style with the label. */
 /** Where the floating button sits above the screen bottom, and how much bottom padding a list needs so its last row clears it. */
-export const FAB_BOTTOM = 104;
-export const FAB_CLEARANCE = FAB_BOTTOM + 56 + 32;
+export const FAB_BOTTOM = fabBottomOffset(Platform.OS);
+export const FAB_CLEARANCE = fabListClearance(Platform.OS);
 export function Fab({ icon, label, onPress, extended, bottom = FAB_BOTTOM }: { icon: IconName; label: string; onPress: () => void; extended?: boolean; bottom?: number }) {
   const c = useTheme();
   return (

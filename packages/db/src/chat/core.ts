@@ -12,6 +12,7 @@ import { isOnShift } from "../leads/shift";
 import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText, teamIdsIn } from "./text";
 import { queueOutgoing } from "../integrations/outbox";
 import { isPlatformOwnerUser } from "../platform";
+import { isAdminRole } from "../roles";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
@@ -284,6 +285,40 @@ export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId:
   await tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)));
   await systemMessage(tx, fx, conv, userId, { event: "left" }, before);
   await emitConversation(tx, fx, conv.id, before);
+}
+
+/** Add active org members to a group, public channel, or private channel (channel/org admins only for private). */
+export async function addConversationMembers(
+  tx: Tx,
+  fx: ChatEffects,
+  input: { organizationId: string; conversationId: string; actorId: string; actorOrgRole: string; userIds: string[] },
+): Promise<string[]> {
+  const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
+  if (!conv || conv.kind === "dm") throw new ChatError("Conversation not found", 404);
+  const me = await tx.query.conversationMembers.findFirst({
+    where: and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, input.actorId)),
+  });
+  if (!me) throw new ChatError("Join first", 403);
+  if (conv.kind === "private" && me.role !== "admin" && !isAdminRole(input.actorOrgRole)) {
+    throw new ChatError("Only channel admins can add people to a private channel", 403);
+  }
+  const uniqueIds = [...new Set(input.userIds.filter((x) => typeof x === "string" && x.length > 0))].slice(0, 50);
+  if (!uniqueIds.length) return [];
+  const valid = await tx
+    .select({ userId: schema.members.userId })
+    .from(schema.members)
+    .where(and(eq(schema.members.organizationId, input.organizationId), inArray(schema.members.userId, uniqueIds), isNull(schema.members.deactivatedAt)));
+  const ok = valid.map((v) => v.userId);
+  if (!ok.length) return [];
+  const added = await tx
+    .insert(schema.conversationMembers)
+    .values(ok.map((userId) => ({ organizationId: input.organizationId, conversationId: conv.id, userId, lastReadSeq: Math.max(0, conv.lastSeq - 20) })))
+    .onConflictDoNothing()
+    .returning({ userId: schema.conversationMembers.userId });
+  const addedIds = added.map((a) => a.userId);
+  if (addedIds.length) await systemMessage(tx, fx, conv, input.actorId, { event: "added", userIds: addedIds });
+  await emitConversation(tx, fx, conv.id);
+  return addedIds;
 }
 
 /**

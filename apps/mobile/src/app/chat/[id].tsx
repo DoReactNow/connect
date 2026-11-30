@@ -20,6 +20,7 @@ import { delivered, discard, enqueue, isOfflineError, onQueuedSent, retry, useOu
 import { useMe, usePeople } from "@/lib/me";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
+import { canAddMembersToConversation } from "@/lib/add-members";
 import { clearActiveNotificationTarget, dismissConversationPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { KeyboardLift } from "@/components/keyboard-lift";
@@ -28,7 +29,7 @@ import { useT } from "@/lib/i18n";
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
 type Item = { k: string; type: "date"; label: string } | { k: string; type: "new" } | { k: string; type: "msg"; m: ChatMessagePayload; compact: boolean } | { k: string; type: "pending"; o: Outgoing };
 /** First page as the server sends it — also what's saved on the phone so the chat opens instantly / offline. */
-type Page = { messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; memberIds?: string[]; joined?: boolean; muted?: boolean; kind?: string; name?: string | null };
+type Page = { messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; memberIds?: string[]; joined?: boolean; myRole?: string | null; muted?: boolean; kind?: string; name?: string | null };
 /** A send with no answer after this long shows as "Waiting for connection…" (it still goes through if the answer comes). */
 const SEND_WAIT = 10_000;
 const sortSeq = (l: ChatMessagePayload[]) => [...new Map(l.map((x) => [x.id, x])).values()].sort((a, b) => a.seq - b.seq);
@@ -78,6 +79,7 @@ export default function Conversation() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   // From the first page: am I in it (public channels can be read before joining), have I muted it, what kind is it
   const [joined, setJoined] = useState(saved?.joined !== false);
+  const [myRole, setMyRole] = useState<string | null>(saved?.myRole ?? null);
   const [muted, setMuted] = useState(!!saved?.muted);
   const [kind, setKind] = useState<string | null>(saved?.kind ?? null);
   const [joining, setJoining] = useState(false);
@@ -111,11 +113,12 @@ export default function Conversation() {
   const applyMeta = useCallback((r: Page) => {
     if (r.kind) setInfo({ kind: r.kind, name: r.name ?? null, memberIds: r.memberIds ?? [] });
     setJoined(r.joined !== false);
+    if ("myRole" in r) setMyRole(r.myRole ?? null);
     setMuted(!!r.muted);
     if (r.kind) setKind(r.kind);
     if (r.readSeqs) setReadSeqs(r.readSeqs);
     if (r.memberCount) setMemberCount(r.memberCount);
-    meta.current = { kind: r.kind, name: r.name, memberIds: r.memberIds, memberCount: r.memberCount };
+    meta.current = { kind: r.kind, name: r.name, memberIds: r.memberIds, memberCount: r.memberCount, myRole: r.myRole };
   }, []);
   const [serverLoaded, setServerLoaded] = useState(false);
   useEffect(() => {
@@ -265,6 +268,9 @@ export default function Conversation() {
   });
   useRealtime<{ conversationId: string; userId: string; seq: number }>(RealtimeEvent.ChatRead, (p) => {
     if (p.conversationId === id && p.userId) setReadSeqs((r) => ({ ...r, [p.userId]: Math.max(r[p.userId] ?? 0, p.seq) }));
+  });
+  useRealtime<{ conversationId?: string; deleted?: boolean }>(RealtimeEvent.ChatConversation, (p) => {
+    if (p?.conversationId === id && !p.deleted && !detached.current) setAttempt((n) => n + 1);
   });
 
   const older = async () => {
@@ -420,9 +426,11 @@ export default function Conversation() {
       { text: t("common.cancel"), style: "cancel" },
       { text: t("chat.deleteForEveryone"), style: "destructive", onPress: () => void rpc("chat.deleteConversation", id).then(() => router.back()).catch(fail) },
     ]);
+  const canAdd = canAddMembersToConversation({ kind: kind ?? info?.kind, joined, orgRole: me?.role, channelRole: myRole });
   const menu = () =>
     showSheet(title ?? t("common.conversation"), [
       { label: t("chat.searchInChat"), icon: "search", onPress: () => router.push({ pathname: "/search", params: { in: id, inName: (title ?? t("common.thisChat")).replace(/^# /, "#") } }) },
+      ...(canAdd ? [{ label: t("chat.addPeople"), icon: "userplus" as const, onPress: () => router.push({ pathname: "/add-members" as never, params: { id, title: (title ?? t("common.thisChat")).replace(/^# /, "#"), members: (info?.memberIds ?? []).join(",") } as never }) }] : []),
       { label: t("chat.bookmarks"), icon: "link", hint: t("chat.bookmarksHint"), onPress: () => router.push({ pathname: "/bookmarks" as never, params: { c: id, name: (title ?? t("common.thisChat")).replace(/^# /, "#"), member: joined ? "1" : "0" } as never }) },
       ...(joined ? [{ label: muted ? t("chat.unmute") : t("chat.mute"), icon: "bell" as const, hint: muted ? t("chat.mutedHint") : t("chat.muteHint"), onPress: toggleMute }] : []),
       ...(joined && (kind === "channel" || kind === "private") ? [{ label: t("chat.leaveChannel"), icon: "logout" as const, destructive: true, onPress: leave }] : []),
