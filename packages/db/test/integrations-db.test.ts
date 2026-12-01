@@ -45,7 +45,8 @@ test("API keys: shown once, only the hash stored, revoked keys refused", async (
   assert.equal(ok?.organizationId, A);
   assert.ok(hasScope(ok!, "messages:write"));
   assert.ok(!hasScope(ok!, "tasks:write"));
-  assert.equal(await authenticateApiKey(db, `Bearer ${key.slice(0, -1)}x`), null); // wrong key
+  const wrongKey = `${key.slice(0, -1)}${key.endsWith("x") ? "y" : "x"}`;
+  assert.equal(await authenticateApiKey(db, `Bearer ${wrongKey}`), null); // wrong key
   assert.equal(await authenticateApiKey(db, key), null); // no "Bearer"
   assert.equal(await authenticateApiKey(db, null), null);
   assert.equal(await authenticateApiKey(db, "Bearer cnk_short"), null);
