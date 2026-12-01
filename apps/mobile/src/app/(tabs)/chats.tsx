@@ -1,4 +1,4 @@
-import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
+import { RealtimeEvent, formatLastMessagePreview, type ChatMessagePayload } from "@connect/shared";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, SectionList, TextInput, View, type TextInputInstance } from "react-native";
@@ -20,8 +20,7 @@ import { useDebounced } from "@/lib/debounce";
 import { useT } from "@/lib/i18n";
 
 type Section = { id: string; name: string; position: number };
-type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; section_id?: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
-const plain = (b: string | null, name: (id: string) => string) => (b ?? "").replace(/<@([^>]+)>/g, (_, id: string) => `@${name(id)}`).replace(/[*_`~]/g, "").replace(/\s+/g, " ").trim();
+type Conv = { id: string; kind: "channel" | "private" | "dm" | "group"; name: string | null; section_id?: string | null; unread: number; mentions?: number; muted: boolean; last_body: string | null; last_kind?: string | null; last_data?: Record<string, unknown> | null; last_attachments?: { name: string; mime: string }[] | null; last_author: string | null; last_message_at: string | null; member_ids: string[] | null };
 
 /** Row stamp in the account's time zone: "8:06 AM", "Yesterday", "Mon", "24 Nov". */
 function when(iso: string | null, tz: string) {
@@ -138,8 +137,23 @@ export default function Chats() {
       ]),
     ]);
   const preview = (cv: Conv) => {
-    const body = plain(cv.last_body, people.name);
-    if (!body) return cv.last_kind === "card" ? t("chats.taskCard") : t("chats.noMessagesYet"); // same wording as the website
+    const body = formatLastMessagePreview({
+      body: cv.last_body,
+      kind: cv.last_kind,
+      attachments: cv.last_attachments,
+      data: cv.last_data,
+      resolveMention: people.name,
+      labels: {
+        photo: t("chats.photo"),
+        photos: t("chats.photos"),
+        voice: t("chats.voiceMessage"),
+        files: t("chats.filesCount"),
+        taskCard: t("chats.taskCard"),
+        poll: t("chats.pollCard"),
+        forwarded: t("chats.forwardedMessage"),
+      },
+    });
+    if (!body) return t("chats.noMessagesYet");
     // 1-to-1: only my own messages get a prefix ("You: …"); groups and channels say who wrote it
     const who = !cv.last_author ? "" : cv.last_author === uid ? t("chats.youPrefix") : cv.kind === "dm" ? "" : `${people.name(cv.last_author).split(" ")[0]}: `;
     return `${who}${body}`;

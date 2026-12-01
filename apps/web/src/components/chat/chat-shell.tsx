@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { RealtimeEvent, type ChatMessagePayload, type PresenceState } from "@connect/shared";
+import { RealtimeEvent, formatLastMessagePreview, type ChatMessagePayload, type PresenceState } from "@connect/shared";
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
@@ -52,6 +52,8 @@ export interface ConvRow {
   last_body: string | null;
   last_author: string | null;
   last_kind: string | null;
+  last_data?: Record<string, unknown> | null;
+  last_attachments?: { name: string; mime: string }[];
 }
 
 interface ChatCtx {
@@ -315,6 +317,8 @@ export function ChatShell(props: {
         c.last_body = m.body;
         c.last_author = m.authorId;
         c.last_kind = m.kind;
+        c.last_data = m.data;
+        c.last_attachments = m.attachments.map((a) => ({ name: a.name, mime: a.mime }));
         const mine = m.authorId === props.me.id;
         const viewing = activeRef.current === m.conversationId && document.visibilityState === "visible";
         if (mine || viewing) c.last_read_seq = m.seq;
@@ -727,8 +731,23 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     </button>
   );
   const preview = (c: ConvRow) => {
-    if (!c.last_body) return c.last_kind === "card" ? t("chat.sidebar.taskCard") : "";
-    const txt = c.last_body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id)?.split(" ")[0] ?? t("chat.someoneLower")}`).replace(/[*_~`]/g, "");
+    const txt = formatLastMessagePreview({
+      body: c.last_body,
+      kind: c.last_kind,
+      attachments: c.last_attachments,
+      data: c.last_data,
+      resolveMention: (id) => names.get(id)?.split(" ")[0] ?? t("chat.someoneLower"),
+      labels: {
+        photo: t("chat.sidebar.photo"),
+        photos: t("chat.sidebar.photos"),
+        voice: t("chat.sidebar.voiceMessage"),
+        files: t("chat.sidebar.filesCount"),
+        taskCard: t("chat.sidebar.taskCard"),
+        poll: t("chat.sidebar.pollCard"),
+        forwarded: t("chat.sidebar.forwardedMessage"),
+      },
+    });
+    if (!txt) return "";
     return c.last_author === me.id ? <><span className="text-muted">{t("chat.sidebar.youPrefix")}</span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? t("chat.someone")}: ${txt}` : txt;
   };
   const badge = (c: ConvRow) =>

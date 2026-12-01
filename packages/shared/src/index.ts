@@ -235,10 +235,13 @@ export interface PresenceSetPayload {
 }
 
 // ── Round 2 messages (GIFs, voice notes, custom emoji): shared by the website and the phone ──
-/** A GIF message: its whole text is one Giphy media URL (no query string). Rendered as an animated image. */
-export const GIPHY_MEDIA_RE = /^https:\/\/(?:media\d?|i)\.giphy\.com\/media\/[A-Za-z0-9/_.-]+\.gif$/;
+export {
+  GIPHY_MEDIA_RE,
+  isVoiceAttachment,
+  formatLastMessagePreview,
+  type LastMessagePreviewInput,
+  type LastMessagePreviewLabels,
+} from "./preview";
 /** :name: of a custom emoji inside message text. */
 export const CUSTOM_EMOJI_IN_TEXT = /:([a-z0-9_-]{2,32}):/g;
-/** Voice notes are audio attachments named "Voice message.…"; their `width` holds the length in seconds. */
-export const isVoiceAttachment = (a: { name: string; mime: string }) => a.mime.startsWith("audio/") && /^Voice message\b/i.test(a.name);
 export const fmtDuration = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.floor(Math.max(0, sec) % 60)).padStart(2, "0")}`;

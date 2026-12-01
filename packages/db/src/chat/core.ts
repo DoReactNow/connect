@@ -789,9 +789,11 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     unread: number;
     mentions: number;
     member_ids: string[];
+    last_id: string | null;
     last_body: string | null;
     last_author: string | null;
     last_kind: string | null;
+    last_data: Record<string, unknown> | null;
   }>(sql`
     select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, c.last_message_at,
       m.last_read_seq, m.muted, m.section_id,
@@ -802,16 +804,37 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
            and not exists (select 1 from thread_follows tf where x.thread_root_id is not null and tf.root_id = x.thread_root_id
              and tf.user_id = ${userId} and tf.last_read_at >= x.created_at)) as mentions,
       (select array_agg(cm.user_id) from conversation_members cm where cm.conversation_id = c.id) as member_ids,
-      l.body as last_body, l.author_id as last_author, l.kind as last_kind
+      l.id as last_id, l.body as last_body, l.author_id as last_author, l.kind as last_kind, l.data as last_data
     from conversation_members m
     join conversations c on c.id = m.conversation_id
     -- preview = newest real message (not "Priya joined" notices, which have no text)
-    left join lateral (select body, author_id, kind from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
+    left join lateral (select id, body, author_id, kind, data from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
       order by y.seq desc limit 1) l on true
     where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null
     order by coalesce(c.last_message_at, c.created_at) desc
   `);
-  return [...rows].map((r) => ({ ...r, last_seq: Number(r.last_seq), last_read_seq: Number(r.last_read_seq) }));
+  const list = [...rows];
+  const lastIds = list.map((r) => r.last_id).filter((id): id is string => Boolean(id));
+  const atts = lastIds.length
+    ? await tx
+        .select({ messageId: schema.attachments.messageId, name: schema.attachments.name, mime: schema.attachments.mime })
+        .from(schema.attachments)
+        .where(inArray(schema.attachments.messageId, lastIds))
+        .orderBy(asc(schema.attachments.createdAt))
+    : [];
+  const attMap = new Map<string, { name: string; mime: string }[]>();
+  for (const a of atts) {
+    if (!a.messageId) continue;
+    const arr = attMap.get(a.messageId);
+    if (arr) arr.push({ name: a.name, mime: a.mime });
+    else attMap.set(a.messageId, [{ name: a.name, mime: a.mime }]);
+  }
+  return list.map(({ last_id, ...r }) => ({
+    ...r,
+    last_seq: Number(r.last_seq),
+    last_read_seq: Number(r.last_read_seq),
+    last_attachments: last_id ? (attMap.get(last_id) ?? []) : [],
+  }));
 }
 export type MyConversation = Awaited<ReturnType<typeof listMyConversations>>[number];
 
