@@ -30,7 +30,7 @@ export function MessageText({ body, name, me, own }: { body: string; name: (id: 
         if (i % 2 === 1)
           return (
             <View key={i} style={{ borderRadius: 8, backgroundColor: own ? "rgba(255,255,255,0.16)" : c.code, paddingHorizontal: 10, paddingVertical: 8 }}>
-              <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color }}>{part.replace(/^\w*\n/, "").replace(/\n$/, "")}</Text>
+              <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color }}>{part.replace(/^\w*\n/, "").replace(/\n$/, "")}</Text>
             </View>
           );
         // Around a code block the line breaks belong to the block, not to the text

@@ -27,7 +27,7 @@ type PollData = {
  * Poll inside a chat (decision R2-2): tap an answer to vote, tap again to take it back (several answers when the poll
  * allows it). Bars, counts and %, who voted (unless anonymous), Close poll for its creator or an admin.
  */
-export function PollCard({ m, me, name, own }: { m: ChatMessagePayload; me?: string; name: (id: string) => string; own: boolean }) {
+export function PollCard({ m, me, name, own, onLongPress }: { m: ChatMessagePayload; me?: string; name: (id: string) => string; own: boolean; onLongPress?: () => void }) {
   const c = useTheme();
   const t = useT();
   const { me: meInfo } = useMe();
@@ -92,6 +92,8 @@ export function PollCard({ m, me, name, own }: { m: ChatMessagePayload; me?: str
             accessibilityState={{ checked: on, disabled: closed }}
             accessibilityLabel={t("chat.voteA11y", { text: o.text, count, pct })}
             onPress={() => vote(o.id)}
+            onLongPress={onLongPress}
+            delayLongPress={300}
             disabled={closed}
             style={({ pressed }) => ({ minHeight: 42, borderRadius: 10, borderWidth: on ? 1.5 : 1, borderColor: on ? c.brand : c.border, overflow: "hidden", justifyContent: "center", opacity: pressed ? 0.85 : 1 })}
           >

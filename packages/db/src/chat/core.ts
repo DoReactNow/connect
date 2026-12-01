@@ -463,7 +463,18 @@ export async function sendMessage(
   let data: Record<string, unknown> | null = null;
   if (input.quoteId && /^[0-9a-f-]{36}$/i.test(input.quoteId)) {
     const q = await tx.query.messages.findFirst({ where: and(eq(schema.messages.id, input.quoteId), eq(schema.messages.conversationId, conv.id)) });
-    if (q && !q.deletedAt && q.kind === "text") data = { quote: { id: q.id, authorId: q.authorId, text: clipText(q.body.replace(/```[\s\S]*?```/g, "[code]").replace(/\s+/g, " ").trim(), 200) } };
+    if (q && !q.deletedAt && (q.kind === "text" || q.kind === "card")) {
+      let quoteText = q.body.replace(/```[\s\S]*?```/g, "[code]").replace(/\s+/g, " ").trim();
+      if (!quoteText && q.kind === "text") {
+        const atts = await tx.query.attachments.findMany({ where: eq(schema.attachments.messageId, q.id), columns: { name: true } });
+        if (atts.length) quoteText = `📎 ${atts.map((a) => a.name).join(", ")}`;
+      } else if (!quoteText && q.kind === "card") {
+        const d = q.data as Record<string, unknown> | null;
+        if (d?.type === "task") quoteText = [d.key, d.title].filter((v): v is string => typeof v === "string" && v.length > 0).join(" · ");
+        else if (d?.type === "poll" && typeof d.question === "string") quoteText = d.question;
+      }
+      data = { quote: { id: q.id, authorId: q.authorId, text: clipText(quoteText, 200) } };
+    }
   }
   if (input.alsoFrom) data = { ...(data ?? {}), alsoFrom: input.alsoFrom };
 

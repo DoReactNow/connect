@@ -431,7 +431,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
           <FilesTab conversationId={info.id} />
         ) : (
           <div className="flex-1 overflow-y-auto py-2">
-            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} onProfile={openProfile} />) : <p className="p-8 text-center text-[13px] text-muted">{t("chat.conv.noPins")}</p>}
+            {pins.length ? pins.map((m) => <MessageItem key={m.id} m={m} compact={false} onReply={(msg) => setThread(msg.id)} onProfile={openProfile} />) : <p className="p-8 text-center text-[13px] text-muted">{t("chat.conv.noPins")}</p>}
           </div>
         )}
       </div>

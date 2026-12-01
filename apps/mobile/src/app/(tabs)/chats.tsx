@@ -1,7 +1,7 @@
 import { RealtimeEvent, type ChatMessagePayload } from "@connect/shared";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, Pressable, RefreshControl, SectionList, TextInput, View, type TextInputInstance } from "react-native";
+import { Alert, Platform, Pressable, RefreshControl, ScrollView, SectionList, TextInput, View, type TextInputInstance } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { MessageHit } from "@/components/chat/message-hit";
 import { Icon } from "@/components/icon";
@@ -9,6 +9,7 @@ import { Avatar, Chip, CountBadge, Fab, FAB_CLEARANCE, IconButton, OrgBadge, Sec
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
+import { buildMobileChatSections, type ChatFilter } from "@/lib/chat-list";
 import { useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -32,8 +33,7 @@ function when(iso: string | null, tz: string) {
 type Item = { type: "conv"; cv: Conv } | { type: "hit"; m: ChatMessagePayload } | { type: "search" };
 type ListSection = { key: string; title?: string; data: Item[] };
 
-type Filter = "all" | "unread" | "mentions";
-type Kind = "all" | "channels" | "dms";
+type Filter = ChatFilter;
 const ANDROID = Platform.OS === "android";
 
 /**
@@ -56,7 +56,6 @@ export default function Chats() {
   const insets = useSafeAreaInsets();
   const tz = me?.timezone ?? "Asia/Kolkata";
   const [filter, setFilter] = useState<Filter>("all");
-  const [kind, setKind] = useState<Kind>("all");
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(!ANDROID);
   const search = useRef<TextInputInstance>(null);
@@ -64,12 +63,6 @@ export default function Chats() {
   const title = (cv: Conv) =>
     cv.kind === "channel" || cv.kind === "private" ? cv.name ?? t("common.channel") : (cv.member_ids ?? []).filter((x) => x !== uid).map((x) => people.name(x)).join(", ") || t("common.noteToSelf");
   const all = data?.conversations ?? [];
-  const shown = useMemo(
-    () =>
-      all.filter((cv) => (filter === "unread" ? cv.unread > 0 : filter === "mentions" ? (cv.mentions ?? 0) > 0 : true) && (!q.trim() || title(cv).toLowerCase().includes(q.trim().toLowerCase()))),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, filter, q, uid, people.list.length],
-  );
   // Typing in Search also finds messages (not just chat names): the first few matches show under the chats
   const [found, setFound] = useState<{ q: string; messages: ChatMessagePayload[] } | null>(null);
   const hitSeq = useRef(0);
@@ -96,27 +89,27 @@ export default function Chats() {
     const cv = all.find((x) => x.id === id);
     return !cv ? t("chats.chat") : cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv);
   };
-  // Pinned (saved to the account, same as the website) sit above Channels, in the order they were pinned
+  // Pinned (saved to the account) stay on top, custom sections if any, then one fluid recency-ordered list of channels, groups & DMs
   const pinnedIds = data?.pinned ?? [];
-  const isDm = (cv: Conv) => cv.kind === "dm" || cv.kind === "group";
-  const pinned = pinnedIds
-    .map((id) => shown.find((cv) => cv.id === id))
-    .filter((cv): cv is Conv => !!cv && (kind === "all" || (kind === "dms" ? isDm(cv) : !isDm(cv))));
-  // My own sections (website + phone): between Pinned and Channels
   const sections = data?.sections ?? [];
-  const known = new Set(sections.map((x) => x.id));
-  const bySection = sections.map((sec) => ({ sec, list: shown.filter((cv) => !pinnedIds.includes(cv.id) && cv.section_id === sec.id && (kind === "all" || (kind === "dms" ? isDm(cv) : !isDm(cv)))) }));
-  const unpinned = shown.filter((cv) => !pinnedIds.includes(cv.id) && !(cv.section_id && known.has(cv.section_id)));
-  const channels = kind === "dms" ? [] : unpinned.filter((cv) => cv.kind === "channel" || cv.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-  const dms = kind === "channels" ? [] : unpinned.filter((cv) => cv.kind === "dm" || cv.kind === "group");
-  // Everything the list shows, in order: Pinned, my sections, Channels, Direct messages, message hits, Search row
-  const anyChat = pinned.length > 0 || bySection.some((x) => x.list.length > 0) || channels.length > 0 || dms.length > 0;
-  const conv = (list: Conv[]): Item[] => list.map((cv) => ({ type: "conv", cv }));
+  const builtSections = useMemo(
+    () =>
+      buildMobileChatSections({
+        conversations: all,
+        pinnedIds,
+        sections,
+        filter,
+        query: q,
+        titleOf: title,
+        pinnedTitle: t("chats.pinned"),
+        chatsTitle: t("chats.allChats"),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [all, pinnedIds, sections, filter, q, uid, people.list.length, t],
+  );
+  const anyChat = builtSections.length > 0;
   const listSections: ListSection[] = [
-    { key: "pinned", title: t("chats.pinned"), data: conv(pinned) },
-    ...bySection.map(({ sec, list }) => ({ key: `sec:${sec.id}`, title: sec.name, data: conv(list) })),
-    { key: "channels", title: t("chats.channels"), data: conv(channels) },
-    { key: "dms", title: t("chats.dms"), data: conv(dms) },
+    ...builtSections.map((s) => ({ key: s.key, title: s.title, data: s.items.map((cv): Item => ({ type: "conv", cv })) })),
     { key: "hits", title: t("chats.messages"), data: (hits ?? []).slice(0, 8).map((m): Item => ({ type: "hit", m })) },
     { key: "search", data: q.trim() ? [{ type: "search" } as Item] : [] },
   ].filter((x) => x.data.length > 0);
@@ -130,9 +123,10 @@ export default function Chats() {
   const newDm = () => router.push("/new-chat");
   const filters = () =>
     showSheet(t("chats.show"), [
-      { label: t("chats.allConversations"), icon: "chat", checked: kind === "all", onPress: () => setKind("all") },
-      { label: t("chats.channels"), icon: "hash", checked: kind === "channels", onPress: () => setKind("channels") },
-      { label: t("chats.dms"), icon: "users", checked: kind === "dms", onPress: () => setKind("dms") },
+      { label: t("chats.allConversations"), icon: "chat", checked: filter === "all", onPress: () => setFilter("all") },
+      { label: t("chats.channels"), icon: "hash", checked: filter === "channels", onPress: () => setFilter("channels") },
+      { label: t("chats.groups"), icon: "users", checked: filter === "groups", onPress: () => setFilter("groups") },
+      { label: t("chats.dms"), icon: "chat", checked: filter === "dms", onPress: () => setFilter("dms") },
       { label: t("chats.newMessage"), icon: "compose", onPress: newDm },
       { label: t("chats.searchMessages"), icon: "search", onPress: () => router.push("/search") },
       { label: t("chats.savedMessages"), icon: "star", onPress: () => router.push("/saved") },
@@ -181,6 +175,10 @@ export default function Chats() {
         {isChannel ? (
           <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
             <Icon name={cv.kind === "private" ? "lock" : "hash"} size={cv.kind === "private" ? 20 : 22} color={c.brandText} strokeWidth={2} />
+          </View>
+        ) : cv.kind === "group" ? (
+          <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="users" size={20} color={c.brandText} strokeWidth={2} />
           </View>
         ) : (
           <Avatar id={other ?? cv.id} name={title(cv)} size={46} presence={other ? presenceOf(other) : null} />
@@ -231,15 +229,18 @@ export default function Chats() {
             <OrgBadge name={me?.org.name} size={36} />
             <T size={26} weight="700" style={{ flex: 1, fontWeight: "800" }}>{t("chats.title")}</T>
             <IconButton icon="search" label={t("chats.searchMessages")} onPress={() => router.push("/search")} />
-            <IconButton icon="settings" label={t("chats.filters")} onPress={filters} color={kind === "all" ? undefined : c.brandText} />
+            <IconButton icon="settings" label={t("chats.filters")} onPress={filters} color={filter === "all" ? undefined : c.brandText} />
           </View>
         )}
         {searching && searchField}
-        <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
           <Chip label={t("chats.all")} on={filter === "all"} onPress={() => setFilter("all")} />
           <Chip label={t("chats.unread")} on={filter === "unread"} onPress={() => setFilter("unread")} count={unreadN} />
           <Chip label={t("chats.mentions")} on={filter === "mentions"} onPress={() => setFilter("mentions")} count={mentionN} />
-        </View>
+          <Chip label={t("chats.channels")} on={filter === "channels"} onPress={() => setFilter("channels")} />
+          <Chip label={t("chats.groups")} on={filter === "groups"} onPress={() => setFilter("groups")} />
+          <Chip label={t("chats.dmsShort")} on={filter === "dms"} onPress={() => setFilter("dms")} />
+        </ScrollView>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <SectionList
           sections={listSections}
@@ -265,7 +266,7 @@ export default function Chats() {
             loading && !data ? <ListSkeleton rows={6} avatar={46} label={t("chats.loadingChats")} />
             : !anyChat && !(q.trim() && hits?.length) ? (
               error && !data ? <Empty title={t("chats.couldntLoadChats")} body={error} action={{ label: t("common.tryAgain"), onPress: () => void reload() }} />
-              : <Empty title={filter === "all" && !q && kind === "all" ? t("chats.noConversations") : t("common.nothingHere")} />
+              : <Empty title={filter === "all" && !q ? t("chats.noConversations") : t("common.nothingHere")} />
             ) : undefined
           }
         />

@@ -7,7 +7,8 @@ import { Alert, Animated, FlatList, Platform, Pressable, View, type NativeScroll
 import { Composer } from "@/components/chat/composer";
 import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
-import { plainLine } from "@/components/chat/message-text";
+import { pickEmoji } from "@/lib/emoji-pick";
+import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Icon } from "@/components/icon";
 import { Btn, IconButton, PresenceDot } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
@@ -509,6 +510,8 @@ export default function Conversation() {
                 presence={m.authorId ? presenceOf(m.authorId) : null}
                 receipt={myLast && m.id === myLast.id ? (readByOthers ? "read" : "sent") : null}
                 onReact={(x, e) => void rpc("chat.react", x.id, e).catch(() => {})}
+                onAddReaction={(x) => pickEmoji(t("messageMenu.react"), (e) => void rpc("chat.react", x.id, e).catch(() => {}), { custom: true })}
+                onQuote={setQuoting}
                 onOpenThread={(x) => router.push({ pathname: "/thread/[id]", params: { id: x.id, ...(threadChannel ? { channel: threadChannel } : {}) } })}
                 onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() })}
               />
@@ -519,7 +522,7 @@ export default function Conversation() {
         {isDetached ? <NewestPill onPress={toNewest} /> : null}
         {loadError && !msgs ? null : joined ? (
           <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? t("chat.messageTo", { name: title.replace(/^# /, "#") }) : t("chat.message")} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping}
-            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"), text: plainLine(quoting.body, people.name) } : null} onCancelQuote={() => setQuoting(null)} />
+            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"), text: mobileQuotePreview(quoting, people.name) } : null} onCancelQuote={() => setQuoting(null)} />
         ) : (
           <JoinBar name={title ?? t("common.thisChannel")} busy={joining} onJoin={() => void join()} />
         )}

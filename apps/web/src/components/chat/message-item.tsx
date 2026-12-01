@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ChatMessagePayload } from "@connect/shared";
 import { cancelReminderAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
 import { ForwardModal } from "./forward-modal";
@@ -24,6 +24,7 @@ import { PollCard } from "./poll";
 import { EditHistory } from "./edit-history";
 import { VoicePlayer } from "./voice";
 import { canPreview, FilePreview } from "./file-preview";
+import { canQuoteWebMessage, clampContextMenuPosition, quotePreviewForWeb, shouldOpenMenuUpward, toolbarPlacement } from "./message-actions-helper";
 
 const QUICK = QUICK_REACTIONS.slice(0, 4); // shared with the phone: packages/shared/src/reactions.ts
 
@@ -127,18 +128,49 @@ export function MessageItem({
   const [more, setMore] = useState(false);
   // Open the More menu upward when there isn't room below (messages near the message box).
   const [moreUp, setMoreUp] = useState(false);
-  const moreAnchor = useRef<HTMLSpanElement | null>(null);
+  const [nearTop, setNearTop] = useState(false);
+  const [besideFits, setBesideFits] = useState(true);
+  const [pickerUp, setPickerUp] = useState(false);
+  const [contextPos, setContextPos] = useState<{ x: number; y: number; left: number; top: number } | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const contextRef = useRef<HTMLDivElement>(null);
+  const syncPlacement = () => {
+    const row = rowRef.current;
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    const scroller = row.closest(".overflow-y-auto");
+    const scrollerTop = scroller ? scroller.getBoundingClientRect().top : 0;
+    setNearTop(rect.top - scrollerTop < 28);
+    const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
+    const floor = box ? box.top : window.innerHeight;
+    setPickerUp(floor - rect.bottom < 340);
+    setMoreUp(shouldOpenMenuUpward(floor - rect.bottom, rect.top - scrollerTop, 480));
+    const bubble = bubbleRef.current?.getBoundingClientRect();
+    if (bubble) {
+      const free = m.authorId === me.id ? bubble.left - rect.left : rect.right - bubble.right;
+      setBesideFits(free >= 220);
+    }
+  };
   // "Remind me" in the More menu: the choices, plus my pending reminder for this message (loaded when it opens)
   const [remindView, setRemindView] = useState(false);
   const [myReminder, setMyReminder] = useState<{ id: string; label: string } | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!contextPos || !contextRef.current) return;
+    const rect = contextRef.current.getBoundingClientRect();
+    const clamped = clampContextMenuPosition(contextPos.x, contextPos.y, window.innerWidth, window.innerHeight, rect.width, rect.height);
+    if (clamped.left !== contextPos.left || clamped.top !== contextPos.top) {
+      setContextPos((prev) => (prev ? { ...prev, ...clamped } : prev));
+    }
+  }, [contextPos, remindView, myReminder]);
   const [custom, setCustom] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (!more) { setRemindView(false); return; }
+    if (!more && !contextPos) { setRemindView(false); return; }
     let live = true;
     void myRemindersAction(m.id).then((r) => live && setMyReminder(r.ok ? (r.data[0] ? { id: r.data[0].id, label: r.data[0].label } : null) : null));
     return () => { live = false; };
-  }, [more, m.id]);
+  }, [more, contextPos, m.id]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 4000);
@@ -151,6 +183,17 @@ export function MessageItem({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [more]);
+  useEffect(() => {
+    if (!contextPos) return;
+    const close = (e: MouseEvent) => !contextRef.current?.contains(e.target as Node) && setContextPos(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setContextPos(null);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [contextPos]);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   // Round 2: edit history, file preview, translation (only for me, never saved)
@@ -265,9 +308,8 @@ export function MessageItem({
     </div>
   ) : m.body || forwarded ? (
     <div
-      className={`inline-block max-w-[560px] px-3.5 py-2.5 text-[14px] leading-5 break-words ${
-        mine ? "rounded-[14px_14px_4px_14px] bg-brand text-on-brand [&_a]:text-on-brand [&_a]:underline" : "rounded-[4px_14px_14px_14px] border border-border bg-surface text-text dark:bg-raised"
-      }`}
+      className={`inline-block max-w-[560px] px-3.5 py-2.5 text-[14px] leading-5 break-words ${mine ? "rounded-[14px_14px_4px_14px] bg-brand text-on-brand [&_a]:text-on-brand [&_a]:underline" : "rounded-[4px_14px_14px_14px] border border-border bg-surface text-text dark:bg-raised"
+        }`}
     >
       {quote}
       {forwarded}
@@ -359,7 +401,7 @@ export function MessageItem({
     </button>
   );
   const menuItem = (label: string, onClick: () => void, danger = false) => (
-    <button type="button" role="menuitem" onClick={() => { setMore(false); onClick(); }} className={`flex h-9 w-full items-center truncate whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
+    <button type="button" role="menuitem" onClick={() => { setMore(false); setContextPos(null); onClick(); }} className={`flex h-9 w-full items-center truncate whitespace-nowrap rounded-lg px-2.5 text-left text-[13px] font-semibold hover:bg-hover ${danger ? "text-danger" : "text-text"}`}>{label}</button>
   );
   const remind = (when: string) =>
     start(async () => {
@@ -377,15 +419,91 @@ export function MessageItem({
       setNotice(t("message.reminderCancelled"));
     });
   const quoteIt = () =>
-    window.dispatchEvent(new CustomEvent<QuoteDetail>(QUOTE_EVENT, { detail: { conversationId: m.conversationId, threadRootId: inThread ? (m.threadRootId ?? m.id) : null, id: m.id, authorId: m.authorId, text: m.body } }));
+    window.dispatchEvent(new CustomEvent<QuoteDetail>(QUOTE_EVENT, {
+      detail: {
+        conversationId: m.conversationId,
+        threadRootId: inThread ? (m.threadRootId ?? m.id) : null,
+        id: m.id,
+        authorId: m.authorId,
+        text: m.body.trim() ? m.body : quotePreviewForWeb(m, names),
+      },
+    }));
+
+  const menuContent = (withQuickRow: boolean) => (
+    remindView ? (
+      <>
+        <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t("message.remindMe")}</div>
+        {([["20m", t("message.remind20m")], ["1h", t("message.remind1h")], ["3h", t("message.remind3h")], ["tomorrow", t("message.remindTomorrow", { time: clock === "24h" ? "09:00" : "9:00 AM" })]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="menuitem" onClick={() => remind(k)} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">{l}</button>
+        ))}
+        <form className="flex items-center gap-1.5 px-1.5 py-1.5" onSubmit={(e) => { e.preventDefault(); const ts = Date.parse(custom); if (!Number.isNaN(ts)) remind(new Date(ts).toISOString()); }}>
+          <input type="datetime-local" aria-label={t("message.remindMeAt")} value={custom} onChange={(e) => setCustom(e.target.value)} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-[12px] text-text" />
+          <button type="submit" disabled={!custom} className="h-8 rounded-lg bg-brand px-2.5 text-[12px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">{t("message.set")}</button>
+        </form>
+        {myReminder && (
+          <div className="mt-1 flex items-center gap-2 border-t border-border px-2.5 pt-2 pb-1.5 text-[12px] text-text2">
+            <span className="min-w-0 flex-1">{t("message.setFor", { label: myReminder.label })}</span>
+            <button type="button" onClick={() => cancelReminder(myReminder.id)} className="font-semibold text-danger hover:underline">{t("common.cancel")}</button>
+          </div>
+        )}
+      </>
+    ) : (
+      <>
+        {withQuickRow && (
+          <div className="mb-1 flex items-center justify-between gap-1 border-b border-border px-1 pb-1">
+            {QUICK.map((e) => (
+              <button key={e} type="button" onClick={() => { setMore(false); setContextPos(null); void react(e); }} className="flex h-8 w-8 items-center justify-center rounded-lg text-[17px] hover:bg-hover">{e}</button>
+            ))}
+            <button type="button" aria-label={t("message.react")} onClick={() => { setMore(false); setContextPos(null); syncPlacement(); setPicker(true); }} className="flex h-8 w-8 items-center justify-center rounded-lg text-text2 hover:bg-hover hover:text-text">
+              <Icon name="smile" size={16} />
+            </button>
+          </div>
+        )}
+        {canQuoteWebMessage(m) && menuItem(t("message.quoteReply"), quoteIt)}
+        {!inThread && onReply && menuItem(t("message.replyInThread"), () => onReply(m))}
+        {withQuickRow && m.kind === "text" && menuItem(t("message.createTask"), createTask)}
+        {menuItem(savedIds.has(m.id) ? t("message.removeFromSaved") : t("message.saveForLater"), () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? t("message.removedFromSaved") : t("message.savedNotice")); })}
+        {menuItem(t("message.forward"), () => setForwarding(true))}
+        {!mine && menuItem(t("message.markUnread"), () => start(async () => {
+          const r = await markUnreadAction(m.id);
+          if (!r.ok) setError(r.error);
+          // tell the open conversation to stop marking it read until I come back to it
+          else window.dispatchEvent(new CustomEvent("connect:mark-unread", { detail: r.data }));
+        }))}
+        <button type="button" role="menuitem" onClick={() => setRemindView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
+          <span className="flex-1 truncate whitespace-nowrap">{t("message.remindMe")}</span>
+          {myReminder && <span className="truncate text-[11px] font-medium text-text2">{t("message.setForLower", { label: myReminder.label })}</span>}
+          <Icon name="right" size={14} className="text-muted" />
+        </button>
+        {menuItem(m.pinned ? t("message.unpin") : t("message.pin"), () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? t("message.couldntUnpin") : t("message.couldntPin")); }))}
+        {menuItem(t("message.copyLink"), () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast(t("message.linkCopied"), { tone: "success" }), () => toast(t("message.couldntCopyLink"), { tone: "error" })))}
+        {m.kind === "text" && m.body && menuItem(t("message.copyText"), () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
+        {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateEn"), () => translate("en"))}
+        {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateHi"), () => translate("hi"))}
+        {mine && m.kind === "text" && menuItem(t("message.editMessage"), () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
+        {(mine || isOrgAdmin) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+      </>
+    )
+  );
 
   return (
     <div
+      ref={rowRef}
       id={`m-${m.id}`}
       data-own-msg={m.authorId === me.id && m.kind === "text" && !m.deletedAt ? `${m.conversationId}:${inThread ? (m.threadRootId ?? m.id) : "main"}` : undefined}
-      onMouseEnter={() => (hoveredMessage.current = m)}
+      onMouseEnter={() => { hoveredMessage.current = m; syncPlacement(); }}
       onMouseLeave={() => { if (hoveredMessage.current?.id === m.id) hoveredMessage.current = null; }}
-      onFocus={() => (hoveredMessage.current = m)}
+      onFocus={() => { hoveredMessage.current = m; syncPlacement(); }}
+      onContextMenu={(e) => {
+        if (m.deletedAt || pending || editing) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("a, input, textarea, select") || window.getSelection()?.toString()) return;
+        e.preventDefault();
+        syncPlacement();
+        setMore(false);
+        setPicker(false);
+        setContextPos({ x: e.clientX, y: e.clientY, ...clampContextMenuPosition(e.clientX, e.clientY, window.innerWidth, window.innerHeight, 240, 520) });
+      }}
       className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""}`}
     >
       {mine ? null : (
@@ -411,18 +529,45 @@ export function MessageItem({
           </div>
         )}
         {alsoLine}
-        {body}
-        {translation && (
-          <div className={`mt-1 max-w-[560px] rounded-lg border-l-[3px] border-brand bg-well px-2.5 py-1.5 text-[13px] leading-5 text-text ${mine ? "self-end text-left" : ""}`} aria-live="polite">
-            <div className="mb-0.5 flex items-center gap-2 text-[11px] font-semibold text-text2">
-              <span>{t("message.translation", { lang: translation.lang === "hi" ? t("message.langHindi") : t("message.langEnglish") })}</span>
-              <button type="button" onClick={() => setTranslation(null)} className="text-brand-text hover:underline">{t("message.hide")}</button>
+        <div ref={bubbleRef} className={`relative flex max-w-full flex-col ${editing ? "w-full" : "w-fit"} ${mine ? "items-end" : "items-start"}`}>
+          {body}
+          {translation && (
+            <div className={`mt-1 max-w-[560px] rounded-lg border-l-[3px] border-brand bg-well px-2.5 py-1.5 text-[13px] leading-5 text-text ${mine ? "self-end text-left" : ""}`} aria-live="polite">
+              <div className="mb-0.5 flex items-center gap-2 text-[11px] font-semibold text-text2">
+                <span>{t("message.translation", { lang: translation.lang === "hi" ? t("message.langHindi") : t("message.langEnglish") })}</span>
+                <button type="button" onClick={() => setTranslation(null)} className="text-brand-text hover:underline">{t("message.hide")}</button>
+              </div>
+              {translation.error ? <span className="text-danger">{translation.error}</span> : translation.text === null ? <span className="text-muted">{t("message.translating")}</span> : <span className="whitespace-pre-wrap break-words">{translation.text}</span>}
             </div>
-            {translation.error ? <span className="text-danger">{translation.error}</span> : translation.text === null ? <span className="text-muted">{t("message.translating")}</span> : <span className="whitespace-pre-wrap break-words">{translation.text}</span>}
-          </div>
-        )}
-        {attachments}
-        {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
+          )}
+          {attachments}
+          {!m.deletedAt && m.data?.preview ? <LinkPreview p={m.data.preview as Record<string, string>} /> : null}
+          {!m.deletedAt && !pending && !editing && (() => {
+            const { positionClass, menuAlignClass } = toolbarPlacement({ mine, besideFits, nearTop });
+            return (
+              <div ref={moreRef} role="toolbar" aria-label={t("message.actions")} className={`absolute ${positionClass} ${more ? "z-30 flex" : "z-10 hidden"} items-center gap-0.5 rounded-[10px] border border-border bg-surface p-[3px] shadow-overlay group-focus-within:flex group-hover:flex dark:bg-raised ${picker ? "flex" : ""}`}>
+                {toolBtn("smile", t("message.react"), () => { syncPlacement(); setContextPos(null); setPicker((p) => !p); })}
+                {canQuoteWebMessage(m) && toolBtn("reply", t("message.quoteReply"), quoteIt)}
+                {!inThread && onReply && toolBtn("thread", t("message.replyInThread"), () => onReply(m))}
+                {m.kind === "text" && toolBtn("newtask", t("message.createTask"), createTask, (
+                  <span role="tooltip" className="pointer-events-none absolute -top-9 left-1/2 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg bg-text px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-surface group-hover/tb:flex">
+                    {t("message.createTask")} <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
+                  </span>
+                ))}
+                {toolBtn("more", t("message.more"), () => {
+                  if (!more) syncPlacement();
+                  setContextPos(null);
+                  setMore((o) => !o);
+                })}
+                {more && (
+                  <div role="menu" className={`absolute ${menuAlignClass} ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 max-h-[calc(100vh-140px)] overflow-y-auto ${remindView ? "w-[260px]" : "w-[230px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`}>
+                    {menuContent(true)}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
         {reactions}
         {threadLink}
         {mine && pending && (
@@ -446,74 +591,27 @@ export function MessageItem({
         {!mine && readLabel && <div className="mt-0.5 text-[11px] text-muted">{readLabel}</div>}
         {error && <p role="alert" className="text-[12px] text-danger">{error}</p>}
         {notice && <p role="status" className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-text2"><Icon name="bell" size={12} />{notice}</p>}
-        {picker && <EmojiPicker className={`absolute mt-1 ${mine ? "right-4" : "left-14"}`} onClose={() => setPicker(false)} onPick={(e) => react(e)} />}
+        {picker && <EmojiPicker className={`absolute ${pickerUp ? "bottom-full mb-1" : "mt-1"} ${mine ? "right-4" : "left-14"}`} onClose={() => setPicker(false)} onPick={(e) => react(e)} />}
       </div>
 
       {!m.deletedAt && !pending && !editing && (
-        <div ref={moreRef} role="toolbar" aria-label={t("message.actions")} className={`absolute -top-[18px] items-center gap-0.5 rounded-[10px] border border-border bg-surface p-[3px] shadow-overlay group-focus-within:flex group-hover:flex dark:bg-raised ${more ? "flex" : "hidden"} ${mine ? "left-3" : "right-3"}`}>
-          {toolBtn("smile", t("message.react"), () => setPicker((p) => !p))}
-          {!inThread && onReply && toolBtn("reply", t("message.replyInThread"), () => onReply(m))}
-          {m.kind === "text" && toolBtn("newtask", t("message.createTask"), createTask, (
-            <span role="tooltip" className="pointer-events-none absolute -top-9 left-1/2 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg bg-text px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-surface group-hover/tb:flex">
-              {t("message.createTask")} <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
-            </span>
-          ))}
-          {toolBtn("more", t("message.more"), () => {
-            if (!more) {
-              const bar = moreAnchor.current?.parentElement?.getBoundingClientRect();
-              const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
-              const floor = box ? box.top : window.innerHeight;
-              setMoreUp(Boolean(bar) && floor - bar!.bottom < 300);
-            }
-            setMore((o) => !o);
-          })}
-          <span ref={moreAnchor} hidden />
-          {more && (
-            <div role="menu" className={`absolute ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 ${remindView ? "w-[260px]" : "w-[230px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay ${mine ? "left-0" : "right-0"}`}>
-              {remindView ? (
-                <>
-                  <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t("message.remindMe")}</div>
-                  {([["20m", t("message.remind20m")], ["1h", t("message.remind1h")], ["3h", t("message.remind3h")], ["tomorrow", t("message.remindTomorrow", { time: clock === "24h" ? "09:00" : "9:00 AM" })]] as const).map(([k, l]) => (
-                    <button key={k} type="button" role="menuitem" onClick={() => remind(k)} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">{l}</button>
-                  ))}
-                  <form className="flex items-center gap-1.5 px-1.5 py-1.5" onSubmit={(e) => { e.preventDefault(); const ts = Date.parse(custom); if (!Number.isNaN(ts)) remind(new Date(ts).toISOString()); }}>
-                    <input type="datetime-local" aria-label={t("message.remindMeAt")} value={custom} onChange={(e) => setCustom(e.target.value)} className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-[12px] text-text" />
-                    <button type="submit" disabled={!custom} className="h-8 rounded-lg bg-brand px-2.5 text-[12px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">{t("message.set")}</button>
-                  </form>
-                  {myReminder && (
-                    <div className="mt-1 flex items-center gap-2 border-t border-border px-2.5 pt-2 pb-1.5 text-[12px] text-text2">
-                      <span className="min-w-0 flex-1">{t("message.setFor", { label: myReminder.label })}</span>
-                      <button type="button" onClick={() => cancelReminder(myReminder.id)} className="font-semibold text-danger hover:underline">{t("common.cancel")}</button>
-                    </div>
-                  )}
-                </>
-              ) : (
-              <>
-              {m.kind === "text" && menuItem(t("message.quoteReply"), quoteIt)}
-              {menuItem(savedIds.has(m.id) ? t("message.removeFromSaved") : t("message.saveForLater"), () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? t("message.removedFromSaved") : t("message.savedNotice")); })}
-              {menuItem(t("message.forward"), () => setForwarding(true))}
-              {!mine && menuItem(t("message.markUnread"), () => start(async () => {
-                const r = await markUnreadAction(m.id);
-                if (!r.ok) setError(r.error);
-                // tell the open conversation to stop marking it read until I come back to it
-                else window.dispatchEvent(new CustomEvent("connect:mark-unread", { detail: r.data }));
-              }))}
-              <button type="button" role="menuitem" onClick={() => setRemindView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">
-                <span className="flex-1 truncate whitespace-nowrap">{t("message.remindMe")}</span>
-                {myReminder && <span className="truncate text-[11px] font-medium text-text2">{t("message.setForLower", { label: myReminder.label })}</span>}
-                <Icon name="right" size={14} className="text-muted" />
-              </button>
-              {menuItem(m.pinned ? t("message.unpin") : t("message.pin"), () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? t("message.couldntUnpin") : t("message.couldntPin")); }))}
-              {menuItem(t("message.copyLink"), () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast(t("message.linkCopied"), { tone: "success" }), () => toast(t("message.couldntCopyLink"), { tone: "error" })))}
-              {m.kind === "text" && m.body && menuItem(t("message.copyText"), () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
-              {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateEn"), () => translate("en"))}
-              {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateHi"), () => translate("hi"))}
-              {mine && m.kind === "text" && menuItem(t("message.editMessage"), () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
-              {(mine || isOrgAdmin) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
-              </>
-              )}
-            </div>
-          )}
+        <button
+          type="button"
+          onClick={() => { syncPlacement(); setContextPos(null); setMore((o) => !o); }}
+          aria-label={t("message.actions")}
+          className="hidden h-7 w-7 shrink-0 items-center justify-center self-start rounded-lg text-muted hover:bg-hover hover:text-text [@media(hover:none)]:inline-flex"
+        >
+          <Icon name="more" size={16} />
+        </button>
+      )}
+      {contextPos && !m.deletedAt && !pending && !editing && (
+        <div
+          ref={contextRef}
+          role="menu"
+          style={{ left: contextPos.left, top: contextPos.top }}
+          className={`fixed z-50 max-h-[calc(100vh-24px)] overflow-y-auto ${remindView ? "w-[260px]" : "w-[240px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`}
+        >
+          {menuContent(true)}
         </div>
       )}
       {history && <EditHistory messageId={m.id} onClose={() => setHistory(false)} />}

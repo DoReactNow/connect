@@ -7,7 +7,8 @@ import { MessageRow, TypingLine } from "@/components/chat/message";
 import { Icon } from "@/components/icon";
 import { Chip } from "@/components/kit";
 import { messageMenu } from "@/components/chat/message-actions";
-import { plainLine } from "@/components/chat/message-text";
+import { pickEmoji } from "@/lib/emoji-pick";
+import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
@@ -117,7 +118,7 @@ export default function Thread() {
           ListHeaderComponent={root ? (
             <View>
               <View style={{ backgroundColor: c.surface, borderBottomWidth: 1, borderColor: c.border, paddingTop: 4, paddingBottom: 10 }}>
-                <MessageRow m={root} me={uid} name={people.name} presence={root.authorId ? presenceOf(root.authorId) : null} onReact={react} onLongPress={menu} />
+                <MessageRow m={root} me={uid} name={people.name} presence={root.authorId ? presenceOf(root.authorId) : null} onReact={react} onAddReaction={(x) => pickEmoji(t("messageMenu.react"), (e) => void react(x, e), { custom: true })} onQuote={setQuoting} onLongPress={menu} />
               </View>
               <T tone="text2" size={13} weight="700" style={{ paddingHorizontal: 16, paddingTop: 10 }}>{t("chat.replies", { count: replies.length })}</T>
             </View>
@@ -126,7 +127,7 @@ export default function Thread() {
           renderItem={({ item, index }) => {
             const prev = replies[index - 1];
             const compact = !!prev && prev.authorId === item.authorId && new Date(item.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000;
-            return <MessageRow m={item} me={uid} name={people.name} compact={compact} presence={item.authorId ? presenceOf(item.authorId) : null} onReact={react} onLongPress={menu} />;
+            return <MessageRow m={item} me={uid} name={people.name} compact={compact} presence={item.authorId ? presenceOf(item.authorId) : null} onReact={react} onAddReaction={(x) => pickEmoji(t("messageMenu.react"), (e) => void react(x, e), { custom: true })} onQuote={setQuoting} onLongPress={menu} />;
           }}
         />
         {root && !editing && alsoLabel ? (
@@ -148,8 +149,7 @@ export default function Thread() {
             allowTask={false}
             onTyping={ping}
             onCancelEdit={() => setEditing(null)}
-            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"),
- text: plainLine(quoting.body, people.name) } : null}
+            quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"), text: mobileQuotePreview(quoting, people.name) } : null}
             onCancelQuote={() => setQuoting(null)}
             onSend={async (body, attachmentIds) => {
               if (editing) {

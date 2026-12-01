@@ -19,7 +19,7 @@ const cache = new Map<string, Card | false>();
  * Live task card in a chat (design parts.py → task_card): status colour bar, number, priority, status, title,
  * assignee and due date, Open + Mark done. The message only stores {key, taskId}, so the task is loaded by id.
  */
-export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; taskKey?: string; fallbackTitle?: string }) {
+export function TaskCard({ taskId, taskKey, fallbackTitle, onLongPress }: { taskId?: string; taskKey?: string; fallbackTitle?: string; onLongPress?: () => void }) {
   const c = useTheme();
   const tt = useT();
   const { me } = useMe();
@@ -56,7 +56,7 @@ export function TaskCard({ taskId, taskKey, fallbackTitle }: { taskId?: string; 
   const open = () => router.push({ pathname: "/task/[key]", params: { key: t?.key ?? taskKey ?? ref } });
   const markDone = () => t && void rpc("task.status", t.id, "done").then(load).catch((e: unknown) => Alert.alert(tt("common.couldntUpdate"), e instanceof Error ? e.message : tt("common.tryAgain")));
   return (
-    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={tt("chat.taskA11y", { key: t?.key ?? taskKey, title: t?.title ?? fallbackTitle ?? "" })}
+    <Pressable onPress={open} onLongPress={onLongPress} delayLongPress={300} accessibilityRole="button" accessibilityLabel={tt("chat.taskA11y", { key: t?.key ?? taskKey, title: t?.title ?? fallbackTitle ?? "" })}
       style={{ marginTop: 4, flexDirection: "row", borderRadius: 12, overflow: "hidden", borderWidth: 1, borderColor: c.border, backgroundColor: c.raised, width: 290, maxWidth: "100%" }}>
       <View style={{ width: 4, backgroundColor: bar }} />
       <View style={{ flex: 1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>

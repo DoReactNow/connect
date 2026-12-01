@@ -1,10 +1,13 @@
 import { fmtDuration, GIPHY_MEDIA_RE, isVoiceAttachment, type ChatMessagePayload } from "@connect/shared";
+import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { Icon } from "@/components/icon";
 import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
+import { canQuoteMobileMessage } from "@/lib/message-menu-helper";
 import { authedSource } from "@/lib/upload";
 import { MessageText, openLink, plainLine } from "./message-text";
 import { TaskCard } from "./task-card";
@@ -18,25 +21,25 @@ export const plainBody = (body: string, name: (id: string) => string) => body.re
 /** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
 export const timeOf = (iso: string) => fmtTime(iso);
 
-function Thumb({ id, name, onPress }: { id: string; name: string; onPress: () => void }) {
+function Thumb({ id, name, onPress, onLongPress }: { id: string; name: string; onPress: () => void; onLongPress?: () => void }) {
   const t = useT();
   const [src, setSrc] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
   useEffect(() => {
     void authedSource(`/api/chat/files/${id}`).then(setSrc);
   }, [id]);
   return (
-    <Pressable accessibilityRole="imagebutton" accessibilityLabel={t("chat.opensFull", { name })} onPress={onPress}>
+    <Pressable accessibilityRole="imagebutton" accessibilityLabel={t("chat.opensFull", { name })} onPress={onPress} onLongPress={onLongPress} delayLongPress={300}>
       {src ? <Image source={src} style={{ width: 220, height: 150, borderRadius: 12 }} contentFit="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: 220, height: 150, borderRadius: 12 }} />}
     </Pressable>
   );
 }
 
 /** "Voice message · 0:42" — plays in the in-app browser (recording on the phone needs a new app build). */
-function VoiceRow({ a, own }: { a: ChatMessagePayload["attachments"][number]; own: boolean }) {
+function VoiceRow({ a, own, onLongPress }: { a: ChatMessagePayload["attachments"][number]; own: boolean; onLongPress?: () => void }) {
   const c = useTheme();
   const t = useT();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t("chat.voiceA11y", { len: a.width ? `, ${fmtDuration(a.width)}` : "" })} onPress={() => void openFileInBrowser(a)}
+    <Pressable accessibilityRole="button" accessibilityLabel={t("chat.voiceA11y", { len: a.width ? `, ${fmtDuration(a.width)}` : "" })} onPress={() => void openFileInBrowser(a)} onLongPress={onLongPress} delayLongPress={300}
       style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, width: 230, maxWidth: "100%", padding: 8, paddingRight: 12, borderRadius: 22, backgroundColor: own ? (pressed ? c.brandHover : c.brand) : pressed ? c.hover : c.raised, borderWidth: own ? 0 : 1, borderColor: c.border })}>
       <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: own ? "rgba(255,255,255,0.2)" : c.tint }}>
         <Icon name="play" size={16} color={own ? c.onBrand : c.brandText} strokeWidth={2} />
@@ -122,12 +125,12 @@ function ForwardBlock({ f, name, me, own }: { f: Forwarded; name: (id: string) =
 }
 
 /** Link preview card under the bubble (same as the website's LinkPreview): site, title, description, picture. */
-function LinkPreview({ p, own }: { p: Preview; own: boolean }) {
+function LinkPreview({ p, own, onLongPress }: { p: Preview; own: boolean; onLongPress?: () => void }) {
   const c = useTheme();
   const t = useT();
   if (!p.url || (!p.title && !p.description)) return null;
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={t("chat.opensBrowser", { title: p.title ?? p.url })} onPress={() => openLink(p.url!)}
+    <Pressable accessibilityRole="link" accessibilityLabel={t("chat.opensBrowser", { title: p.title ?? p.url })} onPress={() => openLink(p.url!)} onLongPress={onLongPress} delayLongPress={300}
       style={({ pressed }) => ({ marginTop: 6, alignSelf: own ? "flex-end" : "flex-start", width: 280, maxWidth: "100%", flexDirection: "row", gap: 10, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: pressed ? c.hover : c.surface })}>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         {p.site ? <Text style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>{p.site}</Text> : null}
@@ -146,6 +149,8 @@ type Props = {
   onLongPress: (m: ChatMessagePayload) => void;
   onOpenThread?: (m: ChatMessagePayload) => void;
   onReact?: (m: ChatMessagePayload, emoji: string) => void;
+  onAddReaction?: (m: ChatMessagePayload) => void;
+  onQuote?: (m: ChatMessagePayload) => void;
   /** Same author as the message above, a few minutes apart: no avatar / name line */
   compact?: boolean;
   presence?: "online" | "away" | "busy" | "offline" | null;
@@ -157,10 +162,12 @@ type Props = {
  * One message as a bubble (design parts.py → incoming / outgoing): other people on the left with avatar and name,
  * my messages on the right in brand colour; reactions, thread summary and attachments under the bubble.
  */
-export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, onReact, compact, presence, receipt }: Props) {
+export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, onReact, onAddReaction, onQuote, compact, presence, receipt }: Props) {
   const c = useTheme();
   const t = useT();
+  const swipeRef = useRef<SwipeableMethods>(null);
   if (m.kind === "system") return <Text style={{ color: c.text2, fontSize: 13, textAlign: "center", paddingVertical: 8, paddingHorizontal: 16 }}>{plainBody(m.body, name)}</Text>;
+  const handleLongPress = () => { if (!m.deletedAt) onLongPress(m); };
   const own = !!me && m.authorId === me;
   const card = m.kind === "card" && m.data?.type === "task" ? (m.data as { key?: string; taskId?: string; title?: string }) : null;
   const poll = m.kind === "card" && m.data?.type === "poll";
@@ -181,10 +188,10 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
       {card ? (
         <View style={{ alignSelf: own ? "flex-end" : "flex-start" }}>
           {!!m.body && <Text style={{ color: c.text2, fontSize: 13, marginBottom: 2 }}>{t("chat.createdTask")}</Text>}
-          <TaskCard taskId={card.taskId} taskKey={card.key} fallbackTitle={card.title} />
+          <TaskCard taskId={card.taskId} taskKey={card.key} fallbackTitle={card.title} onLongPress={handleLongPress} />
         </View>
       ) : poll ? (
-        <PollCard m={m} me={me} name={name} own={own} />
+        <PollCard m={m} me={me} name={name} own={own} onLongPress={handleLongPress} />
       ) : gif && !quote && !fwd ? (
         <Gif url={gif} own={own} />
       ) : m.body || quote || fwd ? (
@@ -195,11 +202,11 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
         </View>
       ) : null}
       <Translation id={m.id} own={own} />
-      {preview && !gif ? <LinkPreview p={preview} own={own} /> : null}
+      {preview && !gif ? <LinkPreview p={preview} own={own} onLongPress={handleLongPress} /> : null}
       {m.attachments.map((a) => (
         <View key={a.id} style={{ marginTop: 4, alignSelf: own ? "flex-end" : "flex-start" }}>
-          {isVoiceAttachment(a) ? <VoiceRow a={a} own={own} /> : a.mime.startsWith("image/") ? <Thumb id={a.id} name={a.name} onPress={() => openAttachment(a, m.attachments)} /> : (
-            <Pressable accessibilityRole="button" accessibilityLabel={t("chat.opensInApp", { name: a.name })} onPress={() => openAttachment(a, m.attachments)}
+          {isVoiceAttachment(a) ? <VoiceRow a={a} own={own} onLongPress={handleLongPress} /> : a.mime.startsWith("image/") ? <Thumb id={a.id} name={a.name} onPress={() => openAttachment(a, m.attachments)} onLongPress={handleLongPress} /> : (
+            <Pressable accessibilityRole="button" accessibilityLabel={t("chat.opensInApp", { name: a.name })} onPress={() => openAttachment(a, m.attachments)} onLongPress={handleLongPress} delayLongPress={300}
               style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, width: 250, maxWidth: "100%", padding: 10, borderRadius: 12, backgroundColor: pressed ? c.hover : c.raised, borderWidth: 1, borderColor: c.border })}>
               <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}><Icon name="file" size={18} color={c.brandText} /></View>
               <View style={{ flex: 1, minWidth: 0 }}>
@@ -225,6 +232,12 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
           </Pressable>
         );
       })}
+      {onAddReaction ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={t("messageMenu.addReaction")} onPress={() => onAddReaction(m)}
+          style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", height: 26, width: 32, borderRadius: 13, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }}>
+          <Icon name="smile" size={14} color={c.text2} />
+        </Pressable>
+      ) : null}
     </View>
   );
   const thread = onOpenThread && m.replyCount > 0 && (
@@ -242,37 +255,34 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
     </View>
   ) : null;
 
-  if (own) {
-    return (
-      <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ paddingHorizontal: 14, paddingTop: compact ? 2 : 8, paddingBottom: 2, paddingLeft: 56, opacity: pressed ? 0.85 : 1 })}>
-        {pin}
-        {content}
-        {reactions}
-        {thread}
-        {(!compact || receipt) && (
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 4 }}>
-            <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
-            {receipt === "read" ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="checks" size={14} color={c.brandText} strokeWidth={2} /><Text style={{ color: c.brandText, fontSize: 12 }}>{t("chat.read")}</Text></View>
-            ) : receipt === "sent" ? (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="check" size={14} color={c.muted} strokeWidth={2} /><Text style={{ color: c.muted, fontSize: 12 }}>{t("chat.sent")}</Text></View>
-            ) : null}
-          </View>
-        )}
-      </Pressable>
-    );
-  }
-  return (
-    <Pressable onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
+  const row = own ? (
+    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ paddingHorizontal: 14, paddingTop: compact ? 2 : 8, paddingBottom: 2, paddingLeft: 56, opacity: pressed ? 0.85 : 1 })}>
+      {pin}
+      {content}
+      {reactions}
+      {thread}
+      {(!compact || receipt) && (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 4 }}>
+          <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
+          {receipt === "read" ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="checks" size={14} color={c.brandText} strokeWidth={2} /><Text style={{ color: c.brandText, fontSize: 12 }}>{t("chat.read")}</Text></View>
+          ) : receipt === "sent" ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="check" size={14} color={c.muted} strokeWidth={2} /><Text style={{ color: c.muted, fontSize: 12 }}>{t("chat.sent")}</Text></View>
+          ) : null}
+        </View>
+      )}
+    </Pressable>
+  ) : (
+    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
       {compact ? <View style={{ width: 36 }} /> : m.authorId ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={tr("profile.view")} accessibilityHint={author} hitSlop={4} onPress={openAuthor} onLongPress={() => !m.deletedAt && onLongPress(m)} delayLongPress={300}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr("profile.view")} accessibilityHint={author} hitSlop={4} onPress={openAuthor} onLongPress={handleLongPress} delayLongPress={300}>
           <Avatar id={m.authorId} name={name(m.authorId)} size={36} presence={presence} ring={c.well} />
         </Pressable>
       ) : <Avatar id={m.id} name={bot ?? name("")} size={36} presence={presence} ring={c.well} />}
       <View style={{ flex: 1, minWidth: 0 }}>
         {!compact && (
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 3 }}>
-            <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1} onPress={m.authorId ? openAuthor : undefined} onLongPress={() => !m.deletedAt && onLongPress(m)} suppressHighlighting>{author}</Text>
+            <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1} onPress={m.authorId ? openAuthor : undefined} onLongPress={handleLongPress} suppressHighlighting>{author}</Text>
             <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
           </View>
         )}
@@ -282,6 +292,30 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
         {thread}
       </View>
     </Pressable>
+  );
+  if (!onQuote || !canQuoteMobileMessage(m)) return row;
+  return (
+    <ReanimatedSwipeable
+      ref={swipeRef}
+      friction={2}
+      leftThreshold={48}
+      overshootLeft={false}
+      dragOffsetFromLeft={20}
+      onSwipeableWillOpen={() => {
+        swipeRef.current?.close();
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onQuote(m);
+      }}
+      renderLeftActions={() => (
+        <View style={{ justifyContent: "center", paddingLeft: 16 }}>
+          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="reply" size={16} color={c.brandText} />
+          </View>
+        </View>
+      )}
+    >
+      {row}
+    </ReanimatedSwipeable>
   );
 });
 

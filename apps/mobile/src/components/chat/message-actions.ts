@@ -8,7 +8,9 @@ import { rpc } from "@/lib/rpc";
 import { showSheet, type SheetItem } from "@/lib/sheet";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { t } from "@/lib/i18n/core";
-import { plainBody, timeOf } from "./message";
+import { API_URL } from "@/lib/config";
+import { canQuoteMobileMessage, messageLinkUrl, mobileQuotePreview } from "@/lib/message-menu-helper";
+import { timeOf } from "./message";
 import { getExtras, go, translateMessage } from "./round2";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
@@ -46,10 +48,10 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
   const fail = (e: unknown) => Alert.alert(t("common.couldntDoThat"), e instanceof Error ? e.message : t("common.tryAgain"));
   const mine = m.authorId === o.me;
   const react = (e: string) => void rpc("chat.react", m.id, e).catch(fail);
-  const text = plainBody(m.body, o.name);
+  const text = mobileQuotePreview(m, o.name);
   const items: SheetItem[] = [
-    ...(!o.inThread && !m.threadRootId ? [{ label: t("messageMenu.replyInThread"), icon: "reply" as const, onPress: () => router.push({ pathname: "/thread/[id]", params: { id: m.id, ...(o.threadChannel ? { channel: o.threadChannel } : {}) } }) }] : []),
-    ...(o.onQuote && m.kind === "text" && m.body ? [{ label: t("messageMenu.quoteReply"), icon: "chat" as const, onPress: () => o.onQuote!(m) }] : []),
+    ...(o.onQuote && canQuoteMobileMessage(m) ? [{ label: t("messageMenu.quoteReply"), icon: "reply" as const, onPress: () => o.onQuote!(m) }] : []),
+    ...(!o.inThread && !m.threadRootId ? [{ label: t("messageMenu.replyInThread"), icon: "thread" as const, onPress: () => router.push({ pathname: "/thread/[id]", params: { id: m.id, ...(o.threadChannel ? { channel: o.threadChannel } : {}) } }) }] : []),
     {
       label: t("messageMenu.createTask"),
       icon: "newtask",
@@ -65,7 +67,8 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
       onPress: () => void toggleSaved(m.id).then((on) => on && Alert.alert(t("messageMenu.savedForLater"), t("messageMenu.savedBody"))).catch(fail),
     },
     ...(!mine ? [{ label: t("messageMenu.markUnread"), icon: "circle" as const, onPress: () => void rpc("chat.markUnread", m.id).then(() => o.onMarkedUnread?.()).catch(fail) }] : []),
-    ...(text ? [{ label: t("messageMenu.copyText"), icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
+    { label: t("messageMenu.copyLink"), icon: "link" as const, onPress: () => void Clipboard.setStringAsync(messageLinkUrl(API_URL, m.conversationId, m.id)).then(() => Alert.alert(t("messageMenu.linkCopied")), () => Alert.alert(t("messageMenu.couldntCopyLink"))) },
+    ...(m.kind === "text" && m.body ? [{ label: t("messageMenu.copyText"), icon: "copy" as const, onPress: () => void Clipboard.setStringAsync(text) }] : []),
     // Translate (only when the server has the AI key): shown under the message, only to me
     ...(getExtras().features.translate && m.kind === "text" && text && !GIF.test(m.body.trim())
       ? [
@@ -81,7 +84,6 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
   ];
   showSheet(undefined, items, {
     reactions: { emojis: QUICK, onPick: react, onMore: () => pickEmoji(t("messageMenu.react"), react, { custom: true }) },
-    preview: { author: mine ? t("common.you") : m.authorId ? o.name(m.authorId) : t("common.bot"),
- time: timeOf(m.createdAt), text: text || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : "") },
+    preview: { author: mine ? t("common.you") : m.authorId ? o.name(m.authorId) : t("common.bot"), time: timeOf(m.createdAt), text },
   });
 }
