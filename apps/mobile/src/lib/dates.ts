@@ -54,6 +54,18 @@ export const fmtTime = (d: Date | string | number, tz?: string) => fmtDateTime(d
 /** How many days a weekday (0 = Monday … 6 = Sunday) is after the start of the person's week. */
 export const daysIntoWeek = (monFirst: number) => (prefs.weekStart === "sun" ? (monFirst + 1) % 7 : monFirst);
 
+/**
+ * The phone's own time zone (Amit 2026-12-07): chat times follow the phone's clock, like WhatsApp and the website.
+ * The profile time zone stays for due dates and reminders.
+ */
+export function deviceTz(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+  } catch {
+    return "Asia/Kolkata";
+  }
+}
+
 /** Postgres sends "2026-11-24 11:26:00.123+00"; Hermes needs the ISO "T" form. Returns null for empty / bad input. */
 export function parseTs(iso: string | null | undefined): Date | null {
   if (!iso) return null;

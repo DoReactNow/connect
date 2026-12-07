@@ -15,7 +15,7 @@ import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
-import { fmtListWhen, parseTs } from "@/lib/dates";
+import { deviceTz, fmtListWhen, parseTs } from "@/lib/dates";
 import { useDebounced } from "@/lib/debounce";
 import { useT } from "@/lib/i18n";
 
@@ -53,7 +53,7 @@ export default function Chats() {
   useRealtime(RealtimeEvent.ChatConversation, soon);
   useRealtime(RealtimeEvent.ChatRead, soon);
   const insets = useSafeAreaInsets();
-  const tz = me?.timezone ?? "Asia/Kolkata";
+  const tz = deviceTz(); // chat times follow the phone's own clock, not the profile time zone
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(!ANDROID);
