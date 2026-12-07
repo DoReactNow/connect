@@ -795,7 +795,9 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     last_kind: string | null;
     last_data: Record<string, unknown> | null;
   }>(sql`
-    select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, c.last_message_at,
+    -- last_message_at = time of the newest real message (same one as the preview), so a channel with only
+    -- "joined" notices shows no date (Amit 2026-12-07)
+    select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, date_trunc('milliseconds', l.created_at) as last_message_at,
       m.last_read_seq, m.muted, m.section_id,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
          and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId})) as unread,
@@ -808,10 +810,10 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     from conversation_members m
     join conversations c on c.id = m.conversation_id
     -- preview = newest real message (not "Priya joined" notices, which have no text)
-    left join lateral (select id, body, author_id, kind, data from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
+    left join lateral (select id, body, author_id, kind, data, created_at from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
       order by y.seq desc limit 1) l on true
     where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null
-    order by coalesce(c.last_message_at, c.created_at) desc
+    order by coalesce(l.created_at, c.created_at) desc
   `);
   const list = [...rows];
   const lastIds = list.map((r) => r.last_id).filter((id): id is string => Boolean(id));

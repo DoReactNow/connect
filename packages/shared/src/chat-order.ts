@@ -21,7 +21,7 @@ export function chatTier(c: ChatOrderRow): 0 | 1 | 2 {
  * (Hermes) doesn't, so turn it into strict ISO first: "2026-11-25T17:51:18.715+00:00".
  */
 export function toIsoTime(raw: string): string {
-  const s = raw.trim();
+  const s = raw.trim().replace(/(\.\d{3})\d+/, "$1"); // keep milliseconds only: ".709843" → ".709"
   return s.includes("T") ? s : s.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");
 }
 

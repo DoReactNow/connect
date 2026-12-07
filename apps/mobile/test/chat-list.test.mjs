@@ -55,6 +55,7 @@ describe("chat-list: unread → muted unread → read, newest first in each", ()
     assert.equal(toIsoTime("2026-11-25 17:51:18.715+00"), "2026-11-25T17:51:18.715+00:00");
     assert.equal(toIsoTime("2026-11-25 17:51:18+05:30"), "2026-11-25T17:51:18+05:30");
     assert.equal(toIsoTime("2026-11-25T17:51:18.715Z"), "2026-11-25T17:51:18.715Z");
+    assert.equal(toIsoTime("2026-11-25 17:51:18.709843+00"), "2026-11-25T17:51:18.709+00:00");
     // Sorted by real time even in that format: 10:44 today beats last Tuesday
     const older = conv({ id: "old", last_message_at: "2026-12-01 09:00:00.000+00" });
     const newer = conv({ id: "new", last_message_at: "2026-12-07 05:14:00.000+00" });

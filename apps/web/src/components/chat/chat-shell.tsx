@@ -314,6 +314,11 @@ export function ChatShell(props: {
         const isNew = m.seq > c.last_seq;
         if (!isNew || m.threadRootId) return list.map((x, j) => (j === i ? c : x)); // edits, thread replies: no unread bump
         c.last_seq = m.seq;
+        if ((m.kind as string) === "system") {
+          // "Priya joined" notices are sent live too, but don't change the preview or the time (same as the server list)
+          if (m.authorId === props.me.id || activeRef.current === m.conversationId) c.last_read_seq = m.seq;
+          return list.map((x, j) => (j === i ? c : x));
+        }
         c.last_message_at = m.createdAt;
         c.last_body = m.body;
         c.last_author = m.authorId;
