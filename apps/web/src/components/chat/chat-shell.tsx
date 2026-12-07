@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RealtimeEvent, formatLastMessagePreview, type ChatMessagePayload, type PresenceState } from "@connect/shared";
+import { sortChats } from "@connect/shared/chat-order";
 import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
@@ -404,7 +405,7 @@ export function ChatShell(props: {
   );
 }
 
-type Filter = "all" | "unread" | "mentions" | "threads" | "saved" | "scheduled";
+type Filter = "all" | "unread" | "mentions" | "dms" | "threads" | "saved" | "scheduled";
 type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
 type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
 
@@ -676,7 +677,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds, sections, refresh } = useChat();
   const { clock, locale } = useTimePrefs();
   const t = useT();
-  const groupLabel: Record<string, string> = { Pinned: t("chat.sidebar.pinned"), Channels: t("chat.sidebar.channels"), "Direct messages": t("chat.sidebar.directMessages"), Groups: t("chat.sidebar.groups") };
+  const groupLabel: Record<string, string> = { Pinned: t("chat.sidebar.pinned"), Chats: t("chat.sidebar.allChats") };
   const presenceOf = usePresenceOf();
   const [filter, setFilter] = useState<Filter>("all");
   const [dialog, setDialog] = useState<null | "channel" | "dm">(null);
@@ -705,7 +706,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   }, [canCreateChannels]);
   const typingIn = useListTyping(conversations, me.id, activeId);
   const scheduledN = useScheduledCount(); // Scheduled send: the chip shows while I have any
-  const shown = conversations.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "mentions" ? c.mentions > 0 : true));
+  const shown = conversations.filter((c) => (filter === "unread" ? c.unread > 0 : filter === "mentions" ? c.mentions > 0 : filter === "dms" ? c.kind === "dm" : true));
   const unreadTotal = conversations.filter((c) => c.unread > 0).length;
   const mentionTotal = conversations.reduce((n, c) => n + c.mentions, 0);
   const pinned = shown.filter((c) => pinnedConvs.includes(c.id));
@@ -713,13 +714,13 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
   const inSection = (c: ConvRow) => Boolean(c.section_id && known.has(c.section_id));
   const rest = shown.filter((c) => !pinnedConvs.includes(c.id) && !inSection(c));
   const sectionKey = (id: string) => `section:${id}`;
+  // Like WhatsApp and the phone (Amit 2026-12-07): Pinned, my own sections, then channels, groups and direct messages
+  // mixed in one list — unread first, then unread muted, then read, newest first in each (@connect/shared/chat-order)
+  const titleOf = (c: ConvRow) => convTitle(c, me.id, names);
   const groups: [string, ConvRow[]][] = [
     ["Pinned", pinned],
-    // My own sections (e.g. "Night shift"), between Pinned and Channels
-    ...sections.map((sec) => [sectionKey(sec.id), shown.filter((c) => !pinnedConvs.includes(c.id) && c.section_id === sec.id).sort((a, b) => (b.last_message_at ?? "").localeCompare(a.last_message_at ?? ""))] as [string, ConvRow[]]),
-    ["Channels", rest.filter((c) => c.kind === "channel" || c.kind === "private").sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))],
-    ["Direct messages", rest.filter((c) => c.kind === "dm")],
-    ["Groups", rest.filter((c) => c.kind === "group")],
+    ...sections.map((sec) => [sectionKey(sec.id), sortChats(shown.filter((c) => !pinnedConvs.includes(c.id) && c.section_id === sec.id), titleOf)] as [string, ConvRow[]]),
+    ["Chats", sortChats(rest, titleOf)],
   ];
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   // Design .chip: 28px pill, tint + brand text when on
@@ -748,35 +749,32 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
       },
     });
     if (!txt) return "";
-    return c.last_author === me.id ? <><span className="text-muted">{t("chat.sidebar.youPrefix")}</span>{txt}</> : c.kind === "group" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? t("chat.someone")}: ${txt}` : txt;
+    return c.last_author === me.id ? <><span className="text-muted">{t("chat.sidebar.youPrefix")}</span>{txt}</> : c.kind !== "dm" && c.last_author ? `${names.get(c.last_author)?.split(" ")[0] ?? t("chat.someone")}: ${txt}` : txt;
   };
   const badge = (c: ConvRow) =>
     c.mentions > 0 ? (
       <span className="tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-[5px] text-[11px] font-bold text-white">{c.mentions}</span>
-    ) : c.unread > 0 && !c.muted ? (
-      <span className="tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-[5px] text-[11px] font-bold text-on-brand">{c.unread > 99 ? "99+" : c.unread}</span>
+    ) : c.unread > 0 ? (
+      <span className={`tnum flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] text-[11px] font-bold ${c.muted ? "bg-well text-muted shadow-[inset_0_0_0_1px_var(--c-border)]" : "bg-brand text-on-brand"}`}>{c.unread > 99 ? "99+" : c.unread}</span>
     ) : null;
 
   const row = (c: ConvRow) => {
     const title = convTitle(c, me.id, names);
     const on = activeId === c.id;
     const unread = c.unread > 0 && !c.muted;
-    if (c.kind === "channel" || c.kind === "private")
-      return (
-        <button key={c.id} type="button" data-conv-row={c.id} data-unread={unread || c.mentions > 0 ? "true" : undefined} onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
-          className={`flex h-[34px] w-full items-center gap-2 rounded-[10px] px-2 text-left ${on ? "bg-tint text-brand-text" : unread ? "text-text hover:bg-hover" : c.muted ? "text-muted hover:bg-hover" : "text-text2 hover:bg-hover"}`}>
-          {c.kind === "private" ? <span role="img" aria-label={t("chat.sidebar.private")} className="flex w-4 justify-center"><Icon name="lock" size={14} strokeWidth={1.9} className={on ? "text-brand-text" : "text-muted"} /></span> : <Icon name="hash" size={16} strokeWidth={1.8} className={on ? "text-brand-text" : "text-muted"} />}
-          <span className={`flex-1 truncate text-[14px] ${unread || on ? "font-bold" : "font-medium"}`}>{title}</span>
-          {badge(c)}
-        </button>
-      );
     const other = c.kind === "dm" ? c.member_ids.find((u) => u !== me.id) ?? me.id : null;
     const bold = unread || c.mentions > 0;
     const typing = typingIn[c.id];
     return (
       <button key={c.id} type="button" data-conv-row={c.id} data-unread={unread || c.mentions > 0 ? "true" : undefined} onClick={() => onOpen(c.id)} aria-current={on ? "true" : undefined}
         className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-[7px] text-left ${on ? "bg-tint" : "hover:bg-hover"}`}>
-        {other ? (
+        {c.kind === "channel" || c.kind === "private" ? (
+          <span {...(c.kind === "private" ? { role: "img", "aria-label": t("chat.sidebar.private") } : {})} className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] ${on ? "bg-surface" : "bg-tint"}`}>
+            {c.kind === "private"
+              ? <Icon name="lock" size={15} strokeWidth={1.9} className="text-brand-text" />
+              : <Icon name="hash" size={16} strokeWidth={1.9} className="text-brand-text" />}
+          </span>
+        ) : other ? (
           <Avatar person={people.get(other)} size={32} presence={presenceOf(other)} />
         ) : (
           <span className="flex w-8 justify-center -space-x-2">
@@ -785,7 +783,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         )}
         <span className="flex min-w-0 flex-1 flex-col gap-px">
           <span className="flex items-baseline gap-1.5">
-            <span className={`flex-1 truncate text-[14px] text-text ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
+            <span className={`flex-1 truncate text-[14px] ${c.muted && !bold ? "text-text2" : "text-text"} ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
             <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? t("chat.sidebar.now") : when(c.last_message_at, clock, locale)}</span>
           </span>
           <span data-conv-preview className="flex items-center gap-1.5">
@@ -818,7 +816,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
           <span className="truncate">{t("chat.sidebar.searchOrJump")}</span>
           <kbd className="absolute right-2 rounded-md border border-border2 bg-surface px-1.5 py-0.5 font-sans text-[11px] font-semibold text-text2">⌘K</kbd>
         </button>
-        <div role="group" aria-label={t("chat.sidebar.filterAria")} className="mt-3 flex flex-wrap gap-1.5">{chip("all", t("chat.sidebar.all"))}{chip("unread", t("chat.sidebar.unread"), unreadTotal)}{chip("mentions", t("chat.sidebar.mentions"), mentionTotal)}{chip("threads", t("chat.sidebar.threads"))}{chip("saved", t("chat.sidebar.saved"), savedIds.size)}{scheduledN || filter === "scheduled" ? chip("scheduled", t("chat.sidebar.scheduled"), scheduledN) : null}</div>
+        <div role="group" aria-label={t("chat.sidebar.filterAria")} className="mt-3 flex flex-wrap gap-1.5">{chip("all", t("chat.sidebar.all"))}{chip("unread", t("chat.sidebar.unread"), unreadTotal)}{chip("mentions", t("chat.sidebar.mentions"), mentionTotal)}{chip("dms", t("chat.sidebar.dms"))}{chip("threads", t("chat.sidebar.threads"))}{chip("saved", t("chat.sidebar.saved"), savedIds.size)}{scheduledN || filter === "scheduled" ? chip("scheduled", t("chat.sidebar.scheduled"), scheduledN) : null}</div>
       </div>
       <nav className="mt-1 flex-1 overflow-y-auto px-2.5 pt-1 pb-2" aria-label={t("chat.sidebar.conversationsAria")}>
         {filter === "threads" ? (
@@ -830,7 +828,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         ) : (
           <>
             {groups.map(([label, list]) =>
-              list.length || (label === "Channels" && filter === "all") || (label.startsWith("section:") && filter === "all") ? (
+              list.length || (label.startsWith("section:") && filter === "all") ? (
                 <div key={label}>
                   <div className="flex items-center gap-1 px-1.5 pt-3.5 pb-1">
                     <button type="button" onClick={() => setClosed((x) => ({ ...x, [label]: !x[label] }))} aria-expanded={!closed[label]}
@@ -838,10 +836,10 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
                       <Icon name={closed[label] ? "right" : "down"} size={14} strokeWidth={2} /><span className="truncate">{label.startsWith("section:") ? (sections.find((x) => sectionKey(x.id) === label)?.name ?? "") : (groupLabel[label] ?? label)}</span>
                     </button>
                     <span className="flex-1" />
-                    {label === "Channels" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">{t("chat.sidebar.browse")}</Link>}
+                    {label === "Chats" && <Link href="/chat/browse" className="text-[12px] font-semibold text-brand-text hover:underline">{t("chat.sidebar.browse")}</Link>}
                     {label.startsWith("section:") && <SectionMenu section={sections.find((x) => sectionKey(x.id) === label)!} first={sections[0] && sectionKey(sections[0].id) === label} last={sections.at(-1) && sectionKey(sections.at(-1)!.id) === label} onChanged={refresh} />}
                     {label !== "Pinned" && !label.startsWith("section:") && (
-                      <button type="button" onClick={() => setDialog(label === "Channels" && canCreateChannels ? "channel" : "dm")} aria-label={t("chat.sidebar.addTo", { label: groupLabel[label] ?? label })}
+                      <button type="button" onClick={() => setDialog("dm")} aria-label={t("chat.sidebar.newMessage")}
                         className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-text2 hover:bg-hover hover:text-text"><Icon name="plus" size={15} /></button>
                     )}
                   </div>

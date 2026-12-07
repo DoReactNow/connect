@@ -88,7 +88,8 @@ export default function Chats() {
     const cv = all.find((x) => x.id === id);
     return !cv ? t("chats.chat") : cv.kind === "channel" || cv.kind === "private" ? `# ${cv.name}` : title(cv);
   };
-  // Pinned (saved to the account) stay on top, custom sections if any, then one fluid recency-ordered list of channels, groups & DMs
+  // Pinned (saved to the account) stay on top, custom sections if any, then channels, groups & DMs in one list:
+  // unread, then unread muted, then read, newest first in each (same as the website: @connect/shared/chat-order)
   const pinnedIds = data?.pinned ?? [];
   const sections = data?.sections ?? [];
   const builtSections = useMemo(

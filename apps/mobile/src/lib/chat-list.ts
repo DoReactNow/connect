@@ -1,3 +1,5 @@
+import { compareChats } from "@connect/shared/chat-order";
+
 export type ChatFilter = "all" | "unread" | "mentions" | "channels" | "groups" | "dms";
 
 export type ChatListConversation = {
@@ -34,25 +36,13 @@ export function matchesChatFilter(cv: Pick<ChatListConversation, "kind" | "unrea
   }
 }
 
-function timestampOf(iso: string | null | undefined): number {
-  if (!iso) return 0;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-/**
- * Pure recency comparator (newest `last_message_at` first; conversations with no messages sit after active ones
- * sorted alphabetically by title). Never pins unread chats above newer read chats.
- */
-export function compareConversationsByRecency<T extends Pick<ChatListConversation, "last_message_at">>(
+/** Unread, then unread-but-muted, then read; newest first inside each (shared with the website). */
+export function compareConversations<T extends Pick<ChatListConversation, "unread" | "mentions" | "muted" | "last_message_at">>(
   a: T,
   b: T,
   titleOf: (cv: T) => string,
 ): number {
-  const ta = timestampOf(a.last_message_at);
-  const tb = timestampOf(b.last_message_at);
-  if (ta !== tb) return tb - ta;
-  return titleOf(a).localeCompare(titleOf(b));
+  return compareChats(a, b, titleOf);
 }
 
 export type BuiltChatSection<T extends ChatListConversation> = {
@@ -62,10 +52,11 @@ export type BuiltChatSection<T extends ChatListConversation> = {
 };
 
 /**
- * Build mobile Chats sections in WhatsApp-style fluid order:
+ * Build mobile Chats sections in WhatsApp-style order:
  * 1) Manually pinned chats (in pin order)
- * 2) User's custom sections if any non-pinned matching chats live in them (sorted by recency)
- * 3) All remaining channels, groups, and DMs in one unified list sorted purely by recency.
+ * 2) User's custom sections if any non-pinned matching chats live in them
+ * 3) All remaining channels, groups, and DMs in one list.
+ * 2 and 3 are ordered unread → unread but muted → read, newest first in each (packages/shared/src/chat-order.ts).
  */
 export function buildMobileChatSections<T extends ChatListConversation>(opts: {
   conversations: readonly T[];
@@ -95,13 +86,13 @@ export function buildMobileChatSections<T extends ChatListConversation>(opts: {
   for (const sec of opts.sections) {
     const items = shown
       .filter((cv) => !pinnedSet.has(cv.id) && cv.section_id === sec.id)
-      .sort((a, b) => compareConversationsByRecency(a, b, opts.titleOf));
+      .sort((a, b) => compareChats(a, b, opts.titleOf));
     if (items.length) customSections.push({ key: `sec:${sec.id}`, title: sec.name, items });
   }
 
   const fluid = shown
     .filter((cv) => !pinnedSet.has(cv.id) && !(cv.section_id && knownSections.has(cv.section_id)))
-    .sort((a, b) => compareConversationsByRecency(a, b, opts.titleOf));
+    .sort((a, b) => compareChats(a, b, opts.titleOf));
 
   const out: BuiltChatSection<T>[] = [];
   if (pinned.length) out.push({ key: "pinned", title: opts.pinnedTitle, items: pinned });

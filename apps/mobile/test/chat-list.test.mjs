@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildMobileChatSections,
-  compareConversationsByRecency,
+  compareConversations,
   matchesChatFilter,
 } from "../src/lib/chat-list.ts";
 
@@ -24,8 +24,8 @@ const conv = (overrides) => ({
 
 const titleOf = (c) => c.name ?? c.id;
 
-describe("chat-list: fluid recency sorting (no pinning unread on top)", () => {
-  it("merges channels, groups, and DMs into one list sorted purely by last_message_at desc", () => {
+describe("chat-list: unread → muted unread → read, newest first in each", () => {
+  it("merges channels, groups, and DMs into one list: unread first, then read, newest first in each", () => {
     const chOldUnread = conv({ id: "ch-sales", kind: "channel", name: "sales", unread: 4, last_message_at: "2026-12-01T08:00:00.000Z" });
     const dmNewRead = conv({ id: "dm-amit", kind: "dm", name: "Amit", unread: 0, last_message_at: "2026-12-01T12:00:00.000Z" });
     const grpMidUnread = conv({ id: "grp-1", kind: "group", name: "Night Ops", unread: 2, mentions: 1, last_message_at: "2026-12-01T10:30:00.000Z" });
@@ -43,10 +43,25 @@ describe("chat-list: fluid recency sorting (no pinning unread on top)", () => {
     assert.equal(sections.length, 1);
     assert.equal(sections[0].key, "chats");
     assert.equal(sections[0].title, undefined); // seamless list when no pinned/custom sections
-    // Purely chronological: 12:00 (read DM) -> 11:00 (read private) -> 10:30 (unread group) -> 08:00 (unread channel)
+    // Unread (10:30 group, 08:00 channel) before read (12:00 DM, 11:00 private)
     assert.deepEqual(
       sections[0].items.map((x) => x.id),
-      ["dm-amit", "ch-priv", "grp-1", "ch-sales"],
+      ["grp-1", "ch-sales", "dm-amit", "ch-priv"],
+    );
+  });
+
+  it("puts unread muted chats after unread ones and before read ones; a mention in a muted chat counts as unread", () => {
+    const readNewest = conv({ id: "read", unread: 0, last_message_at: "2026-12-01T12:00:00.000Z" });
+    const mutedUnreadNew = conv({ id: "muted-new", kind: "channel", name: "breaks", unread: 9, muted: true, last_message_at: "2026-12-01T11:30:00.000Z" });
+    const mutedUnreadOld = conv({ id: "muted-old", kind: "channel", name: "attendance", unread: 3, muted: true, last_message_at: "2026-12-01T09:00:00.000Z" });
+    const unreadOld = conv({ id: "unread", unread: 1, last_message_at: "2026-12-01T08:00:00.000Z" });
+    const mutedMention = conv({ id: "muted-mention", kind: "channel", name: "sales", unread: 2, mentions: 1, muted: true, last_message_at: "2026-12-01T07:00:00.000Z" });
+    const mutedRead = conv({ id: "muted-read", kind: "channel", name: "general", unread: 0, muted: true, last_message_at: "2026-12-01T11:00:00.000Z" });
+
+    const sorted = [readNewest, mutedUnreadNew, mutedUnreadOld, unreadOld, mutedMention, mutedRead].sort((x, y) => compareConversations(x, y, titleOf));
+    assert.deepEqual(
+      sorted.map((x) => x.id),
+      ["unread", "muted-mention", "muted-new", "muted-old", "read", "muted-read"],
     );
   });
 
@@ -55,7 +70,7 @@ describe("chat-list: fluid recency sorting (no pinning unread on top)", () => {
     const emptyB = conv({ id: "b", kind: "channel", name: "beta", last_message_at: null });
     const emptyA = conv({ id: "c", kind: "channel", name: "alpha", last_message_at: null });
 
-    const sorted = [active, emptyB, emptyA].sort((x, y) => compareConversationsByRecency(x, y, titleOf));
+    const sorted = [active, emptyB, emptyA].sort((x, y) => compareConversations(x, y, titleOf));
     assert.deepEqual(
       sorted.map((x) => x.id),
       ["a", "c", "b"],
