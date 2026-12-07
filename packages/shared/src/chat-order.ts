@@ -16,9 +16,18 @@ export function chatTier(c: ChatOrderRow): 0 | 1 | 2 {
   return 2;
 }
 
+/**
+ * The server sends Postgres times like "2026-11-25 17:51:18.715+00". Browsers read that, but the phone's JS engine
+ * (Hermes) doesn't, so turn it into strict ISO first: "2026-11-25T17:51:18.715+00:00".
+ */
+export function toIsoTime(raw: string): string {
+  const s = raw.trim();
+  return s.includes("T") ? s : s.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");
+}
+
 function time(iso: string | null | undefined): number {
   if (!iso) return 0;
-  const ms = Date.parse(iso);
+  const ms = Date.parse(toIsoTime(iso));
   return Number.isFinite(ms) ? ms : 0;
 }
 
