@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, FlatList, Pressable, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ChartIcon } from "@/components/insights/bits";
 import { OrgBadge, SiteBadge } from "@/components/kit";
 import { LeadTimer } from "@/components/lead-timer";
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
@@ -40,7 +41,7 @@ export default function Leads() {
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const params = new URLSearchParams({ view, ...(q ? { q } : {}), ...(sourceId ? { source: sourceId } : {}), ...(status ? { status } : {}) }).toString();
-  const { data, loading, refreshing, reload, refresh, error } = useApi<{ counts: Counts; leads: Lead[]; canManage: boolean; shift?: { on: boolean; start: string; end: string }; myStatus?: "available" | "away"; sources?: { id: string; name: string; short: string }[] }>(`/api/leads?${params}`);
+  const { data, loading, refreshing, reload, refresh, error } = useApi<{ counts: Counts; leads: Lead[]; canManage: boolean; seesOthers?: boolean; shift?: { on: boolean; start: string; end: string }; myStatus?: "available" | "away"; sources?: { id: string; name: string; short: string }[] }>(`/api/leads?${params}`);
   const [busyShift, setBusyShift] = useState(false);
   useRealtime(RealtimeEvent.LeadChanged, () => void refresh().then(() => setNow(Date.now())));
   if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title={t("leads.notOn")} /></SafeAreaView></Screen>;
@@ -77,6 +78,13 @@ export default function Leads() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: Spacing.four, paddingTop: Spacing.two }}>
           <OrgBadge name={me?.org.name} />
           <T size={28} weight="700" style={{ flex: 1 }}>{t("leads.title")}</T>
+          {/* Leads dashboard — phone parity C4 (2026-12-09): only for people who see more than their own leads (Lead access) */}
+          {data?.seesOthers ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t("insights.leads.open")} onPress={() => router.push("/leads-dashboard")} hitSlop={4}
+              style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? c.hover : c.surface, borderWidth: 1, borderColor: c.border })}>
+              <ChartIcon size={18} color={c.text2} />
+            </Pressable>
+          ) : null}
           {data?.myStatus ? (
             <Pressable accessibilityRole="switch" accessibilityState={{ checked: !away, busy: busyShift }} accessibilityLabel={away ? t("leads.awayShift") : t("leads.onShift")} onPress={toggleShift} disabled={busyShift}
               style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: away ? c.hover : c.successTint, borderWidth: 1, borderColor: away ? c.border : c.success }}>

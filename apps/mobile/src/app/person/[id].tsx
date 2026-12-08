@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert, Linking, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Icon, type IconName } from "@/components/icon";
+import { PersonTasks } from "@/components/insights/person-tasks";
 import { Avatar, Pill } from "@/components/kit";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
@@ -23,7 +24,8 @@ const ROLE_KEYS = ["owner", "admin", "manager", "member", "guest"];
  * Someone's profile (like Slack's / Zoho Cliq's phone profile): big photo with presence, name and pronouns, job title ·
  * department, status / out of office, office and local time, About, contact details (tap to open, long-press to copy),
  * Message / Call / Email buttons and the channels you share. Opened from chat avatars and names, the DM header,
- * mentions and Activity.
+ * mentions and Activity. Phone parity C7 (2026-12-09): their tasks you can see and "Create task for them" (not for
+ * guests, nor for a deactivated or guest person — tasks can't be given to them).
  */
 export default function PersonScreen() {
   const c = useTheme();
@@ -54,6 +56,7 @@ export default function PersonScreen() {
   const detail = detailOf(id);
   const dot = presenceOf(id);
   const oooDate = id ? ooo[id] : undefined;
+  const showTasks = !!id && !!me && me.role !== "guest";
 
   const copy = (v: string) => {
     void Clipboard.setStringAsync(v);
@@ -181,6 +184,8 @@ export default function PersonScreen() {
           </Card>
         ) : null}
 
+        {showTasks ? <PersonTasks userId={id} name={name} isMe={isMe} canCreate={!data.deactivated && data.role !== "guest"} /> : null}
+
         {data.sharedChannels.length ? (
           <Card title={t("profile.sharedChannels")}>
             {data.sharedChannels.map((ch, i) => (
@@ -195,7 +200,7 @@ export default function PersonScreen() {
           </Card>
         ) : null}
 
-        {!data.about && !contact.length && !data.teams.length && !data.sharedChannels.length ? <T tone="muted" style={{ textAlign: "center", padding: 16 }}>{t("profile.nothingShared")}</T> : null}
+        {!showTasks && !data.about && !contact.length && !data.teams.length && !data.sharedChannels.length ? <T tone="muted" style={{ textAlign: "center", padding: 16 }}>{t("profile.nothingShared")}</T> : null}
       </ScrollView>
     </Screen>
   );
