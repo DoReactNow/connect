@@ -32,5 +32,5 @@ PLIST
 xcodebuild -exportArchive -archivePath build/Connect.xcarchive -exportPath build/export \
   -exportOptionsPlist build/ExportOptions.plist -allowProvisioningUpdates
 mkdir -p ../../../builds
-cp build/export/Connect.ipa "../../../builds/Connect-$V-$B.ipa"
+cp build/export/*.ipa "../../../builds/Connect-$V-$B.ipa"
 echo "IPA: $(cd ../../../builds && pwd)/Connect-$V-$B.ipa"

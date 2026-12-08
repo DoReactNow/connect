@@ -5,11 +5,11 @@ Decision: the whole office uses Connect for ~1 month first; the public launch (`
 Built and live 2026-11-26 (late): unopened-lead highlight + "New for you", Leads filters redesign, delete channel/group,
 first + last name required, Sign in / Sign up + Get started (one-click "Join your company"), work emails only,
 delete user, office-lock fix for new staff, branded emails sent as "Connect" (decisions R3-8 … R3-11).
-- **iPhone:** upload `builds/Connect-1.0.0-4.ipa` with Transporter (Testorithm account) → TestFlight (internal testers,
+- **iPhone:** upload `builds/Connect-1.0.0-5.ipa` with Transporter (Testorithm account) → TestFlight (internal testers,
   or an external group with a public link — needs a reviewer login; Claude can add a "Create reviewer login" button).
-- **Android:** share `builds/Connect-1.0.0-4.apk`. **Windows:** share `builds/Connect-Setup-0.3.5.exe` (updates itself).
+- **Android:** share `builds/Connect-1.0.0-5.apk`. **Windows:** share `builds/Connect-Setup-0.3.5.exe` (updates itself).
 - **Mac:** install `builds/Connect-0.3.5-arm64.dmg` by hand.
-- **Store build 4 (2026-12-09):** invite links (`https://app.jdconnect.in/invite/…`) open the app. They only open the app
+- **Store build 5 (2026-12-09):** the phone shows the name **JD Connect** (Apple refuses "Connect" alone, error 90129). invite links (`https://app.jdconnect.in/invite/…`) open the app. They only open the app
   once the website with the app-link files is live. If Google Play signs the app ("Play App Signing"), Claude must add Play's
   fingerprint to `assetlinks.json`.
 - **Settings → Roles (2026-12-09):** admins can now tick or untick permissions for Manager, Member, Guest and custom roles

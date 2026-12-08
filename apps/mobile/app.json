@@ -26,7 +26,7 @@
         "com.apple.developer.usernotifications.time-sensitive": true
       },
       "appleTeamId": "YN5CZT6KW4",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -97,7 +97,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "in.jdconnect.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
@@ -155,7 +155,8 @@
           "cameraPermission": "Connect uses the camera so you can send photos in chat."
         }
       ],
-      "./plugins/withAndroidSigning"
+      "./plugins/withAndroidSigning",
+      "./plugins/withDisplayName"
     ],
     "experiments": {
       "typedRoutes": true,
