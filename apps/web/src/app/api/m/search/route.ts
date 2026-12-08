@@ -42,7 +42,8 @@ export async function GET(req: Request) {
     return {
       types: res.types,
       messages: res.messages.map((m) => ({ ...m, text: plainText(m.body, names).slice(0, 300) })),
-      files: res.files,
+      // Files: no internal storage path or organisation id (opening goes through the file link)
+      files: res.files.map(({ storageKey: _k, organizationId: _o, ...f }) => f),
       people: res.people.map((p) => ({ ...p, email: dir.get(p.id)?.email ?? "", image: dir.get(p.id)?.image ?? null })),
       channels: res.channels,
       tasks: res.tasks,

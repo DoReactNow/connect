@@ -14,7 +14,9 @@ export async function GET(req: Request) {
   const projectId = p.get("project") && /^[0-9a-f-]{36}$/i.test(p.get("project")!) ? p.get("project") : null;
   const data = await withOrg(a.orgId, async (tx) => {
     const v = await viewerFor(tx, a.orgId, a.s.user.id, a.role);
-    return { ...(await dashboardData(tx, a.orgId, v, { period, projectId })), period, projectId, everyone: seesAll(v), periods: Object.entries(DASHBOARD_PERIODS).map(([id, x]) => ({ id, label: x.label, days: x.days })) };
+    const d = await dashboardData(tx, a.orgId, v, { period, projectId });
+    // No email addresses: the phone doesn't show them, and some people hide theirs from non-admins
+    return { ...d, people: d.people.map(({ email: _email, ...p }) => p), period, projectId, everyone: seesAll(v), periods: Object.entries(DASHBOARD_PERIODS).map(([id, x]) => ({ id, label: x.label, days: x.days })) };
   });
   return Response.json(data);
 }

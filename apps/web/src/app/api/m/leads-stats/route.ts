@@ -25,5 +25,7 @@ export async function GET(req: Request) {
     const settings = await getLeadSettings(tx, a.orgId);
     return { stats: await leadStats(tx, range, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, a.orgId, scope) };
   });
-  return Response.json({ range, ranges: Object.entries(RANGES).map(([id, label]) => ({ id, label })), ...data });
+  // Sources: only what the phone shows. The full rows hold each site's signing secret and sync address — never send those.
+  const sources = data.stats.sources.map((x) => ({ id: x.id, name: x.name, short: x.short, lastReceivedAt: x.lastReceivedAt, syncEnabled: x.syncEnabled, lastSyncOkAt: x.lastSyncOkAt, lastSyncErrorAt: x.lastSyncErrorAt }));
+  return Response.json({ range, ranges: Object.entries(RANGES).map(([id, label]) => ({ id, label })), ...data, stats: { ...data.stats, sources } });
 }
