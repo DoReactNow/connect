@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { withOrg } from "@connect/db";
 import { DASHBOARD_PERIODS, dashboardData, seesAll, type DashboardPeriod } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
@@ -15,8 +14,7 @@ type SP = { period?: string; project?: string; table?: string };
 
 export default async function TaskDashboard({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const ctx = await requireTasks();
-  if (!["owner", "admin", "manager"].includes(ctx.role)) redirect("/tasks");
+  const ctx = await requireTasks(["view_dashboard"]); // "See the manager dashboards" (Settings → Roles)
   const v = ctx.viewer;
   const period = (sp.period && sp.period in DASHBOARD_PERIODS ? sp.period : "week") as DashboardPeriod;
   const projectId = sp.project && /^[0-9a-f-]{36}$/i.test(sp.project) ? sp.project : null;

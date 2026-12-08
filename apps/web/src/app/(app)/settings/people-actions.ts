@@ -11,6 +11,7 @@ import { logError } from "@connect/shared";
 import { clientIp } from "@/lib/access";
 import { appUrl, inviteEmail, sendMail } from "@/lib/mail";
 import { notificationsQueue } from "@/lib/queue";
+import { NO_PERMISSION } from "@/lib/permission-gates";
 import { requireOrg } from "@/lib/session";
 
 type R = { ok: true; message?: string } | { ok: false; error: string };
@@ -48,10 +49,10 @@ const splitEmails = (raw: string) => [...new Set(raw.split(/[\s,;]+/).map((e) =>
 
 /** Invite one or more emails with a role (Members → Invite people, and the wizard's step 3). */
 export async function inviteEmails(form: FormData): Promise<R> {
-  // Owners/admins, or a custom role with "Invite people" (R2-5; as Member, Guest or Client only — checked in createInvite)
+  // "Invite people" (Settings → Roles; owners and admins always have it). Non-admins invite as Member, Guest or
+  // Client only — checked in createInvite
   const ctx = await requireOrg();
-  const canInvite = can(ctx.role, "members.invite") || (await hasPermission(getDb(), ctx.org.id, ctx.user.id, "invite_people"));
-  if (!canInvite) throw new Error("Only owners and admins can do this");
+  if (!(await hasPermission(getDb(), ctx.org.id, ctx.user.id, "invite_people"))) return { ok: false, error: NO_PERMISSION.invite_people };
   const actor: Actor = { userId: ctx.user.id, role: ctx.role, ip: await clientIp(), canInvite: true };
   const emails = splitEmails(String(form.get("emails") ?? ""));
   const role = String(form.get("role") ?? "member");

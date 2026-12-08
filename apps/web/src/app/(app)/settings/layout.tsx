@@ -1,6 +1,7 @@
 import { getDb, isAdminRole, isFeatureOn } from "@connect/db";
 import { permissionsOf } from "@connect/db/people";
 import { SettingsNav, type SettingsGroup } from "@/components/settings-nav";
+import { settingsAccess } from "@/lib/permission-gates";
 import { requireOrg } from "@/lib/session";
 import { getT } from "@/lib/i18n/server";
 
@@ -8,7 +9,8 @@ import { getT } from "@/lib/i18n/server";
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const { org, role, user } = await requireOrg();
   const admin = isAdminRole(role);
-  const perms = await permissionsOf(getDb(), org.id, user.id); // custom roles (R2-5)
+  const perms = await permissionsOf(getDb(), org.id, user.id); // Settings → Roles (built-in role changes + custom roles)
+  const can = settingsAccess(perms, admin);
   const owner = role === "owner";
   const leads = admin && (await isFeatureOn(getDb(), org.id, "leads"));
   const t = await getT();
@@ -17,8 +19,8 @@ export default async function SettingsLayout({ children }: { children: React.Rea
       { href: "/settings/profile", label: t("settings.items.profile"), icon: "users" },
       { href: "/settings/notifications", label: t("settings.items.notifications"), icon: "bell" },
       { href: "/settings/appearance", label: t("settings.items.appearance"), icon: "smile" },
-      ...(!admin && perms.has("invite_people") ? [{ href: "/settings/invite", label: t("settings.items.invite"), icon: "userplus" as const }] : []),
-      ...(!admin && perms.has("export_data") ? [{ href: "/settings/export", label: t("settings.items.export"), icon: "download" as const }] : []),
+      ...(can.invite ? [{ href: "/settings/invite", label: t("settings.items.invite"), icon: "userplus" as const }] : []),
+      ...(!admin && can.export ? [{ href: "/settings/export", label: t("settings.items.export"), icon: "download" as const }] : []),
     ] },
     ...(admin
       ? [
@@ -40,16 +42,17 @@ export default async function SettingsLayout({ children }: { children: React.Rea
       ...(owner ? [{ href: "/settings/sso", label: t("settings.items.sso"), icon: "lock" as const }] : []),
       ...(admin ? [{ href: "/settings/access", label: t("settings.items.access"), icon: "monitor" as const }, { href: "/settings/audit", label: t("settings.items.audit"), icon: "list" as const }] : []),
     ] },
-    ...(admin
+    // Integrations + API keys / webhooks: "Manage integrations"; Lead sources stays with owners and admins
+    ...(can.integrations
       ? [
           { label: t("settings.groups.integrations"), items: [
             { href: "/settings/integrations", label: t("settings.items.integrations"), icon: "apps" },
             ...(leads ? [{ href: "/settings/lead-sources", label: t("settings.items.leadSources"), icon: "target" as const }] : []),
             { href: "/settings/api", label: t("settings.items.api"), icon: "code" },
           ] },
-          { label: t("settings.groups.billing"), items: [{ href: "/settings/billing", label: t("settings.items.billing"), icon: "file" }] },
         ] as SettingsGroup[]
       : []),
+    ...(admin ? ([{ label: t("settings.groups.billing"), items: [{ href: "/settings/billing", label: t("settings.items.billing"), icon: "file" }] }] as SettingsGroup[]) : []),
   ];
   return (
     <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex flex-col bg-bg md:top-0 md:left-16 md:flex-row md:gap-3 md:py-3 md:pl-3">

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { audit, getDb, isFeatureOn, schema, withOrg } from "@connect/db";
 import { markThreadRead, messagesForSummary, snoozeItem, weekOf } from "@connect/db/home";
+import { permissionsOf } from "@connect/db/people";
 import { viewerFor } from "@connect/db/tasks";
 import { setDigestPrefs } from "@connect/db/home/digest";
 import { summarise, type SummaryResult } from "@/lib/ai";
@@ -37,7 +38,7 @@ export async function dismissCatchUpAction(conversationId: string, lastMessageAt
 /** Home → This week: the week `offset` weeks from this one (from my week start, Mon or Sun), with my tasks per day. */
 export async function weekAction(offset: number) {
   const { user, org, role } = await requireOrg();
-  if (!(await isFeatureOn(getDb(), org.id, "tasks")) || role === "guest") return [];
+  if (!(await isFeatureOn(getDb(), org.id, "tasks")) || role === "guest" || !(await permissionsOf(getDb(), org.id, user.id)).has("use_tasks")) return [];
   const { weekStart } = await getTimePrefs(user.id);
   const days = await withOrg(org.id, async (tx) => weekOf(tx, org.id, await viewerFor(tx, org.id, user.id, role), await userTimezone(tx, user.id), Number(offset) || 0, new Date(), weekStart));
   return days.map((d) => ({ start: d.start.toISOString(), count: d.count, tasks: d.tasks }));

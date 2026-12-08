@@ -1,13 +1,13 @@
 import { eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { canSeeTask, viewerFor } from "@connect/db/tasks";
-import { apiAuth } from "@/lib/access";
+import { apiTasks } from "@/lib/tasks";
 import { getFile } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const au = await apiAuth();
+  const au = await apiTasks(); // "Use tasks" (Settings → Roles), else 403
   if (au instanceof Response) return au;
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return new Response("Not found", { status: 404 });

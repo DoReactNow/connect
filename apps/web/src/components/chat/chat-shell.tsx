@@ -57,10 +57,14 @@ export interface ConvRow {
   last_attachments?: { name: string; mime: string }[];
 }
 
+/** Named permissions (Settings → Roles) that change what chat shows: Pin, Delete anyone’s message, Create task. */
+export type ChatCan = { pin: boolean; deleteAny: boolean; tasks: boolean };
+
 interface ChatCtx {
   me: Person;
   canCreateChannels: boolean;
   isOrgAdmin: boolean;
+  can: ChatCan;
   people: Map<string, Person>;
   names: Map<string, string>;
   statuses: Record<string, CustomStatus>;
@@ -192,6 +196,7 @@ export function ChatShell(props: {
   drafts: { target: string; body: string }[];
   canCreateChannels: boolean;
   isOrgAdmin: boolean;
+  can: ChatCan;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -378,6 +383,7 @@ export function ChatShell(props: {
     me: props.me,
     canCreateChannels: props.canCreateChannels,
     isOrgAdmin: props.isOrgAdmin,
+    can: props.can,
     people: peopleMap,
     names,
     statuses,

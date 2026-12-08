@@ -1,14 +1,13 @@
 import { withOrg } from "@connect/db";
 import { DASHBOARD_PERIODS, dashboardData, seesAll, viewerFor, type DashboardPeriod } from "@connect/db/tasks";
-import { apiAuth } from "@/lib/access";
+import { apiTasks } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
-/** Manager dashboard on the phone (group B2): same numbers as /tasks/dashboard. Owners, admins and managers only. */
+/** Manager dashboard on the phone (group B2): same numbers as /tasks/dashboard. Needs "See the manager dashboards". */
 export async function GET(req: Request) {
-  const a = await apiAuth();
+  const a = await apiTasks(["view_dashboard"]); // "Use tasks" + "See the manager dashboards" (Settings → Roles), else 403
   if (a instanceof Response) return a;
-  if (!["owner", "admin", "manager"].includes(a.role)) return Response.json({ error: "Only owners, admins and managers can see the dashboard" }, { status: 403 });
   const p = new URL(req.url).searchParams;
   const period = (p.get("period") && p.get("period")! in DASHBOARD_PERIODS ? p.get("period") : "week") as DashboardPeriod;
   const projectId = p.get("project") && /^[0-9a-f-]{36}$/i.test(p.get("project")!) ? p.get("project") : null;

@@ -1,14 +1,13 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { taskPrefix, viewerFor, visibleProjects } from "@connect/db/tasks";
-import { apiAuth } from "@/lib/access";
-import { teamsAndPeople, userTimezone } from "@/lib/tasks";
+import { apiTasks, teamsAndPeople, userTimezone } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
 /** What task screens outside /tasks (chat) need: people, projects, time zone, prefix, templates. */
 export async function GET() {
-  const a = await apiAuth();
+  const a = await apiTasks(); // "Use tasks" (Settings → Roles), else 403
   if (a instanceof Response) return a;
   const data = await withOrg(a.orgId, async (tx) => {
     const v = await viewerFor(tx, a.orgId, a.s.user.id, a.role);

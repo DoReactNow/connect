@@ -1,13 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { viewerFor, visibleProjects } from "@connect/db/tasks";
-import { apiAuth } from "@/lib/access";
+import { canChangeProject } from "@/lib/permission-gates";
+import { apiTasks } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
 /** One project for the phone (group B1): details, members, custom fields, and whether you can change or archive it. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const a = await apiAuth();
+  const a = await apiTasks(); // "Use tasks" (Settings → Roles), else 403
   if (a instanceof Response) return a;
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return Response.json({ error: "not found" }, { status: 404 });
@@ -22,7 +23,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       memberIds: members.map((m) => m.userId),
       fields: p.fields,
       // Same rule as the website's project page: org owners/admins, project admins, or whoever made it
-      canAdmin: isAdmin || members.some((m) => m.userId === a.s.user.id && m.role === "admin") || p.createdBy === a.s.user.id,
+      canAdmin: canChangeProject({ isOrgAdmin: isAdmin, isProjectAdmin: members.some((m) => m.userId === a.s.user.id && m.role === "admin"), isCreator: p.createdBy === a.s.user.id }),
     };
   });
   return data ? Response.json(data) : Response.json({ error: "not found" }, { status: 404 });

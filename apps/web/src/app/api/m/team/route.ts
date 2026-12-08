@@ -1,7 +1,7 @@
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
 import { dashboardScope, dayBounds, lastActive, peopleStats } from "@connect/db/home";
 import { hiddenEmailIds, officeCards } from "@connect/db/people";
-import { apiAuth } from "@/lib/access";
+import { apiPermission } from "@/lib/require-permission";
 import { userTimezone } from "@/lib/tasks";
 import { getTimePrefs } from "@/lib/time-prefs";
 
@@ -12,9 +12,8 @@ export const dynamic = "force-dynamic";
  * people in teams they manage; owners and admins see everyone.
  */
 export async function GET() {
-  const a = await apiAuth();
+  const a = await apiPermission("view_dashboard"); // "See the manager dashboards" (Settings → Roles), else 403
   if (a instanceof Response) return a;
-  if (!["owner", "admin", "manager"].includes(a.role)) return Response.json({ error: "Only owners, admins and managers can see the team dashboard" }, { status: 403 });
   const db = getDb();
   const leadsOn = await isFeatureOn(db, a.orgId, "leads");
   const uid = a.s.user.id;

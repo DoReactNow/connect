@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { and, asc, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { OUTGOING_EVENTS } from "@connect/db/schema";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { SecretReveal } from "@/components/secret-reveal";
@@ -32,9 +33,10 @@ function ago(d: Date | null) {
 
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const tab = (await searchParams).tab === "installed" ? "installed" : "directory";
-  const { org, role } = await requireOrg();
-  if (!isAdminRole(role)) redirect("/settings/profile");
+  const { org, role, user } = await requireOrg();
+  if (!(await permissionsOf(getDb(), org.id, user.id)).has("manage_integrations")) redirect("/settings/profile"); // "Manage integrations"
   const leadsOn = await isFeatureOn(getDb(), org.id, "leads");
+  const leadSources = leadsOn && isAdminRole(role); // Settings → Lead sources stays with owners and admins
   const since = new Date(Date.now() - 24 * 3600_000);
   const { outgoing, failures, channels, incoming, keys, recent } = await withOrg(org.id, async (tx) => ({
     outgoing: await tx.select().from(schema.outgoingWebhooks).where(eq(schema.outgoingWebhooks.organizationId, org.id)).orderBy(desc(schema.outgoingWebhooks.createdAt)),
@@ -54,7 +56,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const apps: AppCard[] = [
     { mark: "{ }", tone: "bg-text text-surface", name: "Webhooks", blurb: "Send and receive events to connect anything.", category: "Developer", state: incoming + outgoing.length > 0 ? "installed" : "add", href: "/settings/api" },
     { mark: "API", tone: "bg-brand text-on-brand", name: "REST API", blurb: "Organisation keys for scripts, CRMs and Zapier-style tools.", category: "Developer", state: keys > 0 ? "installed" : "add", href: "/settings/api" },
-    ...(leadsOn ? [{ mark: "LD", tone: "bg-warning text-on-brand", name: "Lead sources", blurb: "Websites that send leads into Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
+    ...(leadSources ? [{ mark: "LD", tone: "bg-warning text-on-brand", name: "Lead sources", blurb: "Websites that send leads into Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
     { mark: "@", tone: "bg-success text-on-brand", name: "Email to channel", blurb: "Forward emails to a channel address.", category: "Files", state: "soon" },
     { mark: "G", tone: "bg-info text-on-brand", name: "Google Drive", blurb: "Share files with live previews and access checks.", category: "Files", state: "soon" },
     { mark: "GH", tone: "bg-text text-surface", name: "GitHub", blurb: "PR, issue and build updates in channels; create tasks from issues.", category: "Developer", state: "soon" },

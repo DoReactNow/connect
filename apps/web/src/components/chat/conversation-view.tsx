@@ -71,7 +71,7 @@ const dayLabel = (iso: string, locale = "en-IN") => {
 
 export function ConversationView({ info, initial, pinned, focusId, openThreadId }: { info: ConversationInfo; initial: ChatMessagePayload[]; pinned: ChatMessagePayload[]; focusId?: string | null; openThreadId?: string | null }) {
   const router = useRouter();
-  const { me, names, people, conversations, markLocallyRead, setActive, refresh } = useChat();
+  const { me, names, people, conversations, markLocallyRead, setActive, refresh, can } = useChat();
   const presenceOf = usePresenceOf();
   const { socket } = useRealtime();
   const t = useT();
@@ -107,12 +107,13 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
 
   // Tasks tab count (open tasks linked to this conversation)
   useEffect(() => {
+    if (!can.tasks) return; // no "Use tasks" (Settings → Roles): no Tasks tab
     let live = true;
     const load = () => void fetch(`/api/tasks?scope=conversation&conversationId=${info.id}`, { cache: "no-store" }).then(async (r) => r.ok && live && setOpenTasks(((await r.json()) as { tasks: TaskRow[] }).tasks.filter((t) => !t.completedAt).length));
     load();
     socket?.on(RealtimeEvent.TaskChanged, load);
     return () => { live = false; socket?.off(RealtimeEvent.TaskChanged, load); };
-  }, [info.id, socket]);
+  }, [info.id, socket, can.tasks]);
 
   // T: create a task from the message under the mouse (or focused), like the hover bar's button
   useEffect(() => {
@@ -374,7 +375,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
           <BookmarksBar conversationId={info.id} canAdd={info.isMember && !info.archived} />
           <div role="tablist" aria-label={t("chat.conv.tabsAria")} className="mt-2 flex gap-[22px] overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
             <button type="button" role="tab" aria-selected={tab === "messages"} className={tabCls("messages")} onClick={() => setTab("messages")}>{t("chat.conv.tabMessages")}</button>
-            <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>{t("chat.conv.tabTasks")} {openTasks ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{openTasks}</span> : null}</button>
+            {can.tasks && <button type="button" role="tab" aria-selected={tab === "tasks"} className={tabCls("tasks")} onClick={() => setTab("tasks")}>{t("chat.conv.tabTasks")} {openTasks ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{openTasks}</span> : null}</button>}
             <button type="button" role="tab" aria-selected={tab === "files"} className={tabCls("files")} onClick={() => setTab("files")}>{t("chat.conv.tabFiles")}</button>
             <button type="button" role="tab" aria-selected={tab === "pins"} className={tabCls("pins")} onClick={() => setTab("pins")}>{t("chat.conv.tabPins")} {pins.length ? <span className="tnum rounded-full bg-hover px-[7px] py-px text-[11px] font-bold text-text2">{pins.length}</span> : null}</button>
           </div>
@@ -697,7 +698,7 @@ function FilesTab({ conversationId }: { conversationId: string }) {
 
 function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationInfo; onClose: () => void; muted: boolean; onProfile: (id: string) => void }) {
   const router = useRouter();
-  const { me, people, isOrgAdmin, refresh, statuses } = useChat();
+  const { me, people, isOrgAdmin, refresh, statuses, can } = useChat();
   const presenceOf = usePresenceOf();
   const t = useT();
   const [assignTo, setAssignTo] = useState<string | null>(null);
@@ -747,7 +748,7 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
                 {st?.oooLabel && <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full bg-warn-tint px-2.5 text-[12px] font-bold text-warning"><Icon name="clock" size={13} strokeWidth={2.2} />{t("chat.status.outOfOfficeUntil", { date: st.oooLabel })}</span>}
               </div>
               <div className="mt-3.5 grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => setAssignTo(otherId)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.details.assign")}</button>
+                {can.tasks && <button type="button" onClick={() => setAssignTo(otherId)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.details.assign")}</button>}
                 {p?.email && <a href={`mailto:${p.email}`} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="mail" size={15} />{t("chat.details.email")}</a>}
               </div>
               {p?.email && (

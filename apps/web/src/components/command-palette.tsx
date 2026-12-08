@@ -22,7 +22,8 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  * (with unread counts), actions with their shortcuts — Set status ⌘⇧S, Pause notifications ⌘⇧P. ">" shows
  * commands only; Shift+Enter opens all results.
  */
-export function CommandPalette({ meId }: { meId: string }) {
+/** `tasks`: the person has "Use tasks" (Settings → Roles) — otherwise no task pages, actions or task jumps. */
+export function CommandPalette({ meId, tasks = true }: { meId: string; tasks?: boolean }) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
@@ -141,7 +142,7 @@ export function CommandPalette({ meId }: { meId: string }) {
     const pages: Item[] = [
       { key: "p-home", label: t("palette.home"), icon: "home", go: () => router.push("/") },
       { key: "p-chat", label: t("palette.chats"), icon: "chat", go: () => router.push("/chat") },
-      { key: "p-tasks", label: t("palette.myTasks"), icon: "tasks", go: () => router.push("/tasks") },
+      ...(tasks ? [{ key: "p-tasks", label: t("palette.myTasks"), icon: "tasks" as const, go: () => router.push("/tasks") }] : []),
       { key: "p-leads", label: t("palette.leads"), icon: "target", go: () => router.push("/leads") },
       { key: "p-activity", label: t("palette.activity"), icon: "bell", go: () => router.push("/activity") },
       { key: "p-search", label: t("palette.searchEverything"), icon: "search", go: () => router.push("/search") },
@@ -150,7 +151,7 @@ export function CommandPalette({ meId }: { meId: string }) {
     ].map((x) => ({ ...x, section: t("palette.secGo"), hint: "", command: true }) as Item);
     const paused = myStatus === "dnd";
     const actions: Item[] = [
-      { key: "a-task", label: t("palette.createTask"), icon: "newtask", hint: "", section: t("palette.secActions"), command: true, go: () => router.push("/tasks?new=1") },
+      ...(tasks ? [{ key: "a-task", label: t("palette.createTask"), icon: "newtask", hint: "", section: t("palette.secActions"), command: true, go: () => router.push("/tasks?new=1") } as Item] : []),
       { key: "a-msg", label: t("palette.newMessage"), icon: "compose", hint: "", section: t("palette.secActions"), command: true, go: () => router.push("/chat") },
       { key: "a-status", label: t("palette.setStatus"), icon: "smile", hint: "", section: t("palette.secActions"), command: true, keys: [mod, "⇧", "S"], go: () => router.push("/settings/profile#status") },
       { key: "a-keys", label: t("palette.keyboardShortcuts"), icon: "info", hint: "", section: t("palette.secActions"), command: true, keys: [mod, "/"], go: () => void window.dispatchEvent(new CustomEvent("connect:shortcuts")) },
@@ -166,7 +167,7 @@ export function CommandPalette({ meId }: { meId: string }) {
     }
     if (!query) out.push(...recent().map((r) => ({ key: `r-${r}`, section: t("palette.secRecent"), icon: "clock", label: r, hint: "", go: () => search(r) }) as Item));
     const tk = query.match(/^([A-Za-z]{1,6})-(\d+)$/);
-    if (tk) out.push({ key: "task", section: t("palette.secJump"), icon: "tasks", label: t("palette.openTask", { key: query.toUpperCase() }), hint: t("palette.task"), go: () => router.push(`/tasks?t=${query.toUpperCase()}`) });
+    if (tk && tasks) out.push({ key: "task", section: t("palette.secJump"), icon: "tasks", label: t("palette.openTask", { key: query.toUpperCase() }), hint: t("palette.task"), go: () => router.push(`/tasks?t=${query.toUpperCase()}`) });
     const jump = [...personItems, ...convItems].filter(matches);
     out.push(...(query ? jump.slice(0, 8) : jump.sort(byUnread).slice(0, 5)));
     out.push(...pages.filter(matches).slice(0, query ? 4 : 0));
@@ -181,7 +182,7 @@ export function CommandPalette({ meId }: { meId: string }) {
     if (query) out.push({ key: "search", section: t("palette.secSearch"), icon: "search", label: t("palette.seeAllFor", { q: query }), hint: t("palette.seeAllHint"), go: () => search(query) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, data, names, meId, router, myStatus, live, t, lang]);
+  }, [q, data, names, meId, router, myStatus, live, t, lang, tasks]);
 
   if (!open) return toast ? <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-text px-4 py-2.5 text-[13px] font-semibold text-surface shadow-overlay">{toast}</div> : null;
   const pick = (i: number) => {

@@ -1,27 +1,54 @@
 import "server-only";
+import { redirect } from "next/navigation";
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { isAdminRole, schema, withOrg, type Tx } from "@connect/db";
+import { getDb, isAdminRole, schema, withOrg, type Tx } from "@connect/db";
 import { TaskError, newTaskEffects, viewerFor, type TaskEffects, type Viewer } from "@connect/db/tasks";
 import { ChatError } from "@connect/db/chat";
-import { hiddenEmailIds } from "@connect/db/people";
+import { hiddenEmailIds, permissionsOf, type PermissionKey } from "@connect/db/people";
 import { runTaskEffects } from "./effects";
+import { apiPermission } from "./require-permission";
+import { NO_PERMISSION } from "./permission-gates";
 import { requireOrg } from "./session";
 
-export type TaskCtx = Awaited<ReturnType<typeof requireOrg>> & { viewer: Viewer; tz: string; isAdmin: boolean };
+export type TaskCtx = Awaited<ReturnType<typeof requireOrg>> & { viewer: Viewer; tz: string; isAdmin: boolean; perms: Set<PermissionKey> };
+
+/** "You don't have access to tasks — ask an admin" (no "Use tasks" permission; guests never have it). */
+export const NO_TASKS = NO_PERMISSION.use_tasks;
 
 export async function userTimezone(tx: Tx, userId: string) {
   return (await tx.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, userId) }))?.timezone ?? "Asia/Kolkata";
 }
 
-/** Signed in (IP rules checked), with who-sees-what and the person's time zone. */
-export async function requireTasks() {
+/** Signed in + the person's permissions; null when they don't have "Use tasks". */
+export async function loadTaskCtx(): Promise<TaskCtx | null> {
   const ctx = await requireOrg();
+  const perms = await permissionsOf(getDb(), ctx.org.id, ctx.user.id);
+  if (!perms.has("use_tasks")) return null;
   const extra = await withOrg(ctx.org.id, async (tx) => ({ viewer: await viewerFor(tx, ctx.org.id, ctx.user.id, ctx.role), tz: await userTimezone(tx, ctx.user.id) }));
-  return { ...ctx, ...extra, isAdmin: isAdminRole(ctx.role) } as TaskCtx;
+  return { ...ctx, ...extra, perms, isAdmin: isAdminRole(ctx.role) };
 }
 
+/**
+ * Tasks pages: signed in (IP rules checked) with "Use tasks" (Settings → Roles) — otherwise back to Home. Comes with
+ * who-sees-what, the person's time zone and their permissions. `also`: further permissions the page needs
+ * (e.g. view_dashboard); without them → /tasks.
+ */
+export async function requireTasks(also: PermissionKey[] = []) {
+  const ctx = await loadTaskCtx();
+  if (!ctx) redirect("/");
+  if (also.some((p) => !ctx.perms.has(p))) redirect("/tasks");
+  return ctx;
+}
+
+/** API routes (website + phone): apiAuth + "Use tasks" (+ `also`), else 403 "You don't have access to tasks". */
+export function apiTasks(also: PermissionKey[] = []) {
+  return apiPermission(["use_tasks", ...also]);
+}
+
+/** Server actions for tasks (website + phone via /api/m/rpc). Without "Use tasks": { ok: false, error: NO_TASKS }. */
 export async function taskAction<T>(fn: (a: { tx: Tx; fx: TaskEffects; ctx: TaskCtx }) => Promise<T>): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  const ctx = await requireTasks();
+  const ctx = await loadTaskCtx();
+  if (!ctx) return { ok: false, error: NO_TASKS };
   const fx = newTaskEffects();
   try {
     const data = await withOrg(ctx.org.id, (tx) => fn({ tx, fx, ctx }));

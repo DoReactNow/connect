@@ -2,6 +2,7 @@ import { and, eq, gt, like } from "drizzle-orm";
 import { getDb, isFeatureOn, schema, withOrg } from "@connect/db";
 import { channelsToCatchUp, dueToday, followedThreads, needsYou, weekOf } from "@connect/db/home";
 import { getDigestPrefs } from "@connect/db/home/digest";
+import { permissionsOf } from "@connect/db/people";
 import { viewerFor } from "@connect/db/tasks";
 import { apiAuth } from "@/lib/access";
 import { aiConfigured } from "@/lib/ai";
@@ -21,7 +22,10 @@ export async function GET() {
   const db = getDb();
   const uid = a.s.user.id;
   const guest = a.role === "guest";
-  const [leadsOn, tasksOn, aiOn] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks"), isFeatureOn(db, a.orgId, "ai_summaries")]);
+  const [leadsFeature, tasksFeature, aiOn, perms] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks"), isFeatureOn(db, a.orgId, "ai_summaries"), permissionsOf(db, a.orgId, uid)]);
+  // Settings → Roles: no "Use tasks" = no tasks due / this week / reviews; no "Work on leads" = no lead items
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const { weekStart } = await getTimePrefs(uid);
   const now = new Date();
   const showTasks = tasksOn && !guest;

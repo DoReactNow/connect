@@ -10,6 +10,7 @@ import { Icon, type IconName } from "../icons";
 import { useTaskList, useTasks } from "./task-ui";
 import { toast } from "@/components/toast";
 import { tNow, useT } from "@/lib/i18n/client";
+import type { TaskAccess } from "@/lib/permission-gates";
 
 // ★ Favourite projects: saved to the person's account (user_pins) and listed first in the Tasks menu.
 // Older versions kept them in this browser — moved up once on first load (if the account has none), then cleared.
@@ -57,20 +58,21 @@ function FavouritesProvider({ initial, children }: { initial: string[]; children
 }
 
 /** Tasks pages: the 240px menu + the page; the manager dashboard uses the full width (design board). */
-export function TasksShell({ canManage, favourites = [], children }: { canManage: boolean; favourites?: string[]; children: React.ReactNode }) {
+/** `access`: what Settings → Roles lets this person see in Tasks (lib/permission-gates.ts taskAccess). */
+export function TasksShell({ access, favourites = [], children }: { access: TaskAccess; favourites?: string[]; children: React.ReactNode }) {
   const path = usePathname();
   const wide = path.startsWith("/tasks/dashboard");
   return (
     <div className={`fixed inset-x-0 top-14 bottom-0 z-0 grid grid-cols-1 bg-bg md:top-0 md:left-16 md:gap-3 md:p-3 ${wide ? "" : "md:grid-cols-[220px_1fr] lg:grid-cols-[248px_1fr] xl:grid-cols-[280px_1fr]"}`}>
       <FavouritesProvider initial={favourites}>
-        {!wide && <TasksNav canManage={canManage} />}
+        {!wide && <TasksNav access={access} />}
         <div className="min-h-0 overflow-y-auto bg-surface p-4 sm:p-6 md:rounded-2xl md:border md:border-border">{children}</div>
       </FavouritesProvider>
     </div>
   );
 }
 
-export function TasksNav({ canManage }: { canManage: boolean }) {
+export function TasksNav({ access }: { access: TaskAccess }) {
   const path = usePathname();
   const { projects, role } = useTasks();
   const [newProject, setNewProject] = useState(false);
@@ -101,7 +103,7 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
         {item("/tasks", "inbox", t("tasks.myTasks"), mine)}
         {item("/tasks/assigned", "send", t("tasks.assignedByMe"), assigned)}
         {item("/tasks/review", "checks", t("tasks.toReview"), review)}
-        {canManage && item("/tasks/automations", "zap", t("tasks.automations"))}
+        {access.automations && item("/tasks/automations", "zap", t("tasks.automations"))}
         <div className="px-2.5 pt-4 pb-1.5 text-[12px] font-bold tracking-[.04em] text-text2 uppercase">{t("tasks.projects")}</div>
         {list.map((p) => {
           const on = path.startsWith(`/tasks/p/${p.id}`);
@@ -117,14 +119,14 @@ export function TasksNav({ canManage }: { canManage: boolean }) {
           );
         })}
         {!projects.length && <p className="px-2.5 text-[12px] text-muted">{t("tasks.noProjects")}</p>}
-        {role !== "guest" && (
+        {access.newProject && (
           <button type="button" onClick={() => setNewProject(true)} className="flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] font-semibold text-brand-text hover:bg-hover">
             <Icon name="plus" size={16} /><span className="truncate">{t("tasks.newProject")}</span>
           </button>
         )}
         {projects.some((p) => p.archived) && <button type="button" onClick={() => setShowArchived((s) => !s)} className="mt-1 px-2.5 text-[12px] text-muted">{showArchived ? t("tasks.hideArchived") : t("tasks.showArchived")}</button>}
       </div>
-      {canManage && <div className="border-t border-border p-2.5">{item("/tasks/dashboard", "monitor", t("tasks.managerDashboard"))}</div>}
+      {access.dashboard && <div className="border-t border-border p-2.5">{item("/tasks/dashboard", "monitor", t("tasks.managerDashboard"))}</div>}
       {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}
     </nav>
   );

@@ -10,6 +10,7 @@ import { StatusDot } from "./chat/chat-shell";
 import { ThemeControl } from "./theme-control";
 import { saveDensity } from "@/app/(app)/settings/appearance-actions";
 import { useT } from "@/lib/i18n/client";
+import type { NavAccess } from "@/lib/permission-gates";
 
 function save(key: string, value: string) {
   try {
@@ -17,7 +18,7 @@ function save(key: string, value: string) {
   } catch {}
 }
 
-export function UserMenu({ name, email, image, role, isAdmin, leadsOn, status, variant = "bar" }: { name: string; email: string; image?: string | null; role: string; isAdmin: boolean; leadsOn: boolean; status: MyStatus; variant?: "bar" | "rail" }) {
+export function UserMenu({ name, email, image, role, isAdmin, nav, leadsOn, status, variant = "bar" }: { name: string; email: string; image?: string | null; role: string; isAdmin: boolean; nav: NavAccess; leadsOn: boolean; status: MyStatus; variant?: "bar" | "rail" }) {
   const router = useRouter();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -61,11 +62,11 @@ export function UserMenu({ name, email, image, role, isAdmin, leadsOn, status, v
           <div className="mt-3 border-t border-border pt-3"><StatusMenu current={status} /></div>
           <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-border pt-3 text-[14px] font-semibold md:hidden">
             <Link href="/chat" onClick={() => setOpen(false)}>{t("nav.chat")}</Link>
-            <Link href="/tasks" onClick={() => setOpen(false)}>{t("nav.tasks")}</Link>
+            {nav.tasks && <Link href="/tasks" onClick={() => setOpen(false)}>{t("nav.tasks")}</Link>}
             <Link href="/activity" onClick={() => setOpen(false)}>{t("nav.activity")}</Link>
             <Link href="/" onClick={() => setOpen(false)}>{t("nav.home")}</Link>
             <Link href="/search" onClick={() => setOpen(false)}>{t("nav.search")}</Link>
-            {["owner", "admin", "manager"].includes(role) && <Link href="/team" onClick={() => setOpen(false)}>{t("nav.team")}</Link>}
+            {nav.team && <Link href="/team" onClick={() => setOpen(false)}>{t("nav.team")}</Link>}
           </div>
           <Link href="/settings/profile" onClick={() => setOpen(false)} className="mt-3 block rounded-md border-t border-border pt-3 text-[14px] font-semibold text-text hover:text-brand-text">
             {t("nav.myProfile")}

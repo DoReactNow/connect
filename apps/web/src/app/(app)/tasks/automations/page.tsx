@@ -1,4 +1,3 @@
-import { redirect } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
 import { AutomationsView } from "@/components/tasks/automations-view";
@@ -8,8 +7,7 @@ import { requireTasks } from "@/lib/tasks";
 export const dynamic = "force-dynamic";
 
 export default async function Automations() {
-  const ctx = await requireTasks();
-  if (!["owner", "admin", "manager"].includes(ctx.role)) redirect("/tasks");
+  const ctx = await requireTasks(["manage_automations"]); // "Set up task automations" (Settings → Roles)
   const { rows, templates, projects } = await withOrg(ctx.org.id, async (tx) => ({
     rows: await tx.select().from(schema.taskAutomations).where(eq(schema.taskAutomations.organizationId, ctx.org.id)).orderBy(asc(schema.taskAutomations.createdAt)),
     templates: await tx.select().from(schema.taskTemplates).where(eq(schema.taskTemplates.organizationId, ctx.org.id)).orderBy(asc(schema.taskTemplates.name)),

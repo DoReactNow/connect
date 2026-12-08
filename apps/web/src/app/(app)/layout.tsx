@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, count, eq, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
-import { myStatus } from "@connect/db/people";
+import { myStatus, permissionsOf } from "@connect/db/people";
 import { AppRail } from "@/components/app-rail";
 import { Logo } from "@/components/logo";
 import { CommandPalette } from "@/components/command-palette";
@@ -15,6 +15,7 @@ import { RegisterSW } from "@/components/register-sw";
 import { ThemeSync } from "@/components/theme-control";
 import { TimePrefsProvider } from "@/components/time-prefs";
 import { UserMenu } from "@/components/user-menu";
+import { navAccess } from "@/lib/permission-gates";
 import { requireOrg } from "@/lib/session";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { I18nProvider } from "@/lib/i18n/client";
@@ -60,7 +61,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
   const timePrefs = await getTimePrefs(user.id);
   const badges = await railBadges(org.id, user.id, leadsOn, leadScope).catch(() => ({ tasks: 0, leads: 0 }));
-  const isManager = ["owner", "admin", "manager"].includes(role);
+  // Settings → Roles decides which areas show: Tasks ("Use tasks"), Team ("See the manager dashboards"), Apps ("Manage integrations")
+  const nav = navAccess(await permissionsOf(getDb(), org.id, user.id));
   const name = user.name || user.email;
   const lang = await getLang();
   const t = await getT();
@@ -71,7 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <ThemeSync saved={theme} />
       <TimePrefsProvider value={timePrefs}>
       <div data-app-root className="flex h-dvh bg-bg">
-        <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email, image: user.image ?? null }} role={role} isAdmin={isAdminRole(role)} isManager={isManager} leadsOn={leadsOn} status={status} badges={badges} />
+        <AppRail org={{ id: org.id, name: org.name }} user={{ name, email: user.email, image: user.image ?? null }} role={role} isAdmin={isAdminRole(role)} nav={nav} leadsOn={leadsOn} status={status} badges={badges} />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Phones: the rail is hidden (as in the design), so a compact top bar takes its place. */}
           <header className="sticky top-0 z-10 flex h-14 flex-none items-center gap-2 border-b border-border bg-surface px-3 md:hidden">
@@ -79,7 +81,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <OrgSwitcher current={{ id: org.id, name: org.name }} />
             <div className="ml-auto flex items-center gap-1">
               <NotificationBell />
-              <UserMenu name={name} email={user.email} image={user.image ?? null} role={role} isAdmin={isAdminRole(role)} leadsOn={leadsOn} status={status} />
+              <UserMenu name={name} email={user.email} image={user.image ?? null} role={role} isAdmin={isAdminRole(role)} nav={nav} leadsOn={leadsOn} status={status} />
             </div>
           </header>
           <main className="min-h-0 flex-1 overflow-y-auto">
@@ -88,7 +90,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </div>
       <RegisterSW />
-      <CommandPalette meId={user.id} />
+      <CommandPalette meId={user.id} tasks={nav.tasks} />
       {/* Desktop app chrome (title bar, pop-out, tray bridge) + offline banner + update card — components/desktop */}
       <DesktopChrome meId={user.id} org={{ id: org.id, name: org.name }} />
       <OfflineBanner />

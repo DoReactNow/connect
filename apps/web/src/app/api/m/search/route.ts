@@ -1,4 +1,5 @@
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { listMyConversations, plainText } from "@connect/db/chat";
 import { dayBounds, searchEverything } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
@@ -19,7 +20,10 @@ export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const q = (sp.get("q") ?? "").trim().slice(0, 200);
   const db = getDb();
-  const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks")]);
+  const [leadsFeature, tasksFeature, perms] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks"), permissionsOf(db, a.orgId, a.s.user.id)]);
+  // Settings → Roles: tasks only with "Use tasks", leads only with "Work on leads"
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const out = await withOrg(a.orgId, async (tx) => {
     const v = await viewerFor(tx, a.orgId, a.s.user.id, a.role);
     const tz = await userTimezone(tx, a.s.user.id);

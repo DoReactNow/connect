@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { and, eq, gt, like } from "drizzle-orm";
 import { schema } from "@connect/db";
 import { channelsToCatchUp, dueToday, followedThreads, needsYou, unreadSince, weekOf, type InboxItem } from "@connect/db/home";
@@ -51,7 +52,10 @@ const ACTION_KEY: Record<string, TKey> = {
 export default async function Home() {
   const { user, org, role } = await requireOrg();
   const db = getDb();
-  const [leadsOn, tasksOn, aiOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), isFeatureOn(db, org.id, "ai_summaries")]);
+  const [leadsFeature, tasksFeature, aiOn, perms] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), isFeatureOn(db, org.id, "ai_summaries"), permissionsOf(db, org.id, user.id)]);
+  // Settings → Roles: no "Use tasks" = no tasks on Home; no "Work on leads" = no lead items
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const now = new Date();
   const guest = role === "guest";
   const { clock, weekStart, locale: L } = await getTimePrefs(user.id);

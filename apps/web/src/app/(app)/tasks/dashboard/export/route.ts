@@ -1,13 +1,15 @@
 import { audit, getDb, withOrg } from "@connect/db";
 import { DASHBOARD_PERIODS, dashboardCsv, dashboardData, type DashboardPeriod } from "@connect/db/tasks";
-import { requireTasks } from "@/lib/tasks";
+import { NO_PERMISSION } from "@/lib/permission-gates";
+import { loadTaskCtx, NO_TASKS } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
 /** Manager dashboard → Export CSV: the per-person numbers for the chosen period and project. */
 export async function GET(req: Request) {
-  const ctx = await requireTasks();
-  if (!["owner", "admin", "manager"].includes(ctx.role)) return new Response("Not allowed", { status: 403 });
+  const ctx = await loadTaskCtx(); // "Use tasks" + "See the manager dashboards" (Settings → Roles)
+  if (!ctx) return new Response(NO_TASKS, { status: 403 });
+  if (!ctx.perms.has("view_dashboard")) return new Response(NO_PERMISSION.view_dashboard, { status: 403 });
   const p = new URL(req.url).searchParams;
   const period = (p.get("period") && p.get("period")! in DASHBOARD_PERIODS ? p.get("period") : "week") as DashboardPeriod;
   const project = p.get("project");

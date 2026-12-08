@@ -12,6 +12,7 @@ import { desktop } from "./desktop/bridge";
 import { OrgSwitcher } from "./org-switcher";
 import { UserMenu } from "./user-menu";
 import { useT } from "@/lib/i18n/client";
+import type { NavAccess } from "@/lib/permission-gates";
 
 type Status = MyStatus;
 
@@ -25,7 +26,8 @@ export function AppRail(props: {
   user: { name: string; email: string; image?: string | null };
   role: string;
   isAdmin: boolean;
-  isManager: boolean;
+  /** Which areas Settings → Roles opens for this person (lib/permission-gates.ts navAccess). */
+  nav: NavAccess;
   leadsOn: boolean;
   status: Status;
   badges: { tasks: number; leads: number };
@@ -97,23 +99,22 @@ export function AppRail(props: {
       {badge > 0 && !active && <RailBadge n={badge} />}
     </Link>
   );
-  const guest = props.role === "guest";
   return (
     <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
       <OrgSwitcher current={props.org} variant="rail" />
       <span aria-hidden className="my-2 h-px w-7 bg-border" />
       {item("/", "home", t("nav.home"), on("/"))}
       {item("/chat", "chat", t("nav.chats"), on("/chat"), chatUnread)}
-      {!guest && item("/tasks", "tasks", t("nav.tasks"), on("/tasks"), props.badges.tasks)}
+      {props.nav.tasks && item("/tasks", "tasks", t("nav.tasks"), on("/tasks"), props.badges.tasks)}
       {props.leadsOn && item("/leads", "target", t("nav.leads"), on("/leads"), props.badges.leads)}
       <NotificationBell variant="rail" />
-      {props.isManager && item("/team", "users", t("nav.people"), on("/team"))}
-      {props.isAdmin && item("/settings/integrations", "apps", t("nav.apps"), on("/settings/integrations") || on("/settings/api"))}
+      {props.nav.team && item("/team", "users", t("nav.people"), on("/team"))}
+      {props.nav.apps && item("/settings/integrations", "apps", t("nav.apps"), on("/settings/integrations") || on("/settings/api"))}
       <span className="flex-1" />
       {item("/support", "help", t("nav.help"), on("/support"))}
       {item(props.isAdmin ? "/settings" : "/settings/profile", "settings", t("nav.settings"), on("/settings") && !on("/settings/integrations") && !on("/settings/api"))}
       <div className="mt-1.5">
-        <UserMenu name={props.user.name} email={props.user.email} image={props.user.image} role={props.role} isAdmin={props.isAdmin} leadsOn={props.leadsOn} status={props.status} variant="rail" />
+        <UserMenu name={props.user.name} email={props.user.email} image={props.user.image} role={props.role} isAdmin={props.isAdmin} nav={props.nav} leadsOn={props.leadsOn} status={props.status} variant="rail" />
       </div>
     </nav>
   );

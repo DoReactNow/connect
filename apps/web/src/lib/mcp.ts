@@ -23,7 +23,7 @@ export type McpCtx = {
   key: ApiKey;
   orgId: string;
   tx: Tx;
-  owner: { userId: string; role: string; external: boolean; leadScope: LeadScope; viewer: Viewer };
+  owner: { userId: string; role: string; external: boolean; leadScope: LeadScope; viewer: Viewer; useTasks: boolean };
   after: (f: () => Promise<void>) => void;
 };
 export type McpEffects = { chat: ReturnType<typeof newChatEffects>[]; tasks: ReturnType<typeof newTaskEffects>[] };
@@ -36,6 +36,8 @@ export class ToolError extends Error {}
 const s = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 const n = (v: unknown, def: number, min: number, max: number) => Math.min(Math.max(Math.floor(Number(v ?? def)) || def, min), max);
 const restricted = (c: McpCtx) => c.owner.role === "guest" || c.owner.external;
+/** Task tools: not for guests / clients, and only while the owner has "Use tasks" (Settings → Roles). */
+const noTasks = (c: McpCtx) => restricted(c) || !c.owner.useTasks;
 
 /** Conversations this key may read: public channels (not for guests/clients) + private channels the owner is in. */
 function readableConvs(c: McpCtx): SQL {
@@ -210,7 +212,7 @@ export const TOOLS: Tool[] = [
       },
     },
     run: async (a, c) => {
-      if (restricted(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
+      if (noTasks(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
       const st = typeof a.status === "string" && (TASK_STATUSES as readonly string[]).includes(a.status) ? [a.status as TaskStatus] : undefined;
       const rows = await listTasks(c.tx, c.orgId, c.owner.viewer, { scope: a.scope === "all" ? undefined : "my", statuses: st, q: s(a.query, 100), includeDone: Boolean(a.include_done) || st?.[0] === "done", limit: n(a.limit, 30, 1, 100) });
       const nm = await names(c, rows.flatMap((t) => t.assigneeIds));
@@ -235,7 +237,7 @@ export const TOOLS: Tool[] = [
       required: ["title"],
     },
     run: async (a, c, fx) => {
-      if (restricted(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
+      if (noTasks(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
       const title = s(a.title, 300);
       if (!title) throw new ToolError("title is required");
       const emails = Array.isArray(a.assignees) ? a.assignees.filter((x): x is string => typeof x === "string").map((e) => e.trim().toLowerCase()).slice(0, 20) : [];
@@ -267,7 +269,7 @@ export const TOOLS: Tool[] = [
     readOnly: false,
     inputSchema: { type: "object", properties: { task: { type: "string", description: "Task key (JD-12) or id" }, status: { type: "string", enum: [...TASK_STATUSES] } }, required: ["task", "status"] },
     run: async (a, c, fx) => {
-      if (restricted(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
+      if (noTasks(c)) throw new ToolError("Tasks aren’t available for this key’s owner.");
       const ref = s(a.task, 60);
       const to = typeof a.status === "string" && (TASK_STATUSES as readonly string[]).includes(a.status) ? (a.status as TaskStatus) : null;
       if (!ref || !to) throw new ToolError(`task and status (${TASK_STATUSES.join(", ")}) are required`);
@@ -335,6 +337,6 @@ export async function mcpOwner(tx: Tx, key: ApiKey) {
   if (!key.createdBy) return null;
   const acc = await memberAccess(tx, key.organizationId, key.createdBy);
   if (!acc) return null;
-  return { userId: key.createdBy, role: acc.role, external: acc.external, leadScope: await leadScopeOf(tx, key.organizationId, key.createdBy), viewer: await viewerFor(tx, key.organizationId, key.createdBy, acc.role) };
+  return { userId: key.createdBy, role: acc.role, external: acc.external, leadScope: await leadScopeOf(tx, key.organizationId, key.createdBy), viewer: await viewerFor(tx, key.organizationId, key.createdBy, acc.role), useTasks: acc.permissions.has("use_tasks") };
 }
 
