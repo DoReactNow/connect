@@ -12,7 +12,7 @@ import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useMe } from "@/l
 import { registerForPush, setAppBadge, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
-import { fmtTime } from "@/lib/dates";
+import { fmtTime, setTimePrefs } from "@/lib/dates";
 import { clearCache } from "@/lib/cache";
 import { getAppearancePrefs, setAppearancePrefs } from "@/lib/appearance-prefs";
 import { LANG_NAME, LANGS, useT } from "@/lib/i18n";
@@ -22,6 +22,8 @@ const ROLE_KEYS = ["owner", "admin", "manager", "member", "guest"];
 /**
  * You (design MYou): profile card with the status button, then grouped rows — custom status, Pause notifications,
  * Notifications, Notification health, Appearance, Switch organisation, Settings, Help & feedback, Sign out.
+ * Phone parity C5 (2026-12-09): + Clock, Week starts on, Density (website Settings → Appearance), Signed-in devices,
+ * and Team dashboard for owners / admins / managers.
  */
 export default function You() {
   const c = useTheme();
@@ -95,6 +97,21 @@ export default function You() {
         void rpc(rpcName, o.v).then(() => reload()).catch(fail);
       },
     })), { subtitle: t("you.sameEverywhere") });
+  // Clock / Week starts on: saved on the account, set here at once so times re-render, then "me" reloads (MeProvider
+  // calls setTimePrefs with the saved values)
+  const clock = me.clock === "24h" ? "24h" : "12h";
+  const weekStart = me.weekStart === "sun" ? "sun" : "mon";
+  const timeSheet = (title: string, subtitle: string, cur: string, rpcName: string, options: { v: string; label: string }[], apply: (v: string) => void) =>
+    showSheet(title, options.map((o) => ({
+      label: o.label,
+      checked: cur === o.v,
+      onPress: () => {
+        if (o.v === cur) return;
+        apply(o.v);
+        void rpc(rpcName, o.v).then(() => reload()).catch(fail);
+      },
+    })), { subtitle });
+  const canSeeTeam = ["owner", "admin", "manager"].includes(me.role);
   // Language (English / हिन्दी): saved on the account, then "me" reloads and the whole app switches
   const lang = me.language === "hi" ? "hi" : "en";
   const languageSheet = () =>
@@ -107,7 +124,11 @@ export default function You() {
         void rpc("me.language", v).then(() => reload()).catch((e: unknown) => Alert.alert(t("you.couldntChangeLanguage"), e instanceof Error ? e.message : t("common.tryAgain")));
       },
     })), { subtitle: t("you.languageSubtitle") });
-  const orgSheet = () => showSheet(t("you.switchOrg"), me.orgs.map((o) => ({ label: o.name, icon: "building" as const, checked: o.id === me.org.id, right: roleName(o.role), onPress: () => void authClient.organization.setActive({ organizationId: o.id }).then(() => reload()) })));
+  // + "New organisation" at the end, like the website's organisation switcher (phone parity C6)
+  const orgSheet = () => showSheet(t("you.switchOrg"), [
+    ...me.orgs.map((o) => ({ label: o.name, icon: "building" as const, checked: o.id === me.org.id, right: roleName(o.role), onPress: () => void authClient.organization.setActive({ organizationId: o.id }).then(() => reload()) })),
+    { label: t("account.newOrg"), icon: "plus" as const, onPress: () => router.push("/create-org" as never) },
+  ]);
   const signOut = () =>
     Alert.alert(t("you.signOutAsk"), t("you.signOutBody"), [
       { text: t("common.cancel"), style: "cancel" },
@@ -167,11 +188,18 @@ export default function You() {
             <Row icon="globe" label={t("you.language")} right={LANG_NAME[lang]} onPress={languageSheet} />
             <Row icon="moon" label={t("you.appearance")} right={themeName(appearance.pref)} onPress={themeSheet} />
             <Row icon="settings" label={t("you.textSize")} right={t(`you.sizes.${me.textSize ?? "default"}`)} onPress={() => prefSheet(t("you.textSize"), "textSize", "me.textSize", (["small", "default", "large"] as const).map((v) => ({ v, label: t(`you.sizes.${v}`) })))} />
-            <Row icon="settings" label={t("you.accent")} right={t(`you.accents.${me.accent ?? "indigo"}`)} onPress={() => prefSheet(t("you.accent"), "accent", "me.accent", (["indigo", "blue", "green", "amber", "rose"] as const).map((v) => ({ v, label: t(`you.accents.${v}`) })))} last />
+            <Row icon="settings" label={t("you.accent")} right={t(`you.accents.${me.accent ?? "indigo"}`)} onPress={() => prefSheet(t("you.accent"), "accent", "me.accent", (["indigo", "blue", "green", "amber", "rose"] as const).map((v) => ({ v, label: t(`you.accents.${v}`) })))} />
+            <Row icon="list" label={t("account.density")} right={t(`account.${me.density === "compact" ? "compact" : "comfortable"}`)} onPress={() => prefSheet(t("account.density"), "density", "me.density", (["comfortable", "compact"] as const).map((v) => ({ v, label: t(`account.${v}`) })))} />
+            <Row icon="clock" label={t("account.clock")} right={t(clock === "24h" ? "account.h24" : "account.h12")}
+              onPress={() => timeSheet(t("account.clock"), t("account.clockDesc"), clock, "me.clock", [{ v: "12h", label: t("account.h12") }, { v: "24h", label: t("account.h24") }], (v) => setTimePrefs(v, weekStart))} />
+            <Row icon="calendar" label={t("account.weekStart")} right={t(weekStart === "sun" ? "account.sunday" : "account.monday")}
+              onPress={() => timeSheet(t("account.weekStart"), t("account.weekStartDesc"), weekStart, "me.weekStart", [{ v: "mon", label: t("account.monday") }, { v: "sun", label: t("account.sunday") }], (v) => setTimePrefs(clock, v))} last />
           </Group>
           <Group>
             {me.orgs.length > 1 ? <Row icon="building" label={t("you.switchOrg")} right={t("you.nOrgs", { count: me.orgs.length })} onPress={orgSheet} /> : null}
+            {canSeeTeam ? <Row icon="users" label={t("account.teamDashboard")} onPress={() => router.push("/team" as never)} /> : null}
             <Row icon="settings" label={t("you.settings")} hint={t("you.settingsHint")} onPress={() => router.push("/settings" as never)} />
+            <Row icon="monitor" label={t("account.devices")} hint={t("account.devicesHint")} onPress={() => router.push("/devices" as never)} />
             <Row icon="help" label={t("you.help")} onPress={() => router.push("/help" as never)} last />
           </Group>
           <Group>
