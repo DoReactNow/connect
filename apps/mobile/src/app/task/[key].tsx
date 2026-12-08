@@ -19,14 +19,19 @@ import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 import { KeyboardLift } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
+import { AttachmentsSection } from "@/components/tasks/detail/attachments";
+import { AskChangePanel, ChangeBanner } from "@/components/tasks/detail/change-request";
+import { TaskExtraRows, type PromptOpts } from "@/components/tasks/detail/fields";
+import type { DetailExtras } from "@/components/tasks/detail/shared";
 
-type Detail = {
-  task: { id: string; key: string; title: string; status: string; priority: string; dueAt: string | null; dueAllDay: boolean; dueTz: string | null; projectName: string | null; projectColor?: string | null; assigneeIds: string[]; reviewerId: string | null; creatorId: string | null; requiresReview: boolean; labels: string[] };
+// Phone parity B4 (2026-12-09): attachments, repeat, start date, estimate / time, blocked-by, custom fields and
+// "ask for a new date" come from the same GET /api/tasks/<key> (DetailExtras) and live in components/tasks/detail.
+type Detail = DetailExtras & {
+  task: { id: string; key: string; title: string; status: string; priority: string; dueAt: string | null; dueAllDay: boolean; dueTz: string | null; startAt: string | null; projectName: string | null; projectColor?: string | null; assigneeIds: string[]; reviewerId: string | null; creatorId: string | null; requiresReview: boolean; labels: string[] };
   description: string | null;
   checklist: { id: string; text: string; done: boolean }[];
   subtasks: { id: string; key: string; title: string; status: string }[];
   comments: { id: string; authorId: string | null; body: string; createdAt: string }[];
-  blockers: { key: string; title: string; done: boolean }[];
   watcherIds: string[];
   parent: { key: string; title: string } | null;
   leadId: string | null;
@@ -49,7 +54,9 @@ export default function TaskDetail() {
   const [comment, setComment] = useState("");
   const [commenting, setCommenting] = useState(false);
   // Editing on the phone (Amit 2026-12-09: the website could change everything, the phone only status/due/priority)
-  const [editing, setEditing] = useState<null | "title" | "description" | "labels" | "checklist" | "subtask">(null);
+  const [editing, setEditing] = useState<null | "title" | "description" | "labels" | "checklist" | "subtask" | "prompt">(null);
+  const [promptOpts, setPromptOpts] = useState<PromptOpts | null>(null);
+  const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [now] = useState(() => Date.now());
@@ -70,10 +77,14 @@ export default function TaskDetail() {
   if (!data) return <Screen><Stack.Screen options={{ headerShown: true, title: key, headerTitle: () => mono }} /><DetailSkeleton label={tr("task.loading")} /></Screen>;
   const t = data.task;
   const act = (fn: () => Promise<unknown>) => void fn().then(() => reload()).catch((e: unknown) => Alert.alert(tr("common.couldntUpdate"), e instanceof Error ? e.message : tr("common.tryAgain")));
-  const reviewer = t.reviewerId === me?.user.id || (!t.reviewerId && ["owner", "admin"].includes(me?.role ?? ""));
+  const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
+  const reviewer = t.reviewerId === me?.user.id || (!t.reviewerId && isAdmin);
   const watching = me ? data.watcherIds.includes(me.user.id) : false;
   const done = t.status === "done";
   const late = t.dueAt && !done && new Date(t.dueAt).getTime() < now;
+  // An assignee can ask the reviewer (or the creator) for more time / information while the task is open (website rule)
+  const sendBackTo = t.reviewerId ?? t.creatorId;
+  const canAsk = !done && t.status !== "in_review" && !data.changeRequest && !!sendBackTo && !!me && sendBackTo !== me.user.id && t.assigneeIds.includes(me.user.id);
   const pickStatus = () => showSheet(tr("task.status"), STATUS.map((k) => ({ label: taskStatusLabel(k), checked: t.status === k, onPress: () => act(() => rpc("task.status", t.id, k)) })));
   const pickPriority = () => showSheet(tr("task.priority"), PRI.map((k) => ({ label: priorityLabel(k) ?? tr("task.noPriority"), icon: "flag" as const, checked: t.priority === k, onPress: () => act(() => rpc("task.update", t.id, { priority: k })) })));
   const pickDue = () =>
@@ -95,6 +106,7 @@ export default function TaskDetail() {
       { label: tr("task.changeStatus"), icon: "circlecheck", onPress: pickStatus },
       { label: tr("task.changeDue"), icon: "calendar", onPress: pickDue },
       { label: tr("task.changePriority"), icon: "flag", onPress: pickPriority },
+      ...(canAsk ? [{ label: tr("taskExtras.askChange"), icon: "reply" as const, onPress: () => { setEditing(null); setCommenting(false); setAsking(true); } }] : []),
       { label: watching ? tr("task.stopWatching") : tr("task.watch"), icon: "bell", onPress: () => act(() => rpc("task.watch", t.id, !watching)) },
       ...(data.leadId ? [{ label: tr("task.openLead"), icon: "target" as const, onPress: () => router.push(`/lead/${data.leadId}`) }] : []),
       { label: tr("task.editTitle"), icon: "edit" as const, onPress: () => startEdit("title", t.title) },
@@ -124,12 +136,13 @@ export default function TaskDetail() {
   };
   const startEdit = (kind: NonNullable<typeof editing>, initial = "") => {
     setCommenting(false);
+    setAsking(false);
     setDraft(initial);
     setEditing(kind);
   };
   const saveEdit = async () => {
     const v = draft.trim();
-    if (!editing || (!v && editing !== "description" && editing !== "labels")) return;
+    if (!editing || (!v && editing !== "description" && editing !== "labels" && !(editing === "prompt" && promptOpts?.allowEmpty))) return;
     setSending(true);
     try {
       if (editing === "title") await rpc("task.update", t.id, { title: v });
@@ -137,7 +150,9 @@ export default function TaskDetail() {
       else if (editing === "labels") await rpc("task.update", t.id, { labels: [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))] });
       else if (editing === "checklist") await rpc("task.checklist", t.id, { add: v });
       else if (editing === "subtask") await rpc("task.create", { title: v, parentId: t.id, assigneeIds: t.assigneeIds });
+      else if (editing === "prompt" && promptOpts) await promptOpts.save(v);
       setEditing(null);
+      setPromptOpts(null);
       setDraft("");
       await reload();
     } catch (e) {
@@ -170,7 +185,12 @@ export default function TaskDetail() {
       { text: tr("common.cancel"), style: "cancel" },
       { text: tr("common.delete"), style: "destructive", onPress: () => void rpc("task.delete", t.id).then(() => router.back()).catch((e: unknown) => Alert.alert(tr("common.couldntUpdate"), e instanceof Error ? e.message : tr("common.tryAgain"))) },
     ]);
-  const placeholder = editing === "labels" ? tr("task.labelsPh") : editing === "checklist" ? tr("task.checklistPh") : editing === "subtask" ? tr("task.subtaskPh") : editing === "description" ? tr("task.addDescription") : tr("task.editTitle");
+  const prompt = (o: PromptOpts) => {
+    setPromptOpts(o);
+    startEdit("prompt", o.initial ?? "");
+  };
+  const emptyOk = editing === "description" || editing === "labels" || (editing === "prompt" && !!promptOpts?.allowEmpty);
+  const placeholder = editing === "prompt" && promptOpts ? promptOpts.placeholder : editing === "labels" ? tr("task.labelsPh") : editing === "checklist" ? tr("task.checklistPh") : editing === "subtask" ? tr("task.subtaskPh") : editing === "description" ? tr("task.addDescription") : tr("task.editTitle");
   const addLink = (label: string, onPress: () => void) => (
     <Pressable accessibilityRole="button" onPress={onPress} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8 }}>
       <Icon name="plus" size={16} color={c.brandText} />
@@ -204,6 +224,7 @@ export default function TaskDetail() {
             <Pressable accessibilityRole="button" accessibilityLabel={tr("task.changeStatus")} onPress={pickStatus}><StatusPill status={t.status} /></Pressable>
             {t.projectName ? <ProjectChip name={t.projectName} color={t.projectColor} /> : null}
           </View>
+          {data.changeRequest ? <ChangeBanner req={data.changeRequest} taskId={t.id} dueAllDay={t.dueAllDay} tz={tz} meId={me?.user.id} isAdmin={isAdmin} name={(id) => people.name(id)} act={act} /> : null}
           <KeyValue label={tr("task.assignee")} onPress={pickAssignees}>
             {t.assigneeIds.length ? t.assigneeIds.map((x) => <Person key={x} id={x} name={people.name(x)} />) : <T size={14} tone="muted">{tr("task.nobody")}</T>}
           </KeyValue>
@@ -221,7 +242,7 @@ export default function TaskDetail() {
           <KeyValue label={tr("task.labels")} onPress={() => startEdit("labels", t.labels.join(", "))}>
             {t.labels.length ? t.labels.map((l) => <Pill key={l} label={l} tone="brand" size={11} />) : <T size={14} tone="brandText" weight="600">{tr("task.addLabels")}</T>}
           </KeyValue>
-          {data.blockers.length > 0 && <KeyValue label={tr("task.blockedBy")}>{data.blockers.map((b) => <Pill key={b.key} label={`${b.key}${b.done ? " ✓" : ""}`} tone={b.done ? "success" : "danger"} />)}</KeyValue>}
+          <TaskExtraRows t={t} d={data} tz={tz} act={act} prompt={prompt} />
 
 
           <Pressable accessibilityRole="button" accessibilityHint={tr("task.editDescription")} onPress={() => startEdit("description", data.description ?? "")}>
@@ -259,6 +280,8 @@ export default function TaskDetail() {
             </>
           )}
 
+          <AttachmentsSection taskId={t.id} attachments={data.attachments} onChanged={() => void reload()} />
+
           <T size={15} weight="700" style={{ marginTop: 18, marginBottom: 6 }}>{tr("task.commentsN", { count: data.comments.length })}</T>
           {data.comments.map((cm) => (
             <View key={cm.id} style={{ flexDirection: "row", gap: 10, paddingVertical: 6 }}>
@@ -276,13 +299,15 @@ export default function TaskDetail() {
           ))}
           {!data.comments.length && <T tone="muted" size={14}>{tr("task.noComments")}</T>}
         </ScrollView>
-        {editing ? (
+        {asking ? (
+          <AskChangePanel t={t} blocking={data.blocking} tz={tz} name={(id) => people.name(id)} onClose={() => setAsking(false)} onDone={() => { setAsking(false); void reload(); }} />
+        ) : editing ? (
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
-            <IconButton icon="x" label={tr("common.cancel")} round onPress={() => setEditing(null)} />
-            <TextInput autoFocus accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={c.muted} value={draft} onChangeText={setDraft} multiline={editing === "description"}
+            <IconButton icon="x" label={tr("common.cancel")} round onPress={() => { setEditing(null); setPromptOpts(null); }} />
+            <TextInput autoFocus accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={c.muted} value={draft} onChangeText={setDraft} multiline={editing === "description"} keyboardType={editing === "prompt" && promptOpts?.numeric ? "numeric" : "default"}
               onSubmitEditing={editing === "description" ? undefined : () => void saveEdit()} returnKeyType={editing === "description" ? "default" : "done"}
               style={{ flex: 1, minHeight: 40, maxHeight: 160, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2, color: c.text, fontSize: 15, letterSpacing: 0 }} />
-            <IconButton icon="check" label={tr("common.save")} round filled="brand" disabled={sending || (!draft.trim() && editing !== "description" && editing !== "labels")} onPress={() => void saveEdit()} />
+            <IconButton icon="check" label={tr("common.save")} round filled="brand" disabled={sending || (!draft.trim() && !emptyOk)} onPress={() => void saveEdit()} />
           </View>
         ) : commenting ? (
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
@@ -293,7 +318,7 @@ export default function TaskDetail() {
           </View>
         ) : (
           <BottomBar>
-            <Btn label={tr("task.comment")} icon="chat" height={48} size={15} flex={1} onPress={() => { setEditing(null); setCommenting(true); }} />
+            <Btn label={tr("task.comment")} icon="chat" height={48} size={15} flex={1} onPress={() => { setEditing(null); setAsking(false); setCommenting(true); }} />
             {t.status === "in_review" ? (
               // Reviewer: Send back + Approve live here only (they used to show twice — also above the comments)
               reviewer ? (
