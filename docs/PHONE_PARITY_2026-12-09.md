@@ -94,7 +94,36 @@ Not on the phone (website only for now):
 | B5 | New task: description, reviewer / needs review, template, project picker |
 | B6 | Automations and templates |
 
-## C. Home, search, account
+## C. Home, search, account — built 2026-12-09 (not published yet)
+
+All of group C goes out over the air, except opening invite links straight in the app (📦 below). Checked on the
+Android emulator (Priya, admin) and iPhone simulator (Karan, member); test data removed afterwards.
+- C1 Home: This week strip (‹ › weeks, tap a day for its tasks), Threads you follow (Mark read), Daily digest switch
+  (In app / Email), ✕ on catch-up channels, "AI summary" button on catch-up channels and threads (tap to ask; the
+  website asks automatically — on the phone that would ask once per channel every time Home opens).
+- C2 Activity: Reply in place on chat items (goes into the thread when the message has one), Create task from an item,
+  unread-only switch (filtered on the server).
+- C3 Search: one search for messages, tasks, leads, files, people and channels (only the kinds you may search), tabs
+  with counts, From / Date / Mentions me / Has a file filters; "Search in this chat" unchanged.
+- C4 Leads tab → chart button → Leads dashboard (for people who see more than their own leads): shift / 7 / 30 days,
+  filters, tiles, by website, by salesperson, past the time limit, source health. You → Team dashboard (owners,
+  admins, managers): per-person open / overdue / in review / done, leads, last active; sort + department filter.
+- C5 You → Signed-in devices (sign out one / all others); Notifications → keyword alerts + "Email me a summary of
+  missed messages"; You → Density, Clock (12/24-hour), Week starts on.
+- C6 Start screen: paste an invite link; create an organisation in the app (also You → Switch organisation → New
+  organisation).
+- C7 Person profile: their tasks (you can see) + "Create task for <name>".
+- Security fixes found while building: the new leads dashboard feed would have sent each site's signing secret and
+  sync address (fixed before publishing — only name / health fields go out); the manager task dashboard feed (live
+  since group B) no longer sends people's emails; search no longer sends file storage paths.
+
+📦 Needs a new store build (iPhone + Android) — Amit to decide: tapping an invite link in an email opens the app
+(app links / universal links for app.jdconnect.in + two small files on the website). Until then: paste the link
+on the Start screen.
+
+Not on the phone (website only for now): leads dashboard Export and custom date range; search's "In" (any chat)
+filter, custom dates and sort; the website's invite + get-the-apps steps after creating an organisation.
+
 
 | # | Missing on the phone |
 |---|---|

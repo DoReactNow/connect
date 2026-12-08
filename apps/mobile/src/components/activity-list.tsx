@@ -44,7 +44,9 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const t = useT();
   const { me, meta } = useMe();
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
-  const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}`);
+  // Unread only: filtered on the server, so older unread items show too (not just the latest 80)
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}${unreadOnly ? "&unread=1" : ""}`);
   const [marking, setMarking] = useState(false);
   // Live updates arrive in bursts (new + read): reload once, 400 ms after the last one
   const soon = useDebounced(refresh);
@@ -61,7 +63,6 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   }, []);
   // Shown as read straight away when tapped (the server catches up a moment later)
   const [readNow, setReadNow] = useState<Set<string>>(new Set());
-  const [unreadOnly, setUnreadOnly] = useState(false);
   // Reply here: one item's reply field open at a time; "Sent." stays under the item it went to
   const [replyId, setReplyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");

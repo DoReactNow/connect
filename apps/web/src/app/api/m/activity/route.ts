@@ -5,14 +5,15 @@ import { apiAuth } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
 
-/** Phone app Activity screen (design board "Mobile · Activity"): ?type=all|mentions|threads|dms|tasks|leads|reactions. */
+/** Phone app Activity screen (design board "Mobile · Activity"): ?type=all|mentions|threads|dms|tasks|leads|reactions, ?unread=1 for unread only. */
 export async function GET(req: Request) {
   const a = await apiAuth();
   if (a instanceof Response) return a;
   const t = new URL(req.url).searchParams.get("type") ?? "all";
   const type = (t in ACTIVITY_TYPES ? t : "all") as ActivityType;
+  const unreadOnly = new URL(req.url).searchParams.get("unread") === "1";
   const { list, counts, reminders } = await withOrg(a.orgId, async (tx) => ({
-    list: await listActivity(tx, a.orgId, a.s.user.id, { type, limit: 80 }),
+    list: await listActivity(tx, a.orgId, a.s.user.id, { type, unreadOnly, limit: 80 }),
     counts: await activityUnread(tx, a.orgId, a.s.user.id),
     reminders: type === "all" ? await listMyReminders(tx, a.orgId, a.s.user.id) : [],
   }));
