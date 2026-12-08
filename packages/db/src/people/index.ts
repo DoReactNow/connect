@@ -8,6 +8,7 @@ export * from "./status";
 export * from "./ooo";
 export * from "./permissions";
 export * from "./custom-roles";
+export * from "./role-defaults";
 export * from "./external";
 export * from "./export";
 export * from "./profile";

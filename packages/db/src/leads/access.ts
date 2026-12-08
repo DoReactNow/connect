@@ -12,7 +12,8 @@
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db, Tx } from "../index";
-import { memberAccess } from "../people/permissions";
+import { BUILTIN_PERMISSIONS, memberAccess } from "../people/permissions";
+import type { Role } from "../roles";
 import type { LeadAccessLevel } from "../schema/leads";
 
 type DbLike = Db | Tx;
@@ -166,10 +167,16 @@ export async function scopeFromRule(
 /** What leads this person may see in this organisation. Not a member → "none". */
 export async function leadScopeOf(db: DbLike, orgId: string, userId: string): Promise<LeadScope> {
   const acc = await memberAccess(db, orgId, userId);
-  if (!acc) return { userId, role: "none", level: "none", userIds: [], sourceIds: null, unassigned: false, maskContact: true, canExport: false, canAssign: false, from: "default" };
+  const none: LeadScope = { userId, role: acc?.role ?? "none", level: "none", userIds: [], sourceIds: null, unassigned: false, maskContact: true, canExport: false, canAssign: false, from: "default" };
+  if (!acc) return { ...none, role: "none" };
+  // "Work on leads" switched off for their role (Settings → Roles): no Leads at all
+  if (acc.role !== "owner" && !acc.permissions.has("use_leads")) return none;
   const rule = acc.role === "owner" ? null : await ruleFor(db, orgId, userId, acc.role, acc.custom?.id ?? null);
   const from: LeadScope["from"] = !rule ? "default" : (rule.subjectKind as LeadScope["from"]);
-  return scopeFromRule(db, orgId, userId, acc.role, acc.permissions, rule, from, Boolean(acc.custom?.grants.includes("see_all_leads")));
+  // "See others' leads" given beyond the role's code default (a custom role, or Settings → Roles for the built-in
+  // role) widens the default lead access the same way
+  const explicitSeeAll = acc.permissions.has("see_all_leads") && !(BUILTIN_PERMISSIONS[acc.role as Role] as readonly string[] | undefined)?.includes("see_all_leads");
+  return scopeFromRule(db, orgId, userId, acc.role, acc.permissions, rule, from, explicitSeeAll);
 }
 
 /** SQL condition for the leads table (undefined = no limit). */

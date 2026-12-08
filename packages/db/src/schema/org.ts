@@ -176,6 +176,26 @@ export const memberCustomRoles = pgTable(
   (t) => [primaryKey({ columns: [t.organizationId, t.userId] })],
 );
 
+/**
+ * An organisation's own permissions for the built-in roles Manager, Member and Guest (Settings → Roles, 2026-12-09):
+ * changes against the code's defaults (BUILTIN_PERMISSIONS) — turned on (grants) or off (revokes). No row = the
+ * defaults. Custom roles starting from that role follow it too. Owners and admins always have everything.
+ */
+export const orgRoleDefaults = pgTable(
+  "org_role_defaults",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    grants: text("grants").array().notNull().default(sql`'{}'::text[]`),
+    revokes: text("revokes").array().notNull().default(sql`'{}'::text[]`),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.role] })],
+);
+
 // ───────────── Workspace export (R2-7) ─────────────
 
 /**

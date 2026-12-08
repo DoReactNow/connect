@@ -218,6 +218,13 @@
       "when": 1795808413694,
       "tag": "0030_lead_product_url",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796765014850,
+      "tag": "0031_role_defaults",
+      "breakpoints": true
     }
   ]
 }

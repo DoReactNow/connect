@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { audit, schema, withOrg, type Db } from "../index";
 import { isAdminRole } from "../roles";
 import { changeRole, PeopleError, type Actor } from "./core";
-import { BUILTIN_PERMISSIONS, diffFromBase, isCustomBaseRole, resolvePermissions, type CustomBaseRole, type PermissionKey } from "./permissions";
+import { builtinFor, BUILTIN_PERMISSIONS, diffFromBase, isCustomBaseRole, resolvePermissions, roleOverrides, type CustomBaseRole, type PermissionKey } from "./permissions";
 
 export type CustomRoleRow = {
   id: string;
@@ -30,6 +30,7 @@ export async function listCustomRoles(orgId: string): Promise<CustomRoleRow[]> {
       .from(schema.orgRoles)
       .where(eq(schema.orgRoles.organizationId, orgId))
       .orderBy(asc(schema.orgRoles.name));
+    const overrides = await roleOverrides(tx, orgId); // the starting role as this organisation set it up
     return rows.map(({ r, members }) => {
       const baseRole = isCustomBaseRole(r.baseRole) ? r.baseRole : "member";
       return {
@@ -39,7 +40,7 @@ export async function listCustomRoles(orgId: string): Promise<CustomRoleRow[]> {
         baseRole,
         grants: r.grants as PermissionKey[],
         revokes: r.revokes as PermissionKey[],
-        permissions: [...resolvePermissions(baseRole, r)],
+        permissions: [...resolvePermissions(baseRole, r, overrides.get(baseRole))],
         members: Number(members),
       };
     });
@@ -70,7 +71,9 @@ export async function saveCustomRole(
   if (["owner", "admin", "manager", "member", "guest", "client"].includes(name.toLowerCase())) throw new PeopleError(`“${name}” is a built-in role — pick another name`);
   if (!isCustomBaseRole(input.baseRole)) throw new PeopleError("Start from Member, Manager or Guest");
   const baseRole = input.baseRole;
-  const { grants, revokes } = diffFromBase(baseRole, input.permissions);
+  // Stored against the starting role as this organisation has it, so the role ends up with exactly these permissions
+  const base = builtinFor(baseRole, (await withOrg(orgId, (tx) => roleOverrides(tx, orgId))).get(baseRole));
+  const { grants, revokes } = diffFromBase(baseRole, input.permissions, base);
   const description = input.description?.trim().slice(0, 200) || null;
   const saved = await withOrg(orgId, async (tx) => {
     const clash = await tx
