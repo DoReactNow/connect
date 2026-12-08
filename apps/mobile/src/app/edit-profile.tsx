@@ -387,7 +387,7 @@ function BirthdayPicker({ value, onPick, onClose }: { value: string | null; onPi
   );
   return (
     <SheetFrame title={t("profile.birthday")} subtitle={t("profile.birthdayHint")} onClose={onClose}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8 }}>
         <T size={12} weight="600" tone="text2" style={{ marginBottom: 6 }}>{t("profile.month")}</T>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => cell(`m${m}`, monthName(m), m === month, () => { setMonth(m); if (day && day > DAYS_IN[m - 1]!) setDay(null); }, { width: "23.5%" }))}

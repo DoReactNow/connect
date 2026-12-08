@@ -161,7 +161,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   return (
     <>
       {tab ? <TopBar title={t("activity.title")} org={me?.org.name} right={markBtn} /> : <Stack.Screen options={{ headerRight: () => markBtn }} />}
-      <SectionList
+      <SectionList keyboardShouldPersistTaps="handled"
         sections={sections}
         keyExtractor={(row) => (row.type === "reminder" ? `r:${row.r.id}` : row.n.id)}
         stickySectionHeadersEnabled={false}
@@ -170,7 +170,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
         style={{ backgroundColor: c.surface }}
         initialNumToRender={14}
         ListHeaderComponent={
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12, paddingTop: tab ? 0 : 10 }} style={{ borderBottomWidth: 1, borderBottomColor: c.border }}>
             {shown.map(([k, l]) => <Chip key={k} label={t(l)} on={type === k} onPress={() => setType(k)} count={data?.counts[k] || undefined} />)}
           </ScrollView>
         }

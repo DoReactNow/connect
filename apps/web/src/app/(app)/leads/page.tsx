@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { hideImpliedReplies } from "@connect/shared/lead-history";
 import { withOrg } from "@connect/db";
 import { TZ_LABEL, getLeadSettings, leadLabel } from "@connect/db/leads";
 import { AssignControl, LeadMoreMenu, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
@@ -277,7 +278,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
 
               <div className={lab}>{t("leads.timeline")} <span className="font-semibold tracking-normal normal-case text-muted">· {t("leads.timesIn")}</span></div>
               <ol>
-                {detail.events.map((e) => {
+                {hideImpliedReplies(detail.events).map((e) => {
                   const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
                   const tone = e.type === "missed" || e.type === "sync_failed" ? "text-danger" : e.type === "received" ? "text-brand-text" : "text-muted";
                   return (

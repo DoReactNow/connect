@@ -139,9 +139,9 @@ export type ScheduledItem = {
 
 /** Custom date and time screen (app/schedule-time.tsx) hands its answer back here: "local:YYYY-MM-DDTHH:mm". */
 let pendingTime: ((when: string, label: string) => void) | null = null;
-export function pickScheduleTime(onPick: (when: string, label: string) => void, title = t("composer.sendAt")) {
+export function pickScheduleTime(onPick: (when: string, label: string) => void, title = t("composer.sendAt"), opts: { action?: string; allDay?: boolean; initial?: string | null } = {}) {
   pendingTime = onPick;
-  go("/schedule-time", { title });
+  go("/schedule-time", { title, ...(opts.action ? { action: opts.action } : {}), ...(opts.allDay ? { allDay: "1" } : {}), ...(opts.initial ? { initial: opts.initial } : {}) });
 }
 export function scheduleTimePicked(when: string, label: string) {
   const fn = pendingTime;

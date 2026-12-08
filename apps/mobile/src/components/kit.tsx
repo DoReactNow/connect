@@ -218,16 +218,23 @@ export function BottomBar({ children }: { children: React.ReactNode }) {
 }
 
 /** Label / value row of a detail screen (design f(k, v) / kv(k, v)). */
-export function KeyValue({ label, children, width = 104, last }: { label: string; children: React.ReactNode; width?: number; last?: boolean }) {
+export function KeyValue({ label, children, width = 104, last, onPress }: { label: string; children: React.ReactNode; width?: number; last?: boolean; onPress?: () => void }) {
   const c = useTheme();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border, minHeight: 44 }}>
+  const body = (
+    <>
       <Text style={{ width, color: c.text2, fontSize: 14 }} numberOfLines={2}>{label}</Text>
-
       <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
         {typeof children === "string" ? <Text style={{ color: c.text, fontSize: 14, fontWeight: "500", flexShrink: 1 }}>{children}</Text> : children}
       </View>
-    </View>
+      {onPress ? <Icon name="right" size={16} color={c.muted} /> : null}
+    </>
+  );
+  const style = { flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: last ? 0 : 1, borderBottomColor: c.border, minHeight: 44 } as const;
+  // Tappable rows (e.g. Assignee, Reviewer, Labels on a task) show a chevron so people can tell they can be changed
+  return onPress ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [style, pressed ? { opacity: 0.6 } : null]}>{body}</Pressable>
+  ) : (
+    <View style={style}>{body}</View>
   );
 }
 

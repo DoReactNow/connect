@@ -30,7 +30,7 @@ export default function EditHistory() {
   return (
     <Screen style={{ backgroundColor: c.well }}>
       <Stack.Screen options={{ headerShown: true, title: t("chat.editHistory"), headerBackTitle: t("chat.backChat") }} />
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
         {error ? <Empty title={t("chat.couldntLoadHistory")} body={error} /> : null}
         {!versions && !error ? <ListSkeleton rows={3} avatar={0} label={t("chat.loadingHistory")} /> : null}
         {versions?.map((v, i) => (

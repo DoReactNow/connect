@@ -75,6 +75,8 @@ export default function Conversation() {
   const [readSeqs, setReadSeqs] = useState<Record<string, number>>(saved?.readSeqs ?? {});
   const [memberCount, setMemberCount] = useState<number | null>(members ? Number(members) : (saved?.memberCount ?? null));
   const [firstUnread, setFirstUnread] = useState<number | null>(null); // my read position when the chat opened
+  // Newest message when the chat opened: messages arriving while I'm looking aren't "new" (QA 2026-12-09)
+  const [openedAtSeq, setOpenedAtSeq] = useState<number | null>(null);
   const [editing, setEditing] = useState<ChatMessagePayload | null>(null);
   const [quoting, setQuoting] = useState<ChatMessagePayload | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -101,6 +103,35 @@ export default function Conversation() {
   const listRef = useRef<FlatList<Item>>(null);
   // Opening at a message: don't jump to the bottom first
   const nearBottom = useRef(!focusParam);
+  // Opening a chat: the list draws from the oldest loaded message and then jumps down as rows are measured, which
+  // looked like the chat scrolling down on its own (Amit 2026-12-09). Keep it hidden until it sits at the newest
+  // message, then show it. (Opening at a linked message keeps the old path.)
+  const settling = useRef(!focusParam);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [revealed, setRevealed] = useState(!!focusParam);
+  const settle = () => {
+    listRef.current?.scrollToEnd({ animated: false });
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: false });
+      settling.current = false;
+      nearBottom.current = true;
+      setRevealed(true);
+    }, 150);
+  };
+  useEffect(() => {
+    // Never stay hidden: show after 1.2 s whatever happens
+    const cap = setTimeout(() => {
+      if (!settling.current) return;
+      settling.current = false;
+      listRef.current?.scrollToEnd({ animated: false });
+      setRevealed(true);
+    }, 1200);
+    return () => {
+      clearTimeout(cap);
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    };
+  }, []);
   const msgsRef = useRef(msgs); // latest list for code that runs outside render (catch-up, jumps)
   const fromServer = useRef(false);
   const meta = useRef<Omit<Page, "messages">>({ kind: saved?.kind, name: saved?.name, memberIds: saved?.memberIds, memberCount: saved?.memberCount });
@@ -128,7 +159,10 @@ export default function Conversation() {
       if (!detached.current) setMsgs(r.messages); // a window around a linked message stays until "Jump to newest"
       setLoadError(null);
       applyMeta(r);
-      if (uid && r.readSeqs?.[uid] != null) setFirstUnread(r.readSeqs[uid]!);
+      if (uid && r.readSeqs?.[uid] != null) {
+        setFirstUnread(r.readSeqs[uid]!);
+        setOpenedAtSeq(r.messages.reduce((n, x) => Math.max(n, x.seq), 0));
+      }
       if (r.joined !== false) markRead(r.messages);
       void dismissConversationPush(id);
       setServerLoaded(true);
@@ -324,7 +358,7 @@ export default function Conversation() {
       const day = dayLabel(m.createdAt);
       const newDay = !prev || dayLabel(prev.createdAt) !== day;
       if (newDay) out.push({ k: `d-${m.id}`, type: "date", label: day });
-      const isNew = !newShown && firstUnread != null && m.seq > firstUnread && m.authorId !== uid && m.kind !== "system";
+      const isNew = !newShown && firstUnread != null && m.seq > firstUnread && (openedAtSeq == null || m.seq <= openedAtSeq) && m.authorId !== uid && m.kind !== "system";
       if (isNew) {
         newShown = true;
         out.push({ k: `n-${m.id}`, type: "new" });
@@ -337,11 +371,13 @@ export default function Conversation() {
     return out;
     // t: date labels follow the language
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [msgs, firstUnread, uid, queued, t]);
+  }, [msgs, firstUnread, openedAtSeq, uid, queued, t]);
 
   // "Read" / "Sent" under my newest message (someone else has read up to it)
   const myLast = useMemo(() => [...(msgs ?? [])].reverse().find((m) => m.authorId === uid && !m.deletedAt), [msgs, uid]);
   const readByOthers = myLast ? Object.entries(readSeqs).some(([u, s]) => u !== uid && s >= myLast.seq) : false;
+  // Groups and channels: who has read it (a direct message just says "Read")
+  const seenBy = myLast && (memberCount ?? 0) > 2 ? Object.entries(readSeqs).filter(([u, s]) => u !== uid && s >= myLast.seq).map(([u]) => u) : null;
 
   const scrollTries = useRef(0);
   useEffect(() => {
@@ -362,6 +398,7 @@ export default function Conversation() {
     return () => clearTimeout(timer);
   }, [highlight]);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (settling.current) return; // our own jumps while opening aren't the person scrolling
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     nearBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
   };
@@ -447,8 +484,9 @@ export default function Conversation() {
           headerBackTitle: t("tabs.chats"),
           headerRight: () => <IconButton icon="more" label={t("chat.options")} onPress={menu} />,
           headerTitle: () => (
-            <Pressable disabled={!otherId} accessibilityRole={otherId ? "button" : undefined} accessibilityHint={otherId ? t("profile.view") : undefined} hitSlop={6}
-              onPress={() => otherId && router.push({ pathname: "/person/[id]" as never, params: { id: otherId, name: title ?? "" } as never })}
+            <Pressable accessibilityRole="button" accessibilityHint={otherId ? t("profile.view") : t("chatInfo.title")} hitSlop={6}
+              // Direct message → their profile; channel or group → Details (members, pins, files, tasks)
+              onPress={() => (otherId ? router.push({ pathname: "/person/[id]" as never, params: { id: otherId, name: title ?? "" } as never }) : router.push({ pathname: "/chat-info" as never, params: { id } as never }))}
               style={{ alignItems: Platform.OS === "ios" ? "center" : "flex-start" }}>
               <T size={17} weight="700" numberOfLines={1}>{title ?? t("common.conversation")}</T>
               {subtitle ? (
@@ -462,7 +500,7 @@ export default function Conversation() {
         }}
       />
       <KeyboardLift iosOffset={100} insetInside>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           ref={listRef}
           onLayout={() => {
             // The list gets shorter when the keyboard opens: keep the newest message in view.
@@ -473,9 +511,12 @@ export default function Conversation() {
           onScroll={onScroll}
           scrollEventThrottle={100}
           onContentSizeChange={() => {
+            if (settling.current) return settle();
             if (nearBottom.current) setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 60);
           }}
           contentContainerStyle={{ paddingTop: 4, paddingBottom: 10 }}
+          style={{ opacity: revealed || items.length === 0 ? 1 : 0 }}
+          initialNumToRender={25}
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           onStartReached={() => void older()}
           onStartReachedThreshold={0.2}
@@ -509,6 +550,7 @@ export default function Conversation() {
                 compact={item.compact}
                 presence={m.authorId ? presenceOf(m.authorId) : null}
                 receipt={myLast && m.id === myLast.id ? (readByOthers ? "read" : "sent") : null}
+                seenBy={myLast && m.id === myLast.id ? seenBy : null}
                 onReact={(x, e) => void rpc("chat.react", x.id, e).catch(() => {})}
                 onAddReaction={(x) => pickEmoji(t("messageMenu.react"), (e) => void rpc("chat.react", x.id, e).catch(() => {}), { custom: true })}
                 onQuote={setQuoting}

@@ -245,3 +245,4 @@ export {
 /** :name: of a custom emoji inside message text. */
 export const CUSTOM_EMOJI_IN_TEXT = /:([a-z0-9_-]{2,32}):/g;
 export const fmtDuration = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.floor(Math.max(0, sec) % 60)).padStart(2, "0")}`;
+export { hideImpliedReplies } from "./lead-history";

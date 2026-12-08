@@ -131,7 +131,7 @@ export default async function LeadSourcesPage() {
           <div key={s.id} className="flex flex-col items-start gap-4 lg:flex-row">
             <div className="flex w-full min-w-0 flex-col gap-4 lg:flex-[1.15]">
               <Section title={`Intake · ${s.name}`} desc="The website sends each new form submission here straight away. Lead-alert emails as a backup aren’t set up yet." right={<ActionButton action={sendTestLead.bind(null, s.id)} label="Send test lead" />}>
-                <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+                <div className="mt-3 flex flex-col gap-3">
                   <CopyField label="Form webhook URL (CONNECT_LEAD_WEBHOOK_URL)" value={`${appUrl}/api/hooks/leads/${s.id}`} />
                   <SecretField label="Secret (CONNECT_LEAD_SECRET)" reveal={revealSecret.bind(null, s.id)} />
                 </div>

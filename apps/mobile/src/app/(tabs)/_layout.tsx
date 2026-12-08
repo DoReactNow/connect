@@ -24,6 +24,10 @@ export default function Tabs() {
   const leads = Boolean(me?.features.leads);
   const convs = useApi<{ conversations: { id: string; unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
   const activity = useApi<{ counts: { all: number; bell?: number } }>("/api/m/activity?type=all");
+  // Leads tab badge = "New for you" (leads I haven't opened yet), same number the website shows on its Leads icon
+  const leadCounts = useApi<{ counts: { new?: number } }>(leads ? "/api/leads?view=new" : null);
+  const soonLeads = useDebounced(leadCounts.refresh);
+  useRealtime(RealtimeEvent.LeadChanged, soonLeads);
   // Live events come in bursts (message + read + conversation): each count reloads once, 400 ms after the last event
   const soonConvs = useDebounced(convs.refresh);
   const soonActivity = useDebounced(activity.refresh);
@@ -35,7 +39,11 @@ export default function Tabs() {
   useRealtime<{ draft?: boolean }>(RealtimeEvent.ChatConversation, (p) => void (p?.draft ? loadDrafts() : soonConvs()));
   useRealtime(RealtimeEvent.NotificationNew, soonActivity);
   const refreshActivity = activity.refresh;
-  useEffect(() => onBadgesChanged(() => void refreshActivity()), [refreshActivity]);
+  const refreshLeads = leadCounts.refresh;
+  useEffect(() => onBadgesChanged(() => {
+    void refreshActivity();
+    if (leads) void refreshLeads(); // e.g. a lead was opened (opened = seen)
+  }), [refreshActivity, refreshLeads, leads]);
   // App-icon number (unread DMs + @mentions across my organisations), refreshed on new/read messages and on return to the app
   const orgs = useApi<{ orgs: { unread: number }[] }>("/api/chat/orgs");
   const soonOrgs = useDebounced(orgs.refresh);
@@ -67,6 +75,7 @@ export default function Tabs() {
   // Activity badge = everything except messages (those count on Chats); older servers send only "all"
   const unreadActivity = activity.data?.counts.bell ?? activity.data?.counts.all ?? 0;
   // No number at all when it's 0: the tab bar shows any text it's given (even "0"), so pass nothing to hide the badge
+  const newLeads = leadCounts.data?.counts?.new ?? 0;
   const badge = (n: number) => (n <= 0 ? undefined : n > 99 ? "99+" : String(n));
   return (
     <NativeTabs tintColor={c.brand} backgroundColor={c.surface} badgeBackgroundColor={c.danger} badgeTextColor="#FFFFFF">
@@ -82,6 +91,7 @@ export default function Tabs() {
       <NativeTabs.Trigger name="leads" hidden={!leads}>
         <NativeTabs.Trigger.Label>{t("tabs.leads")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="phone.bubble.fill" md="support_agent" />
+        <NativeTabs.Trigger.Badge hidden={!newLeads}>{badge(newLeads)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="tasks" hidden={me?.role === "guest"}>
         <NativeTabs.Trigger.Label>{t("tabs.tasks")}</NativeTabs.Trigger.Label>

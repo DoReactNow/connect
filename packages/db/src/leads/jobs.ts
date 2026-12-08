@@ -7,6 +7,7 @@ import {
   addEvent,
   adminIds,
   assignLead,
+  availableRotation,
   createNotification,
   displayName,
   getLeadSettings,
@@ -52,9 +53,15 @@ export async function processDueLeads(db: Db, now = new Date()): Promise<Effects
 
       let current = lead;
       let movedTo: string | null = null;
-      if (settings.reassignOnMiss && source) {
+      let freshDue: Date | null = null;
+      // Each person on shift in the rotation gets one turn; after that the lead stays where it is (admins keep getting alerts).
+      const rotation = settings.reassignOnMiss && source ? await availableRotation(tx, source, settings, now) : [];
+      if (settings.reassignOnMiss && source && lead.missCount + 1 < rotation.length) {
         const next = await pickNext(tx, source, settings, lead.assignedTo, now);
         if (next) {
+          // The next person gets a full reply limit of their own (QA 2026-12-09: it used to arrive already late).
+          freshDue = new Date(now.getTime() + settings.replyLimitMinutes * 60000);
+          [current] = (await tx.update(schema.leads).set({ replyDueAt: freshDue }).where(eq(schema.leads.id, lead.id)).returning()) as [Lead];
           current = await assignLead(tx, fx, current, next, { label: "Reply limit", reason: "reassigned_after_miss" });
           movedTo = await displayName(tx, next);
         }
@@ -65,7 +72,8 @@ export async function processDueLeads(db: Db, now = new Date()): Promise<Effects
         .set({
           missedAt: lead.missedAt ?? now,
           missCount: lead.missCount + 1,
-          nextMissCheckAt: settings.repeatEveryMinutes ? new Date(now.getTime() + settings.repeatEveryMinutes * 60000) : null,
+          // Moved: watch the new person's limit. Not moved: repeat the alert if the org asked for it.
+          nextMissCheckAt: freshDue ?? (settings.repeatEveryMinutes ? new Date(now.getTime() + settings.repeatEveryMinutes * 60000) : null),
         })
         .where(eq(schema.leads.id, lead.id))
         .returning()) as [Lead];

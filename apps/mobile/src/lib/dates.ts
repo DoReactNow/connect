@@ -32,6 +32,10 @@ export function setTimePrefs(clock: unknown, weekStart: unknown) {
   prefs = { clock: clock === "24h" ? "24h" : "12h", weekStart: weekStart === "sun" ? "sun" : "mon" };
 }
 export const timePrefs = () => prefs;
+/** My profile time zone, for code outside React (set by MeProvider with the clock prefs). */
+let profileTz = "Asia/Kolkata";
+export const setProfileTz = (tz: unknown) => { if (typeof tz === "string" && tz) profileTz = tz; };
+export const getProfileTz = () => profileTz;
 
 /** Intl options for hours and minutes: 24h → "15:05", 12h → "3:05 PM". */
 const hm = (): Intl.DateTimeFormatOptions => (prefs.clock === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { hour: "numeric", minute: "2-digit", hour12: true });
@@ -66,6 +70,18 @@ export function deviceTz(): string {
   }
 }
 
+/** Short name of a time zone: "IST", "CST", "MST"… (falls back to "GMT+5:30"-style). */
+export function zoneLabel(tz: string): string {
+  if (tz === "Asia/Kolkata" || tz === "Asia/Calcutta") return "IST";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? tz;
+  } catch {
+    return tz;
+  }
+}
+/** Adds the zone ("1:00 PM CST") when it isn't the phone's own, so a time never silently means a different clock. */
+export const withZone = (s: string, tz: string) => (tz === deviceTz() ? s : `${s} ${zoneLabel(tz)}`);
+
 /** Postgres sends "2026-11-24 11:26:00.123+00"; Hermes needs the ISO "T" form. Returns null for empty / bad input. */
 export function parseTs(iso: string | null | undefined): Date | null {
   if (!iso) return null;
@@ -89,4 +105,19 @@ export function fmtListWhen(d: Date | string | number, tz: string) {
   if (k === dayKey(new Date(now - 86400_000), tz)) return t("time.yesterday");
   if (now - x.getTime() < 6 * 86400_000) return fmtDate(x, { weekday: "short" }, tz);
   return fmtDate(x, { day: "numeric", month: "short" }, tz);
+}
+
+/** "YYYY-MM-DDTHH:mm" on the wall clock of `tz` → the real moment (ISO). For reminders and lead follow-ups. */
+export function localToIso(local: string, tz: string): string {
+  const [d, hm = "00:00"] = local.replace(/^local:/, "").split("T");
+  const [y, mo, da] = d!.split("-").map(Number) as [number, number, number];
+  const [h, mi] = hm.split(":").map(Number) as [number, number];
+  const wall = Date.UTC(y, mo - 1, da, h, mi);
+  const offsetAt = (ms: number) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute)) - ms;
+  };
+  let guess = wall - offsetAt(wall);
+  guess = wall - offsetAt(guess); // second pass gets daylight-saving edges right
+  return new Date(guess).toISOString();
 }

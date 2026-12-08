@@ -288,6 +288,12 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
         channel,
         fromSite: true,
       });
+      // A reply means the customer was contacted: "New" moves on (QA 2026-12-09 — it stayed "New" with "Replied in 5m").
+      if (current.status === "new") {
+        const [moved] = await tx.update(schema.leads).set({ status: "contacted", statusUpdatedAt: new Date(), statusSource: "site" }).where(eq(schema.leads.id, current.id)).returning();
+        current = moved!;
+        await addEvent(tx, current, "site_update", { actorLabel: `${source.name} (site)`, data: { status: { from: "new", to: "contacted" } } });
+      }
     }
     return current;
   });

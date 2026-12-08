@@ -1,0 +1,72 @@
+# Website vs phone app — what the phone is missing (2026-12-09)
+
+Every website feature checked against the phone app (code read screen by screen; key gaps spot-checked). "Same" items
+aren't listed — chat basics, threads, reactions, polls, schedule send, GIFs, files, forward, saved, sections, status,
+out of office, profile, sign-in, leads inbox and detail all match.
+
+**Phone build needed?** Items marked 📦 need a new phone build from the app stores (new phone capability); everything
+else can go out as an over-the-air update.
+
+## A. Daily staff work — done 2026-12-09
+
+All of group A is built and was checked on the iPhone. A8 (voice notes) is dropped — Amit 2026-12-09: not needed.
+Also fixed: the iPhone ignored the first tap with the keyboard open (lists now let taps through) and right after a
+pop-up sheet closed (sheets now open inside the screen instead of as a separate system pop-up).
+- A1: task title, description and labels editable; assignee and reviewer pickers; add checklist items, add subtasks
+  (they go in the parent's project); delete.
+- A2: "Pick date & time…": a month calendar and times in 15-minute steps, with "No time" for tasks. Used for task due
+  dates, "Remind me" and lead follow-ups.
+- A3 + A4: On shift / Away switch in the Leads header; search by name, phone, vehicle or LD-number; filter by site
+  and status.
+- A5: tapping a channel or group name opens Details: About (topic, members with Admin badge, add or remove people,
+  rename, archive, leave, delete), Pinned, Files, Tasks.
+- A6 + A9: @mention suggestions while typing (people, teams, @channel, @here); formatting bar (bold, italic,
+  strike, link, list, code).
+- A7: "Threads" chip on Chats opens the threads you follow, with new-reply counts.
+- A10: "Seen by N" on your newest message in groups and channels; tap it to see who.
+- A11: "Create task" on a message opens the New task form pre-filled (title, author as assignee), so you can edit
+  it before saving.
+
+| # | Missing on the phone | Area |
+|---|---|---|
+| A1 | **Edit a task**: title, description, assignee, reviewer, labels, subtasks, checklist items after creating, delete | Tasks |
+| A2 | **Pick any due date and time** (now only Today / Tomorrow / Next week / none); also custom time for "Remind me" and lead follow-up | Tasks, Chat, Leads |
+| A3 | **On shift / Away toggle for leads** (server already supports it) | Leads |
+| A4 | **Leads search and filters** (name, phone, site, state, agent, dates) | Leads |
+| A5 | **Channel info**: members list, remove member, Files / Pins / Tasks tabs, rename, topic, archive | Chat |
+| A6 | **@mention suggestions while typing** (and @channel / @here) | Chat |
+| A7 | **Threads inbox** (threads you follow) | Chat |
+| A8 | ~~Record voice notes~~ — not needed (Amit 2026-12-09) | Chat |
+| A9 | **Formatting toolbar** (bold, italic, list, link, code) | Chat |
+| A10 | "Seen by" — who read your message in groups and channels | Chat |
+| A11 | Create task from a message with an editable form (now one tap, no fields) | Chat |
+
+## B. Tasks beyond "My tasks"
+
+| # | Missing on the phone |
+|---|---|
+| B1 | Projects: list, board (kanban), calendar, create, archive, favourite |
+| B2 | "Assigned by me", "To review", manager dashboard, Completed list |
+| B3 | Task search, group and sort |
+| B4 | Attachments on tasks, recurring tasks, blocked-by, estimate / time logged, ask for a new date |
+| B5 | New task: description, reviewer / needs review, template, project picker |
+| B6 | Automations and templates |
+
+## C. Home, search, account
+
+| # | Missing on the phone |
+|---|---|
+| C1 | Home: AI summary, this/last week view, threads you follow, daily email digest switch |
+| C2 | Activity: reply inline, create task from an item, unread-only filter |
+| C3 | Search: people, files, channels, tasks and leads (phone searches messages only) |
+| C4 | Leads dashboard / stats; manager team dashboard |
+| C5 | Signed-in devices list and "sign out other devices"; notification keywords and email summary; 12/24-hour clock, week start, density |
+| C6 | Open an invite link straight in the app; create an organisation in the app (now opens the website) |
+| C7 | Person profile: their tasks, "create task for them" |
+
+## D. Admin and owner settings (none are on the phone)
+
+Members & invites, roles, teams & locations, chat / task / lead settings, lead sources, lead access, export, security
+policy, IP access, audit log, integrations & API keys, billing, SSO, custom emoji admin.
+Suggestion: bring **Members & invites** (invite, change role, deactivate) and **custom emoji** to the phone; keep the
+rest website-only and add a "Open on the website" link in You → Settings for admins.

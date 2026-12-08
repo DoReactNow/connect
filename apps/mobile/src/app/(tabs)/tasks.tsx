@@ -80,7 +80,7 @@ export default function Tasks() {
             </Pressable>
           ))}
         </View>
-        <SectionList
+        <SectionList keyboardShouldPersistTaps="handled"
           style={{ marginTop: Spacing.two }}
           sections={sections}
           keyExtractor={(x) => x.id}

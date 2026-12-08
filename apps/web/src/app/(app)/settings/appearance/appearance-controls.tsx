@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/toast";
 import { useEffect, useState, useTransition } from "react";
 import tokens from "@connect/tokens/tokens.json";
 import { applyTheme, readTheme, type ThemePref } from "@/lib/theme";
@@ -102,7 +103,7 @@ export function SaveSegment({ label, options, value, action }: { label: string; 
               setError(null);
               start(async () => {
                 const r = await action(k);
-                if (!r.ok) { setV(before); setError(r.error ?? tNow("settings.form.couldntSave")); } else router.refresh();
+                if (!r.ok) { setV(before); setError(r.error ?? tNow("settings.form.couldntSave")); } else { toast(tNow("common.saved"), { tone: "success", duration: 2000 }); router.refresh(); }
               });
             }}
             className={`h-8 rounded-[8px] px-3 text-[13px] font-semibold whitespace-nowrap ${v === k ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}

@@ -153,7 +153,7 @@ export async function assignLead(
         kind: "lead.assigned",
         priority: "high",
         title: `Lead assigned to you · ${leadLabel(lead)}`,
-        body: `${leadSummary(lead)}${due ? ` — reply by ${new Date(due).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST` : ""}`,
+        body: `${leadSummary(lead)}${due ? ` — reply by ${new Date(due).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST` : ""}`,
         url: leadUrl(lead),
       }),
     );

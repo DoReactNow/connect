@@ -4,9 +4,11 @@ import { Image } from "expo-image";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import Animated, { interpolate, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { Icon } from "@/components/icon";
 import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
+import { showSheet } from "@/lib/sheet";
 import { canQuoteMobileMessage } from "@/lib/message-menu-helper";
 import { authedSource } from "@/lib/upload";
 import { MessageText, openLink, plainLine } from "./message-text";
@@ -156,13 +158,15 @@ type Props = {
   presence?: "online" | "away" | "busy" | "offline" | null;
   /** For my newest message: "Read" when someone else has read up to it, "Sent" otherwise */
   receipt?: "read" | "sent" | null;
+  /** Groups and channels: who has read my newest message ("Seen by 3" → the names), like the website */
+  seenBy?: string[] | null;
 };
 
 /**
  * One message as a bubble (design parts.py → incoming / outgoing): other people on the left with avatar and name,
  * my messages on the right in brand colour; reactions, thread summary and attachments under the bubble.
  */
-export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, onReact, onAddReaction, onQuote, compact, presence, receipt }: Props) {
+export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, onOpenThread, onReact, onAddReaction, onQuote, compact, presence, receipt, seenBy }: Props) {
   const c = useTheme();
   const t = useT();
   const swipeRef = useRef<SwipeableMethods>(null);
@@ -195,7 +199,9 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
       ) : gif && !quote && !fwd ? (
         <Gif url={gif} own={own} />
       ) : m.body || quote || fwd ? (
-        <View style={own ? bubbleOut : bubbleIn}>
+        // A reply's bubble is at least wide enough to read the quote (it used to shrink to "Done" and squash the quote
+        // into a one-letter column — Amit 2026-12-09)
+        <View style={[own ? bubbleOut : bubbleIn, quote || fwd ? { minWidth: 230 } : null]}>
           {quote ? <QuoteBlock q={quote} name={name} own={own} /> : null}
           {fwd ? <ForwardBlock f={fwd} name={name} me={me} own={own} /> : null}
           {m.body ? <MessageText body={m.body} name={name} me={me} own={own} /> : null}
@@ -263,8 +269,12 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
       {thread}
       {(!compact || receipt) && (
         <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 6, marginTop: 4 }}>
-          <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
-          {receipt === "read" ? (
+          <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt && !m.deletedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
+          {receipt === "read" && seenBy && seenBy.length ? (
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => showSheet(t("chat.seenByTitle"), seenBy.map((u) => ({ label: name(u), icon: "checks" as const, onPress: () => {} })))} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+              <Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="checks" size={14} color={c.brandText} strokeWidth={2} /><Text style={{ color: c.brandText, fontSize: 12, textDecorationLine: "underline" }}>{t("chat.seenBy", { count: seenBy.length })}</Text>
+            </Pressable>
+          ) : receipt === "read" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="checks" size={14} color={c.brandText} strokeWidth={2} /><Text style={{ color: c.brandText, fontSize: 12 }}>{t("chat.read")}</Text></View>
           ) : receipt === "sent" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}><Text style={{ color: c.muted, fontSize: 12 }}>·</Text><Icon name="check" size={14} color={c.muted} strokeWidth={2} /><Text style={{ color: c.muted, fontSize: 12 }}>{t("chat.sent")}</Text></View>
@@ -283,7 +293,7 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
         {!compact && (
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, marginBottom: 3 }}>
             <Text style={{ color: c.text, fontSize: 14, fontWeight: "700", flexShrink: 1 }} numberOfLines={1} onPress={m.authorId ? openAuthor : undefined} onLongPress={handleLongPress} suppressHighlighting>{author}</Text>
-            <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
+            <Text style={{ color: c.muted, fontSize: 12 }}>{timeOf(m.createdAt)}{m.editedAt && !m.deletedAt ? <Text accessibilityRole="button" accessibilityLabel={t("chat.editedA11y")} onPress={() => go("/edit-history", { id: m.id })} style={{ textDecorationLine: "underline" }}>{t("chat.editedTag")}</Text> : null}</Text>
           </View>
         )}
         {pin}
@@ -306,18 +316,27 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         onQuote(m);
       }}
-      renderLeftActions={() => (
-        <View style={{ justifyContent: "center", paddingLeft: 16 }}>
-          <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}>
-            <Icon name="reply" size={16} color={c.brandText} />
-          </View>
-        </View>
-      )}
+      renderLeftActions={(progress) => <SwipeReplyIcon progress={progress} tint={c.tint} color={c.brandText} />}
     >
       {row}
     </ReanimatedSwipeable>
   );
 });
+
+/**
+ * The reply arrow behind a message, shown only while it's being swiped. The message row is see-through, so a
+ * always-visible arrow showed behind every avatar (QA 2026-12-08 #1).
+ */
+function SwipeReplyIcon({ progress, tint, color }: { progress: SharedValue<number>; tint: string; color: string }) {
+  const style = useAnimatedStyle(() => ({ opacity: interpolate(progress.value, [0, 0.15, 1], [0, 0.4, 1]) }));
+  return (
+    <Animated.View style={[{ justifyContent: "center", paddingLeft: 16 }, style]}>
+      <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: tint, alignItems: "center", justifyContent: "center" }}>
+        <Icon name="reply" size={16} color={color} />
+      </View>
+    </Animated.View>
+  );
+}
 
 /** "Yesterday" pill between days (design parts.py → date_divider). */
 export function DateDivider({ label }: { label: string }) {

@@ -121,7 +121,9 @@ function Root({ themeReady }: { themeReady: boolean }) {
       <Stack.Protected guard={signedIn && !blocked && !needsName && !noOrg && !needs2fa}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="chat/[id]" />
+        <Stack.Screen name="chat-info" />
         <Stack.Screen name="thread/[id]" />
+        <Stack.Screen name="threads" />
         <Stack.Screen name="lead/[id]" />
         <Stack.Screen name="task/[key]" />
         <Stack.Screen name="notifications" />
@@ -136,11 +138,21 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="forward" />
         <Stack.Screen name="add-members" />
         <Stack.Screen name="saved" />
+        <Stack.Screen name="bookmarks" />
+        <Stack.Screen name="edit-history" />
+        <Stack.Screen name="edit-profile" />
+        <Stack.Screen name="gifs" />
+        <Stack.Screen name="image-viewer" />
+        <Stack.Screen name="new-poll" />
+        <Stack.Screen name="out-of-office" />
+        <Stack.Screen name="person/[id]" />
+        <Stack.Screen name="schedule-time" />
+        <Stack.Screen name="scheduled" />
         <Stack.Screen name="sections" />
-        <Stack.Screen name="sheet" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
-        <Stack.Screen name="new-task" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
-        <Stack.Screen name="status" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
-        <Stack.Screen name="emoji" options={{ presentation: "transparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="sheet" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="new-task" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="status" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+        <Stack.Screen name="emoji" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
       </Stack.Protected>
     </Stack>
   );

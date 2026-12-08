@@ -1,7 +1,8 @@
 import { RealtimeEvent } from "@connect/shared";
+import { hideImpliedReplies } from "@connect/shared/lead-history";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, AppState, Keyboard, Linking, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
 import { LeadTimerPill } from "@/components/lead-timer";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
@@ -14,7 +15,9 @@ import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { customerTime } from "@/lib/us-time";
 import { useApi } from "@/lib/use-api";
-import { fmtDateTime, fmtTime } from "@/lib/dates";
+import { badgesChanged } from "@/lib/badges";
+import { fmtDateTime, fmtTime, localToIso, withZone } from "@/lib/dates";
+import { pickScheduleTime } from "@/components/chat/round2";
 import { KeyboardLift } from "@/components/keyboard-lift";
 import { useT, type TKey } from "@/lib/i18n";
 
@@ -32,7 +35,8 @@ const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "a
 /**
  * Lead detail (design MLead): site badge + customer name, reply timer and status side by side, Part / Vehicle /
  * Location (with the customer's local time) / Phone / Note rows, one-tap status chips + note, and a fixed
- * Call + Save update bar. Text, Email, "I called / I texted", Follow up and Assign are under More (…).
+ * Call + Save update bar. While the reply timer runs, "I called / I texted" sit right under it (QA 2026-12-09: a note
+ * alone doesn't stop the timer, and they were hidden under More). Text, Email, Follow up and Assign are under More (…).
  */
 export default function LeadDetail() {
   const { id, call } = useLocalSearchParams<{ id: string; call?: string }>();
@@ -45,12 +49,16 @@ export default function LeadDetail() {
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const askedLog = useRef(false);
+  const scroller = useRef<ScrollViewInstance>(null);
+  const noteY = useRef(0);
+  const [saved, setSaved] = useState(false);
   useRealtime<{ id?: string }>(RealtimeEvent.LeadChanged, (p) => {
     if (!p?.id || p.id === id) void refresh(); // the server sends { id } — only reload for this lead
   });
   const tz = me?.timezone ?? "Asia/Kolkata";
-  const fmt = (iso: string) => fmtDateTime(iso, { day: "numeric", month: "short" }, tz);
-  const timeOnly = (iso: string) => fmtTime(iso, tz);
+  // Lead times use the profile time zone; the zone is named when it isn't the phone's own clock ("1:00 PM CST").
+  const fmt = (iso: string) => withZone(fmtDateTime(iso, { day: "numeric", month: "short" }, tz), tz);
+  const timeOnly = (iso: string) => withZone(fmtTime(iso, tz), tz);
   // "8:06 AM" for today's leads; older ones get the date too ("24 Nov at 8:06 AM") so they don't look new
   const dayOf = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(d);
   const receivedLabel = (iso: string) => (dayOf(new Date(iso)) === dayOf(new Date()) ? timeOnly(iso) : fmt(iso));
@@ -77,6 +85,10 @@ export default function LeadDetail() {
     });
   };
   const lead = data?.lead;
+  // Opening the lead marks it seen on the server: update the Leads tab badge
+  useEffect(() => {
+    if (lead?.id) badgesChanged();
+  }, [lead?.id]);
   useEffect(() => {
     if (call === "1" && lead?.phone && data?.canEdit) void callNumber(lead.phone, afterCall);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,17 +112,19 @@ export default function LeadDetail() {
     [t("lead.tomorrowSame"), () => new Date(Date.now() + 86400_000)],
     [t("lead.clearFollowUp"), () => null],
   ];
+  const customFollowUp = () =>
+    pickScheduleTime((w) => void act(() => rpc("lead.update", id, { followUpAt: localToIso(w, tz) })), t("lead.followUp"), { action: t("lead.followUp") });
   const more = () =>
     showSheet(`LD-${lead.number}`, [
       ...(lead.phone && data.canEdit ? [{ label: t("lead.textCustomer"), icon: "chat" as const, onPress: () => void Linking.openURL(`sms:${lead.phone}`) }] : []),
       ...(lead.email && data.canEdit ? [{ label: t("lead.emailCustomer"), icon: "mail" as const, onPress: () => void Linking.openURL(`mailto:${lead.email}`) }] : []),
-      ...(data.canEdit && !lead.firstReplyAt
+      ...(data.canEdit && !lead.firstReplyAt && !timerRunning
         ? [
             { label: t("lead.iCalled"), icon: "call" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "call"), t("lead.loggedStopped")) },
             { label: t("lead.iTexted"), icon: "chat" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "sms"), t("lead.loggedStopped")) },
           ]
         : []),
-      ...(data.canEdit ? [{ label: t("lead.followUpDots"), icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet(t("lead.followUp"), followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) }))) }] : []),
+      ...(data.canEdit ? [{ label: t("lead.followUpDots"), icon: "clock" as const, right: lead.followUpAt ? fmt(lead.followUpAt) : undefined, onPress: () => showSheet(t("lead.followUp"), [...followUps.map(([l, f]) => ({ label: l, onPress: () => void act(() => rpc("lead.update", id, { followUpAt: f()?.toISOString() ?? null })) })), { label: t("time.pickDateTime"), icon: "calendar" as const, onPress: customFollowUp }]) }] : []),
       ...(data.canManage
         ? [
             {
@@ -129,12 +143,33 @@ export default function LeadDetail() {
           ]
         : []),
     ]);
-  const save = () =>
+  const timerRunning = lead.timed && !lead.firstReplyAt && lead.status !== "won" && lead.status !== "lost";
+  const doSave = (reply?: "call" | "sms") => {
+    Keyboard.dismiss();
     void act(async () => {
+      if (reply) await rpc("lead.logReply", id, reply);
       await rpc("lead.update", id, { ...(picked !== lead.status ? { status: picked } : {}), ...(note.trim() ? { note } : {}) });
       setNote("");
       setStatus(null);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
     });
+  };
+  // Only a note, while the timer runs: ask whether the customer was reached, so the timer isn't left running by mistake.
+  const save = () => {
+    if (timerRunning && picked === lead.status && note.trim())
+      Alert.alert(t("lead.reachedAsk"), t("lead.reachedBody"), [
+        { text: t("lead.yesCalled"), onPress: () => doSave("call") },
+        { text: t("lead.yesTexted"), onPress: () => doSave("sms") },
+        { text: t("lead.justNote"), style: "cancel", onPress: () => doSave() },
+      ]);
+    else doSave();
+  };
+  const assigneeName = !lead.assignedTo
+    ? t("lead.nobody")
+    : lead.assignedTo === me?.user.id
+      ? t("common.you")
+      : (data.members.find((m) => (m.userId ?? m.id) === lead.assignedTo)?.name ?? t("common.someone"));
   const local = customerTime(lead.state);
   const location = [[lead.zip, lead.state].filter(Boolean).join(" "), local].filter(Boolean).join(" · ");
   const st = STATUSES.find(([k]) => k === lead.status);
@@ -149,7 +184,7 @@ export default function LeadDetail() {
         }}
       />
       <KeyboardLift iosOffset={100}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
+        <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <SiteBadge short={data.source.short} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -162,6 +197,16 @@ export default function LeadDetail() {
             {st ? <Pill label={t(st[1])} tone={st[2]} /> : <Pill label={lead.status} />}
             {lead.followUpAt ? <Pill icon="clock" label={t("lead.followUpAt", { when: fmt(lead.followUpAt) })} /> : null}
           </View>
+          {data.canEdit && timerRunning ? (
+            <View style={{ marginTop: 10, gap: 8 }}>
+              <T size={13} tone="text2">{t("lead.replyQuick")}</T>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Btn label={t("lead.iCalled")} icon="call" flex={1} busy={busy} onPress={() => void act(() => rpc("lead.logReply", id, "call"), t("lead.loggedStopped"))} />
+                <Btn label={t("lead.iTexted")} icon="chat" flex={1} busy={busy} onPress={() => void act(() => rpc("lead.logReply", id, "sms"), t("lead.loggedStopped"))} />
+              </View>
+            </View>
+          ) : null}
+          <KeyValue label={t("lead.assigned")} width={96}>{assigneeName}</KeyValue>
           {lead.partType ? <KeyValue label={t("lead.part")} width={96}>{lead.partType}</KeyValue> : null}
           {lead.vehicle ? <KeyValue label={t("lead.vehicle")} width={96}>{lead.vehicle}</KeyValue> : null}
           {lead.productUrl ? (
@@ -190,15 +235,16 @@ export default function LeadDetail() {
               <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {STATUSES.map(([k, l]) => <Chip key={k} label={t(l)} on={picked === k} onPress={() => setStatus(k)} />)}
               </View>
-              <TextInput accessibilityLabel={t("lead.note")} placeholder={t("lead.notePh")} placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
+              <TextInput onLayout={(e) => (noteY.current = e.nativeEvent.layout.y)} onFocus={() => setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, noteY.current - 140), animated: true }), 250)} accessibilityLabel={t("lead.note")} placeholder={t("lead.notePh")} placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
                 style={{ marginTop: 12, minHeight: 80, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border2, backgroundColor: c.surface, color: c.text, fontSize: 15, lineHeight: 21, textAlignVertical: "top", letterSpacing: 0 }} />
             </>
           ) : (
             <T tone="text2" style={{ marginTop: 16 }}>{t("lead.onlyAssigned")}</T>
           )}
+          {saved ? <T tone="success" weight="600" accessibilityLiveRegion="polite" style={{ marginTop: 8 }}>✓ {t("lead.saved")}</T> : null}
 
           <T size={15} weight="700" style={{ marginTop: 20, marginBottom: 8 }}>{t("lead.history")}</T>
-          {data.events.slice().reverse().map((e) => (
+          {hideImpliedReplies(data.events).slice().reverse().map((e) => (
             <View key={e.id} style={{ borderLeftWidth: 2, borderColor: c.border2, paddingLeft: 12, paddingVertical: 4, gap: 2 }}>
               <T size={14} weight="600">{eventLabel(e.type)}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
               <T tone="muted" size={12}>{fmt(e.at)}{e.actorName || e.actor ? ` · ${e.actorName ?? e.actor}` : ""}</T>

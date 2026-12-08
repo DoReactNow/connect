@@ -1,7 +1,8 @@
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, TextInput, View, type TextInputInstance } from "react-native";
+import { Avatar } from "@/components/kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { IconButton } from "@/components/kit";
@@ -88,6 +89,77 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
         setBusy(false);
       }
     })();
+  // Cursor position: for @mention suggestions and the formatting bar
+  // iOS owns the cursor while typing (a controlled cursor jumps); we only move it once after a button inserts text
+  const [sel, setSel] = useState<{ start: number; end: number }>({ start: text.length, end: text.length });
+  const [focused, setFocused] = useState(false);
+  // Tapping a format button can take focus from the box for a moment: keep the bar (and the tap) alive meanwhile
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onFocusBox = () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+    setFocused(true);
+  };
+  const onBlurBox = () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+    blurTimer.current = setTimeout(() => setFocused(false), 250);
+  };
+  // Never bind the cursor with a "selection" prop: switching it on/off made iOS drop keystrokes (the box showed
+  // "**asap**" but "**a**" was sent). Move it once with the input's own setSelection after the new text is in.
+  const moveCursor = (start: number, end = start) => {
+    setSel({ start, end });
+    setTimeout(() => input.current?.setSelection?.(start, end), 40);
+  };
+  const caret = Math.min(sel.start, text.length);
+  const mentionMatch = focused ? text.slice(0, caret).match(/(^|\s)@([\p{L}\p{N}._-]{0,30})$/u) : null;
+  const mq = mentionMatch ? mentionMatch[2]!.toLowerCase() : null;
+  // Suggestions while typing "@ra…" (website has the same list): people, then teams, then @channel / @here
+  const candidates: { key: string; label: string; userId?: string; hint?: string }[] =
+    mq === null
+      ? []
+      : [
+          ...people.list.filter((p) => p.id !== me?.user.id && p.name.toLowerCase().includes(mq)).slice(0, 6).map((p) => ({ key: p.id, label: p.name, userId: p.id })),
+          ...getTeams().filter((tm) => tm.name.toLowerCase().includes(mq)).slice(0, 3).map((tm) => ({ key: `team:${tm.id}`, label: tm.name, hint: t("common.people", { count: tm.members }) })),
+          ...["channel", "here"].filter((k) => k.startsWith(mq)).map((k) => ({ key: `@${k}`, label: k, hint: t(k === "here" ? "composer.hereHint" : "composer.channelHint") })),
+        ];
+  const choose = (label: string) => {
+    if (!mentionMatch) return;
+    const start = caret - mentionMatch[2]!.length - 1;
+    const add = `@${label} `;
+    const next = text.slice(0, start) + add + text.slice(caret);
+    setText(next);
+    moveCursor(start + add.length);
+  };
+  // Formatting bar (website: bold, italic, strike, link, list, code) — markdown the message renderer understands
+  const wrapSel = (before: string, after = before) => {
+    const a = Math.min(sel.start, text.length), b = Math.min(sel.end, text.length);
+    setText(text.slice(0, a) + before + text.slice(a, b) + after + text.slice(b));
+    moveCursor(a + before.length, b + before.length);
+    input.current?.focus();
+  };
+  const bullets = () => {
+    const a = Math.min(sel.start, text.length), b = Math.min(sel.end, text.length);
+    const start = text.lastIndexOf("\n", a - 1) + 1;
+    const lines = text.slice(start, b).split("\n");
+    const allOn = lines.every((l) => l.startsWith("• "));
+    const block = lines.map((l) => (allOn ? l.slice(2) : l.startsWith("• ") ? l : `• ${l}`)).join("\n");
+    setText(text.slice(0, start) + block + text.slice(b));
+    moveCursor(start + block.length);
+  };
+  const code = () => (text.slice(sel.start, sel.end).includes("\n") ? wrapSel("```\n", "\n```") : wrapSel("`"));
+  const addLink = () => {
+    const a = Math.min(sel.start, text.length), b = Math.min(sel.end, text.length);
+    const put = (raw: string | undefined) => {
+      const v = raw?.trim();
+      if (!v) return;
+      const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+      const chosen = text.slice(a, b);
+      const add = chosen ? `${chosen} (${url})` : `${a && !/\s$/.test(text.slice(0, a)) ? " " : ""}${url} `;
+      setText(text.slice(0, a) + add + text.slice(b));
+      moveCursor(a + add.length);
+    };
+    if (Platform.OS === "ios" && Alert.prompt) Alert.prompt(t("composer.addLink"), t("composer.linkAddress"), put, "plain-text", "", "url");
+    else wrapSel("https://", "");
+  };
   const insert = (s: string) => {
     setText((x) => (x && !/\s$/.test(x) ? `${x} ${s}` : `${x}${s}`));
     setTimeout(() => input.current?.focus(), 80);
@@ -190,6 +262,24 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
           ))}
         </View>
       )}
+      {candidates.length > 0 ? (
+        <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 200, marginHorizontal: 10, marginTop: 8, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.raised }}>
+          {candidates.map((m) => (
+            <Pressable key={m.key} accessibilityRole="button" accessibilityLabel={`@${m.label}`} onPress={() => { onFocusBox(); input.current?.focus(); choose(m.label); }} style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: pressed ? c.hover : "transparent" })}>
+              {m.userId ? <Avatar id={m.userId} name={m.label} size={28} /> : <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: c.tint, alignItems: "center", justifyContent: "center" }}><Icon name={m.key.startsWith("team:") ? "users" : "at"} size={15} color={c.brandText} /></View>}
+              <Text style={{ flex: 1, color: c.text, fontSize: 15, fontWeight: "600" }} numberOfLines={1}>{m.label}</Text>
+              {m.hint ? <Text style={{ color: c.muted, fontSize: 12 }} numberOfLines={1}>{m.hint}</Text> : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+      {focused && candidates.length === 0 ? (
+        <View accessibilityRole="toolbar" style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 12, paddingTop: 6 }}>
+          {([["bold", "composer.bold", () => wrapSel("**")], ["italic", "composer.italic", () => wrapSel("_")], ["strike", "composer.strike", () => wrapSel("~")], ["link", "composer.addLink", addLink], ["list", "composer.bullets", bullets], ["code", "composer.code", code]] as const).map(([icon, label, fn]) => (
+            <IconButton key={icon} icon={icon} label={t(label)} size={32} onPress={() => { onFocusBox(); input.current?.focus(); fn(); }} />
+          ))}
+        </View>
+      ) : null}
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8 }}>
         {!editing && <IconButton icon="plus" label={t("composer.addAttachment")} round filled="hover" onPress={openAttach} />}
         <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", minHeight: 40, paddingLeft: 14, paddingRight: 4, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2 }}>
@@ -202,6 +292,9 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
               setText(v);
               if (v) onTyping?.();
             }}
+            onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
+            onFocus={onFocusBox}
+            onBlur={onBlurBox}
             placeholder={placeholder}
             placeholderTextColor={c.muted}
             multiline

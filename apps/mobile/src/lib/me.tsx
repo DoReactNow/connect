@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { createContext, useContext, useEffect, useState } from "react";
 import { setPhotos } from "./avatars";
-import { setTimePrefs } from "./dates";
+import { setProfileTz, setTimePrefs } from "./dates";
 import { useApi } from "./use-api";
 import { setAppearancePrefs } from "./appearance-prefs";
 import { setLanguage, t } from "./i18n/core";
@@ -96,6 +96,7 @@ export function MeProvider({ userId, children }: { userId: string; children: Rea
   const cur = me.data ?? saved;
   if (cur) {
     setTimePrefs(cur.clock, cur.weekStart);
+    setProfileTz(cur.timezone);
     setAppearancePrefs(cur);
   }
   setLanguage(cur?.language); // Hindi or English for t() outside components and the date helpers

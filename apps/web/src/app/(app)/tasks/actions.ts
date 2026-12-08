@@ -112,7 +112,8 @@ export async function createTaskAction(form: TaskForm) {
     const t = await createTask(tx, fx, ctx.org.id, actor(ctx), {
       title: form.title,
       description: form.description,
-      projectId: form.projectId || null,
+      // A subtask added without a project goes in its parent's project (e.g. "Add subtask" on the phone)
+      projectId: form.projectId || (form.parentId ? ((await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, form.parentId), columns: { projectId: true } }))?.projectId ?? null) : null),
       parentId: form.parentId || null,
       assigneeIds: form.assigneeIds ?? [],
       reviewerId: form.reviewerId || null,

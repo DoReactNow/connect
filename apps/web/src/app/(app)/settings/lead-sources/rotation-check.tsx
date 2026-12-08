@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/toast";
+import { tNow } from "@/lib/i18n/client";
 import { useState, useTransition } from "react";
 import { setRotationMember } from "../lead-actions";
 
@@ -23,7 +25,7 @@ export function RotationCheck({ sourceId, userId, name, on }: { sourceId: string
           setError(null);
           start(async () => {
             const r = await setRotationMember(sourceId, userId, next);
-            if (!r.ok) { setV(!next); setError(r.error); } else router.refresh();
+            if (!r.ok) { setV(!next); setError(r.error); } else { toast(tNow("common.saved"), { tone: "success", duration: 2000 }); router.refresh(); }
           });
         }}
         className="h-4 w-4 flex-none accent-[var(--c-brand)]"

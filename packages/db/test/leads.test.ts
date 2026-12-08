@@ -80,6 +80,7 @@ test("missed limit alerts owner; reply stops the timer", async () => {
   const after = (await db.query.leads.findFirst({ where: eq(schema.leads.id, l2.id) }))!;
   assert.equal(after.firstReplyBy, "Ravi");
   assert.equal(after.firstReplyChannel, "sms");
+  assert.equal(after.status, "contacted"); // a reply moves "New" on
 });
 
 test("5 min left warning: once, to the assignee only, never for unassigned or replied leads", async () => {
@@ -187,4 +188,35 @@ test("productUrl: stores valid https/relative URLs, rejects unsafe ones, updates
   await handleSiteEvent(db, await src(), ev("lead.updated", { id: "P1", productUrl: "https://junkyardgold.com/parts/updated-slug" }), onShift);
   const p1After = (await db.query.leads.findFirst({ where: eq(schema.leads.id, p1.id) }))!;
   assert.equal((p1After as { productUrl?: string | null }).productUrl, "https://junkyardgold.com/parts/updated-slug");
+});
+
+test("missed limit: the next person gets a fresh reply limit; each person gets one turn, then it stays put", async () => {
+  await db.update(schema.leadSources).set({ assignmentMode: "round_robin" }).where(eq(schema.leadSources.id, SRC));
+  await db.delete(schema.memberStatus).where(and(eq(schema.memberStatus.organizationId, A), eq(schema.memberStatus.userId, karan)));
+  await db.update(schema.leadSettings).set({ reassignOnMiss: true, replyLimitMinutes: 15, repeatEveryMinutes: null }).where(eq(schema.leadSettings.organizationId, A));
+  // keep earlier leads out of this check
+  await db.update(schema.leads).set({ nextMissCheckAt: null }).where(eq(schema.leads.sourceId, SRC));
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "M1", kind: "quote", name: "Miss", phone: "+13125550077" }), onShift);
+  const m1 = (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "M1")) }))!;
+  const first = m1.assignedTo!;
+  assert.ok(first);
+
+  const t1 = new Date(onShift.getTime() + 16 * 60000);
+  const r1 = await processDueLeads(db, t1);
+  const moved = (await db.query.leads.findFirst({ where: eq(schema.leads.id, m1.id) }))!;
+  assert.notEqual(moved.assignedTo, first);
+  assert.equal(moved.replyDueAt!.getTime(), t1.getTime() + 15 * 60000); // a full 15 minutes for the new person
+  assert.equal(moved.nextMissCheckAt!.getTime(), moved.replyDueAt!.getTime()); // and their limit is watched
+  const notes1 = await db.select().from(schema.notifications).where(inArray(schema.notifications.id, r1.notifications));
+  const assignedNote = notes1.find((n) => n.userId === moved.assignedTo && n.kind === "lead.assigned")!;
+  assert.match(assignedNote.body ?? "", /reply by \d{1,2}:\d{2} (AM|PM) IST/);
+
+  // the second person misses too: everyone in the rotation has had a turn → stays, admins alerted again
+  const r2 = await processDueLeads(db, new Date(t1.getTime() + 16 * 60000));
+  const stayed = (await db.query.leads.findFirst({ where: eq(schema.leads.id, m1.id) }))!;
+  assert.equal(stayed.assignedTo, moved.assignedTo);
+  assert.equal(stayed.missCount, 2);
+  const notes2 = await db.select().from(schema.notifications).where(inArray(schema.notifications.id, r2.notifications));
+  assert.ok(notes2.some((n) => n.kind === "lead.missed" && n.userId === owner));
+  await db.update(schema.leads).set({ deletedAt: new Date() }).where(eq(schema.leads.id, m1.id));
 });

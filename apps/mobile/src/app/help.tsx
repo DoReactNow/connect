@@ -15,7 +15,7 @@ export default function Help() {
   return (
     <Screen>
       <Stack.Screen options={{ headerShown: true, title: t("settings.help"), headerBackTitle: t("tabs.you") }} />
-      <ScrollView contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
         <Group>
           <Row icon="help" label={t("settings.helpRow")} hint={t("settings.helpHint")} onPress={() => void Linking.openURL(`${API_URL}/support`)} />
           <Row icon="shield" label={t("settings.privacy")} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} last />

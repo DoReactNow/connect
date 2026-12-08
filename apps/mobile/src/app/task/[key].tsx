@@ -1,4 +1,5 @@
 import { RealtimeEvent } from "@connect/shared";
+import { pickScheduleTime } from "@/components/chat/round2";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -47,6 +48,9 @@ export default function TaskDetail() {
   const { data, reload, refresh, error } = useApi<Detail>(`/api/tasks/${encodeURIComponent(key)}`);
   const [comment, setComment] = useState("");
   const [commenting, setCommenting] = useState(false);
+  // Editing on the phone (Amit 2026-12-09: the website could change everything, the phone only status/due/priority)
+  const [editing, setEditing] = useState<null | "title" | "description" | "labels" | "checklist" | "subtask">(null);
+  const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [now] = useState(() => Date.now());
   useRealtime<{ id?: string }>(RealtimeEvent.TaskChanged, (p) => {
@@ -77,6 +81,11 @@ export default function TaskDetail() {
       { label: tr("time.today"), icon: "calendar", onPress: () => act(() => rpc("task.update", t.id, { due: new Date().toLocaleDateString("en-CA", { timeZone: tz }), dueTz: tz })) },
       { label: tr("time.tomorrow"), icon: "calendar", onPress: () => act(() => rpc("task.update", t.id, { due: tomorrowLocal(t.dueAt, t.dueAllDay, tz), dueTz: tz })) },
       { label: tr("task.nextWeek"), icon: "calendar", onPress: () => act(() => rpc("task.update", t.id, { due: new Date(Date.now() + 7 * 86400_000).toLocaleDateString("en-CA", { timeZone: tz }), dueTz: tz })) },
+      {
+        label: tr("time.pickDateTime"),
+        icon: "calendar",
+        onPress: () => pickScheduleTime((w) => act(() => rpc("task.update", t.id, { due: w.replace(/^local:/, ""), dueTz: tz })), tr("task.due"), { action: tr("task.due"), allDay: true }),
+      },
       { label: tr("task.noDate"), icon: "x", destructive: true, onPress: () => act(() => rpc("task.update", t.id, { due: null })) },
     ]);
   const sendBack = () =>
@@ -88,6 +97,8 @@ export default function TaskDetail() {
       { label: tr("task.changePriority"), icon: "flag", onPress: pickPriority },
       { label: watching ? tr("task.stopWatching") : tr("task.watch"), icon: "bell", onPress: () => act(() => rpc("task.watch", t.id, !watching)) },
       ...(data.leadId ? [{ label: tr("task.openLead"), icon: "target" as const, onPress: () => router.push(`/lead/${data.leadId}`) }] : []),
+      { label: tr("task.editTitle"), icon: "edit" as const, onPress: () => startEdit("title", t.title) },
+      { label: tr("task.deleteTask"), icon: "x" as const, destructive: true, onPress: deleteTask },
     ]);
   const copyLink = () => {
     void Clipboard.setStringAsync(`${API_URL}/tasks?t=${t.key}`);
@@ -111,6 +122,61 @@ export default function TaskDetail() {
       setSending(false);
     }
   };
+  const startEdit = (kind: NonNullable<typeof editing>, initial = "") => {
+    setCommenting(false);
+    setDraft(initial);
+    setEditing(kind);
+  };
+  const saveEdit = async () => {
+    const v = draft.trim();
+    if (!editing || (!v && editing !== "description" && editing !== "labels")) return;
+    setSending(true);
+    try {
+      if (editing === "title") await rpc("task.update", t.id, { title: v });
+      else if (editing === "description") await rpc("task.update", t.id, { description: v || null });
+      else if (editing === "labels") await rpc("task.update", t.id, { labels: [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))] });
+      else if (editing === "checklist") await rpc("task.checklist", t.id, { add: v });
+      else if (editing === "subtask") await rpc("task.create", { title: v, parentId: t.id, assigneeIds: t.assigneeIds });
+      setEditing(null);
+      setDraft("");
+      await reload();
+    } catch (e) {
+      Alert.alert(tr("common.couldntUpdate"), e instanceof Error ? e.message : tr("common.tryAgain"));
+    } finally {
+      setSending(false);
+    }
+  };
+  const pickAssignees = () =>
+    showSheet(
+      tr("task.changeAssignees"),
+      people.list.map((p) => ({
+        label: p.name || p.email,
+        checked: t.assigneeIds.includes(p.id),
+        onPress: () => act(() => rpc("task.update", t.id, { assigneeIds: t.assigneeIds.includes(p.id) ? t.assigneeIds.filter((x) => x !== p.id) : [...t.assigneeIds, p.id] })),
+      })),
+    );
+  const pickReviewer = () =>
+    showSheet(tr("task.changeReviewer"), [
+      { label: tr("task.noReviewer"), checked: !t.reviewerId, onPress: () => act(() => rpc("task.update", t.id, { reviewerId: null, requiresReview: false })) },
+      ...people.list.map((p) => ({ label: p.name || p.email, checked: t.reviewerId === p.id, onPress: () => act(() => rpc("task.update", t.id, { reviewerId: p.id, requiresReview: true })) })),
+    ]);
+  const removeItem = (itemId: string) =>
+    Alert.alert(tr("task.removeItemAsk"), undefined, [
+      { text: tr("common.cancel"), style: "cancel" },
+      { text: tr("common.remove"), style: "destructive", onPress: () => act(() => rpc("task.checklist", t.id, { remove: itemId })) },
+    ]);
+  const deleteTask = () =>
+    Alert.alert(tr("task.deleteConfirm", { key: t.key }), tr("task.deleteBody"), [
+      { text: tr("common.cancel"), style: "cancel" },
+      { text: tr("common.delete"), style: "destructive", onPress: () => void rpc("task.delete", t.id).then(() => router.back()).catch((e: unknown) => Alert.alert(tr("common.couldntUpdate"), e instanceof Error ? e.message : tr("common.tryAgain"))) },
+    ]);
+  const placeholder = editing === "labels" ? tr("task.labelsPh") : editing === "checklist" ? tr("task.checklistPh") : editing === "subtask" ? tr("task.subtaskPh") : editing === "description" ? tr("task.addDescription") : tr("task.editTitle");
+  const addLink = (label: string, onPress: () => void) => (
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 8 }}>
+      <Icon name="plus" size={16} color={c.brandText} />
+      <T size={14} tone="brandText" weight="600">{label}</T>
+    </Pressable>
+  );
   const doneN = data.checklist.filter((x) => x.done).length;
   const fmtTime = (iso: string) => fmtDateTime(iso, { day: "numeric", month: "short" }, tz);
   return (
@@ -129,17 +195,19 @@ export default function TaskDetail() {
         }}
       />
       <KeyboardLift iosOffset={100} insetInside>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 24 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 24 }}>
           {data.parent && <Pressable onPress={() => router.push(`/task/${data.parent!.key}`)}><T tone="brandText" size={13} style={{ marginBottom: 4 }}>↑ {data.parent.key} {data.parent.title}</T></Pressable>}
-          <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }}>{t.title}</Text>
+          <Pressable accessibilityRole="button" accessibilityHint={tr("task.editTitle")} onPress={() => startEdit("title", t.title)}>
+            <Text style={{ color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "800" }}>{t.title}</Text>
+          </Pressable>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 12, marginBottom: 6, alignItems: "center" }}>
             <Pressable accessibilityRole="button" accessibilityLabel={tr("task.changeStatus")} onPress={pickStatus}><StatusPill status={t.status} /></Pressable>
             {t.projectName ? <ProjectChip name={t.projectName} color={t.projectColor} /> : null}
           </View>
-          <KeyValue label={tr("task.assignee")}>
+          <KeyValue label={tr("task.assignee")} onPress={pickAssignees}>
             {t.assigneeIds.length ? t.assigneeIds.map((x) => <Person key={x} id={x} name={people.name(x)} />) : <T size={14} tone="muted">{tr("task.nobody")}</T>}
           </KeyValue>
-          <KeyValue label={tr("task.reviewer")}>{t.reviewerId ? <Person id={t.reviewerId} name={people.name(t.reviewerId)} /> : <T size={14} tone="muted">{t.requiresReview ? tr("task.anAdmin") : tr("task.none")}</T>}</KeyValue>
+          <KeyValue label={tr("task.reviewer")} onPress={pickReviewer}>{t.reviewerId ? <Person id={t.reviewerId} name={people.name(t.reviewerId)} /> : <T size={14} tone="muted">{t.requiresReview ? tr("task.anAdmin") : tr("task.none")}</T>}</KeyValue>
           <KeyValue label={tr("task.due")}>
             <Pressable accessibilityRole="button" accessibilityLabel={tr("task.changeDue")} onPress={pickDue}>
               {t.dueAt ? <Pill icon="calendar" label={fmtDue(t.dueAt, t.dueAllDay, t.dueTz ?? tz)} tone={done ? "success" : late ? "danger" : "warning"} /> : <T size={14} tone="brandText" weight="600">{tr("task.setDate")}</T>}
@@ -150,29 +218,34 @@ export default function TaskDetail() {
               {t.priority && t.priority !== "none" ? <PriorityBadge priority={t.priority} /> : <T size={14} tone="brandText" weight="600">{tr("task.setPriority")}</T>}
             </Pressable>
           </KeyValue>
-          {t.labels.length > 0 && <KeyValue label={tr("task.labels")}>{t.labels.map((l) => <Pill key={l} label={l} tone="brand" size={11} />)}</KeyValue>}
+          <KeyValue label={tr("task.labels")} onPress={() => startEdit("labels", t.labels.join(", "))}>
+            {t.labels.length ? t.labels.map((l) => <Pill key={l} label={l} tone="brand" size={11} />) : <T size={14} tone="brandText" weight="600">{tr("task.addLabels")}</T>}
+          </KeyValue>
           {data.blockers.length > 0 && <KeyValue label={tr("task.blockedBy")}>{data.blockers.map((b) => <Pill key={b.key} label={`${b.key}${b.done ? " ✓" : ""}`} tone={b.done ? "success" : "danger"} />)}</KeyValue>}
 
 
-          {data.description ? <T tone="text2" style={{ marginTop: 14, lineHeight: 21 }}>{data.description}</T> : null}
+          <Pressable accessibilityRole="button" accessibilityHint={tr("task.editDescription")} onPress={() => startEdit("description", data.description ?? "")}>
+            {data.description ? <T tone="text2" style={{ marginTop: 14, lineHeight: 21 }}>{data.description}</T> : <T tone="brandText" weight="600" size={14} style={{ marginTop: 14 }}>{tr("task.addDescription")}</T>}
+          </Pressable>
 
-          {data.checklist.length > 0 && (
+          {(
             <>
               <View style={{ flexDirection: "row", alignItems: "center", marginTop: 18, marginBottom: 4 }}>
                 <T size={15} weight="700" style={{ flex: 1 }}>{tr("task.checklist")}</T>
                 <T size={13} tone="text2">{doneN}/{data.checklist.length}</T>
               </View>
               {data.checklist.map((i) => (
-                <Pressable key={i.id} accessibilityRole="checkbox" accessibilityState={{ checked: i.done }} onPress={() => act(() => rpc("task.checklist", t.id, { toggle: i.id }))} style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingVertical: 8 }}>
+                <Pressable key={i.id} accessibilityRole="checkbox" accessibilityState={{ checked: i.done }} onPress={() => act(() => rpc("task.checklist", t.id, { toggle: i.id }))} onLongPress={() => removeItem(i.id)} style={{ flexDirection: "row", gap: 12, alignItems: "center", paddingVertical: 8 }}>
                   <View style={{ width: 20, height: 20, borderRadius: 6, borderWidth: i.done ? 0 : 1.5, borderColor: c.border2, backgroundColor: i.done ? c.brand : "transparent", alignItems: "center", justifyContent: "center" }}>
                     {i.done ? <Icon name="check" size={14} color={c.onBrand} strokeWidth={2.6} /> : null}
                   </View>
                   <T style={{ flex: 1, fontSize: 15, textDecorationLine: i.done ? "line-through" : "none" }} tone={i.done ? "text2" : "text"}>{i.text}</T>
                 </Pressable>
               ))}
+              {addLink(tr("task.addChecklistItem"), () => startEdit("checklist"))}
             </>
           )}
-          {data.subtasks.length > 0 && (
+          {(
             <>
               <T size={15} weight="700" style={{ marginTop: 18, marginBottom: 4 }}>{tr("task.subtasks")}</T>
               {data.subtasks.map((s) => (
@@ -182,6 +255,7 @@ export default function TaskDetail() {
                   <T style={{ flex: 1 }} tone={s.status === "done" ? "text2" : "text"} numberOfLines={1}>{s.title}</T>
                 </Pressable>
               ))}
+              {addLink(tr("task.addSubtask"), () => startEdit("subtask"))}
             </>
           )}
 
@@ -202,7 +276,15 @@ export default function TaskDetail() {
           ))}
           {!data.comments.length && <T tone="muted" size={14}>{tr("task.noComments")}</T>}
         </ScrollView>
-        {commenting ? (
+        {editing ? (
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
+            <IconButton icon="x" label={tr("common.cancel")} round onPress={() => setEditing(null)} />
+            <TextInput autoFocus accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={c.muted} value={draft} onChangeText={setDraft} multiline={editing === "description"}
+              onSubmitEditing={editing === "description" ? undefined : () => void saveEdit()} returnKeyType={editing === "description" ? "default" : "done"}
+              style={{ flex: 1, minHeight: 40, maxHeight: 160, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2, color: c.text, fontSize: 15, letterSpacing: 0 }} />
+            <IconButton icon="check" label={tr("common.save")} round filled="brand" disabled={sending || (!draft.trim() && editing !== "description" && editing !== "labels")} onPress={() => void saveEdit()} />
+          </View>
+        ) : commenting ? (
           <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
             <IconButton icon="x" label={tr("task.cancelComment")} round onPress={() => setCommenting(false)} />
             <TextInput autoFocus accessibilityLabel={tr("task.writeComment")} placeholder={tr("task.writeCommentPh")} placeholderTextColor={c.muted} value={comment} onChangeText={setComment} multiline
@@ -211,7 +293,7 @@ export default function TaskDetail() {
           </View>
         ) : (
           <BottomBar>
-            <Btn label={tr("task.comment")} icon="chat" height={48} size={15} flex={1} onPress={() => setCommenting(true)} />
+            <Btn label={tr("task.comment")} icon="chat" height={48} size={15} flex={1} onPress={() => { setEditing(null); setCommenting(true); }} />
             {t.status === "in_review" ? (
               // Reviewer: Send back + Approve live here only (they used to show twice — also above the comments)
               reviewer ? (

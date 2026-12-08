@@ -38,7 +38,7 @@ export default function Saved() {
   return (
     <Screen style={{ backgroundColor: c.surface }}>
       <Stack.Screen options={{ headerShown: true, title: t("chats.savedMessages"), headerBackTitle: t("tabs.chats") }} />
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={reload} />} contentContainerStyle={{ paddingBottom: 40 }}>
         {items.map((it) => {
           const m = it.message;
           const text = plainLine(m.body, people.name) || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : t("chat.message"));

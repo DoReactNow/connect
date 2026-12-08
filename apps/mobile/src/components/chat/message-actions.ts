@@ -1,4 +1,5 @@
 import { GIPHY_MEDIA_RE, type ChatMessagePayload } from "@connect/shared";
+import { getProfileTz, localToIso } from "@/lib/dates";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
@@ -11,7 +12,7 @@ import { t } from "@/lib/i18n/core";
 import { API_URL } from "@/lib/config";
 import { canQuoteMobileMessage, messageLinkUrl, mobileQuotePreview } from "@/lib/message-menu-helper";
 import { timeOf } from "./message";
-import { getExtras, go, translateMessage } from "./round2";
+import { getExtras, go, pickScheduleTime, translateMessage } from "./round2";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
 const GIF = GIPHY_MEDIA_RE;
@@ -27,6 +28,8 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
       .then((r) => Alert.alert(t("messageMenu.reminderSet"), t("messageMenu.reminderSetFor", { label: r.label })))
       .catch(fail);
   const items: SheetItem[] = REMIND.map(([k, l]) => ({ label: t(l), icon: "clock" as const, onPress: () => set(k) }));
+  // Any date and time (website has it too)
+  items.push({ label: t("time.pickDateTime"), icon: "calendar", onPress: () => pickScheduleTime((w) => set(localToIso(w, getProfileTz())), t("messageMenu.remindMe"), { action: t("messageMenu.remindMe") }) });
   if (current)
     items.push({
       label: t("messageMenu.cancelReminder"),
@@ -55,10 +58,13 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
     {
       label: t("messageMenu.createTask"),
       icon: "newtask",
-      onPress: () =>
-        void rpc<{ key: string }>("task.create", { title: text.replace(/\s+/g, " ").slice(0, 120) || t("messageMenu.taskFromChat"), description: text, assigneeIds: m.authorId ? [m.authorId] : [], fromMessageId: m.id, postCard: true })
-          .then((t) => t?.key && router.push(`/task/${t.key}`))
-          .catch(fail),
+      // Opens the New task sheet filled in (title from the message, assigned to its author) so it can be changed first
+      onPress: () => {
+        const who = m.authorId ? o.name(m.authorId) : "";
+        const mention = who ? ` @${who.split(/\s+/).length <= 2 ? who : who.split(/\s+/)[0]}` : "";
+        const title = text.replace(/\s+/g, " ").slice(0, 120) || t("messageMenu.taskFromChat");
+        router.push({ pathname: "/new-task", params: { fromMessageId: m.id, prefill: `${title}${mention} `, desc: text.slice(0, 4000) } });
+      },
     },
     { label: t("messageMenu.forward"), icon: "send", onPress: () => router.push({ pathname: "/forward", params: { id: m.id } }) },
     {

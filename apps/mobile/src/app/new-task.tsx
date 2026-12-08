@@ -1,6 +1,6 @@
 import { parseQuickAdd } from "@connect/db/quickadd";
 import * as Haptics from "expo-haptics";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Icon } from "@/components/icon";
@@ -8,7 +8,7 @@ import { Btn, IconButton, Person, Pill, PriorityBadge, ProjectChip, priorityLabe
 import { SheetFrame } from "@/components/sheet-frame";
 import { useTheme } from "@/hooks/use-theme";
 import { useCloseOnce } from "@/lib/close-once";
-import { fmtDue } from "@/lib/dates";
+import { fmtDue, partsIn } from "@/lib/dates";
 import { useMe } from "@/lib/me";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
@@ -23,12 +23,13 @@ const TOKEN = /(@[\p{L}][\p{L}\p{N}.'-]*|#[\p{L}\p{N}_-]+|![a-z0-9]+|\+[\p{L}\p{
  * also posts the task card into that conversation.
  */
 export default function NewTask() {
-  const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
+  // From a message's "Create task": the text and author come in ready to edit (website opens a form too)
+  const { conversationId, fromMessageId, prefill, desc } = useLocalSearchParams<{ conversationId?: string; fromMessageId?: string; prefill?: string; desc?: string }>();
   const c = useTheme();
   const tr = useT();
   const { me, meta } = useMe();
   const tz = me?.timezone ?? "Asia/Kolkata";
-  const [text, setText] = useState("");
+  const [text, setText] = useState(prefill ?? "");
   const [checklist, setChecklist] = useState<string[] | null>(null);
   const [item, setItem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,6 +58,25 @@ export default function NewTask() {
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
+      if (fromMessageId && parsed) {
+        const due = parsed.due ? (parsed.due.allDay ? partsIn(parsed.due.at, tz).date : `${partsIn(parsed.due.at, tz).date}T${partsIn(parsed.due.at, tz).time}`) : undefined;
+        const r = await rpc<{ id: string; key: string }>("task.create", {
+          title: parsed.title,
+          description: desc || undefined,
+          assigneeIds: parsed.assigneeIds.length ? parsed.assigneeIds : me ? [me.user.id] : [],
+          projectId: parsed.projectId,
+          priority: parsed.priority ?? "none",
+          labels: parsed.labels,
+          ...(due ? { due, dueTz: tz } : {}),
+          checklist: (checklist ?? []).map((x) => x.trim()).filter(Boolean),
+          fromMessageId,
+          postCard: true,
+        });
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        close();
+        if (r?.key) setTimeout(() => router.push(`/task/${r.key}`), 300);
+        return;
+      }
       const r = await rpc<{ id: string; key: string }>("task.quickAdd", text, { assignToMe: true, ...(conversationId ? { conversationId } : {}) });
       for (const x of checklist ?? []) if (x.trim()) await rpc("task.checklist", r.id, { add: x.trim() });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

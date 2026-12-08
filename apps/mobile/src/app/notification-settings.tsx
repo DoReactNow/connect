@@ -47,7 +47,7 @@ export default function NotificationSettings() {
   return (
     <Screen>
       <Stack.Screen options={{ headerShown: true, title: t("notifications.title"), headerBackTitle: t("tabs.you") }} />
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 48 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 48 }}>
         <Card style={{ gap: 10 }}>
           <T size={16} weight="700">{t("notifications.thisPhone")}</T>
           {health && <T tone={health.registered ? "success" : "danger"} size={14}>{health.registered ? t("notifications.pushOk") : t("notifications.pushNot", { reason: health.reason ?? health.permission })}</T>}

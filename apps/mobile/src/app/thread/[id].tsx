@@ -110,7 +110,7 @@ export default function Thread() {
         }}
       />
       <KeyboardLift iosOffset={100} insetInside>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           data={replies}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ paddingBottom: 10 }}

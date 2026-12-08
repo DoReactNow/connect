@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { toast } from "@/components/toast";
 import { useEffect, useState, useTransition } from "react";
 import { confirmDialog, splitQuestion } from "./dialog";
 import { tNow } from "@/lib/i18n/client";
@@ -54,7 +55,10 @@ export function SaveSwitch({ on, action, label, disabled, title, confirmOn, conf
               if (!r.ok) {
                 setValue(!next);
                 setError(r.error ?? tNow("settings.form.couldntSave"));
-              } else router.refresh();
+              } else {
+                toast(tNow("common.saved"), { tone: "success", duration: 2000 });
+                router.refresh();
+              }
             } catch (e) {
               setValue(!next);
               setError(e instanceof Error ? e.message : tNow("settings.form.couldntSave"));

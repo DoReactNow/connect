@@ -43,7 +43,7 @@ export default function GetStarted() {
   return (
     <Screen>
       <SafeAreaView style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
           <T size={26} weight="700" style={{ marginTop: 16 }}>Get started</T>
           <T tone="text2">{data ? `Signed in as ${data.email}.` : "Checking your company…"}</T>
           {data?.domainOrg ? (

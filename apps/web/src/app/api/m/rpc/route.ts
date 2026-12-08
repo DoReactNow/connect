@@ -47,6 +47,8 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.leave": chat.leaveAction,
   "chat.addMembers": chat.addMembersAction, // (conversationId, userIds)
   "chat.deleteConversation": chat.deleteConversationAction, // (conversationId) channel / private channel / group, for everyone
+  "chat.updateConversation": chat.updateConversationAction, // (conversationId, { name?, topic?, archived? }) channel info on the phone
+  "chat.removeMember": chat.removeMemberAction, // (conversationId, userId) channel admins
   "chat.createChannel": chat.createChannelAction, // ({ name, kind: "channel" | "private", topic?, memberIds? })
   "me.status": chat.setMyStatusAction,
   "chat.remind": chat.setReminderAction, // (messageId, "20m" | "1h" | "3h" | "tomorrow" | ISO time)

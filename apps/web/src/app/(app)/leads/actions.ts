@@ -50,6 +50,9 @@ export async function updateLeadAction(leadId: string, input: { status?: string;
   return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
     const actor = { userId: ctx.user.id, label: ctx.user.name || ctx.user.email };
     let current = lead;
+    // Working an unassigned lead makes it yours (QA 2026-12-09: Emily Ward stayed "Unassigned" after being contacted).
+    const contacts = Boolean(input.status && input.status !== lead.status && input.status !== "new");
+    if (contacts && !lead.assignedTo) current = await assignLead(tx, fx, current, actor.userId, { userId: actor.userId, label: actor.label, reason: "self" });
     if (input.status && input.status !== lead.status) {
       if (!LEAD_STATUSES.includes(input.status as LeadStatus)) throw new Error("bad status");
       current = await setStatusFromConnect(tx, fx, current, input.status as LeadStatus, actor);
@@ -81,7 +84,8 @@ export async function updateLeadAction(leadId: string, input: { status?: string;
 export async function logReplyAction(leadId: string, channel: "call" | "sms"): Promise<Result> {
   return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
     const label = ctx.user.name || ctx.user.email;
-    let current = await markReplied(tx, fx, lead, { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
+    const base = lead.assignedTo ? lead : await assignLead(tx, fx, lead, ctx.user.id, { userId: ctx.user.id, label, reason: "self" });
+    let current = await markReplied(tx, fx, base, { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
     if (current.status === "new") current = await setStatusFromConnect(tx, fx, current, "contacted", { userId: ctx.user.id, label });
   });
 }

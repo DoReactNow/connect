@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PasswordReset } from "@/components/password-reset";
@@ -7,6 +7,7 @@ import { Button, Field, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
 import { authClient } from "@/lib/auth-client";
 import { KeyboardLift } from "@/components/keyboard-lift";
+import { API_URL } from "@/lib/config";
 
 type Mode = "password" | "code" | "verify" | "reset" | "twofa";
 
@@ -23,6 +24,21 @@ export default function SignIn() {
   const [backup, setBackup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Google / Microsoft buttons only when the server has their keys (same rule as the website)
+  const [providers, setProviders] = useState<{ google: boolean; microsoft: boolean }>({ google: false, microsoft: false });
+  useEffect(() => {
+    fetch(`${API_URL}/api/m/auth-providers`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => p && setProviders({ google: Boolean(p.google), microsoft: Boolean(p.microsoft) }))
+      .catch(() => {});
+  }, []);
+  const social = async (provider: "google" | "microsoft") => {
+    setBusy(true);
+    setError(null);
+    const r = await authClient.signIn.social({ provider, callbackURL: "/" });
+    setBusy(false);
+    if (r.error) setError(r.error.message ?? "Couldn't sign in — try your email instead.");
+  };
   const clean = () => email.trim().toLowerCase();
   const validEmail = () => /^\S+@\S+\.\S+$/.test(clean());
 
@@ -82,6 +98,9 @@ export default function SignIn() {
                 <Button label="Sign in" onPress={() => void signInPassword()} busy={busy} />
                 <Pressable accessibilityRole="button" onPress={() => go("reset")} hitSlop={8}><T tone="brandText" weight="600" style={{ textAlign: "center" }}>Forgot password?</T></Pressable>
                 <Button kind="secondary" label="Email me a code instead" onPress={() => go("code")} />
+                {providers.google ? <Button kind="secondary" label="Continue with Google" onPress={() => void social("google")} disabled={busy} /> : null}
+                {providers.microsoft ? <Button kind="secondary" label="Continue with Microsoft" onPress={() => void social("microsoft")} disabled={busy} /> : null}
+                <T tone="text2" style={{ textAlign: "center" }}>New to Connect? Tap “Email me a code” and use your work email — we’ll set up your account.</T>
               </>
             )}
             {mode === "code" && (

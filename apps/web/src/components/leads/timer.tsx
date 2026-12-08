@@ -6,7 +6,9 @@ import { tNow, useT } from "@/lib/i18n/client";
 
 function mins(ms: number) {
   const m = Math.round(Math.abs(ms) / 60000);
-  return m < 60 ? tNow("leads.mins", { count: m }) : tNow("leads.hoursMins", { h: Math.floor(m / 60), m: m % 60 });
+  if (m < 60) return tNow("leads.mins", { count: m });
+  if (m < 48 * 60) return tNow("leads.hoursMins", { h: Math.floor(m / 60), m: m % 60 });
+  return tNow("leads.daysHours", { d: Math.floor(m / 1440), h: Math.floor((m % 1440) / 60) }); // "14d 13h", not "349h 5m"
 }
 
 /** "6 min left" / "Overdue 9m" / "Replied in 4m". */

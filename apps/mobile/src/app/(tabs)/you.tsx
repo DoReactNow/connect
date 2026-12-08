@@ -136,7 +136,7 @@ export default function You() {
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
         <TopBar title={t("you.title")} />
-        <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 120 }}>
           {/* Profile card: avatar with presence, name, role · organisation, status button */}
           {/* Tap the card → Edit profile (photo, job title, department, phone numbers…) */}
           <Pressable accessibilityRole="button" accessibilityLabel={t("profile.editA11y")} onPress={() => router.push("/edit-profile" as never)}

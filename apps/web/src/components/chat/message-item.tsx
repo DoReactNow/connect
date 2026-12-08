@@ -128,6 +128,7 @@ export function MessageItem({
   const [more, setMore] = useState(false);
   // Open the More menu upward when there isn't room below (messages near the message box).
   const [moreUp, setMoreUp] = useState(false);
+  const [menuMax, setMenuMax] = useState<number | null>(null); // room in the chosen direction, so the menu never runs off-screen
   const [nearTop, setNearTop] = useState(false);
   const [besideFits, setBesideFits] = useState(true);
   const [pickerUp, setPickerUp] = useState(false);
@@ -145,7 +146,9 @@ export function MessageItem({
     const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
     const floor = box ? box.top : window.innerHeight;
     setPickerUp(floor - rect.bottom < 340);
-    setMoreUp(shouldOpenMenuUpward(floor - rect.bottom, rect.top - scrollerTop, 480));
+    const up = shouldOpenMenuUpward(floor - rect.bottom, rect.top - scrollerTop, 480);
+    setMoreUp(up);
+    setMenuMax(Math.max(160, Math.floor(up ? rect.top - 12 : floor - rect.bottom - 12)));
     const bubble = bubbleRef.current?.getBoundingClientRect();
     if (bubble) {
       const free = m.authorId === me.id ? bubble.left - rect.left : rect.right - bubble.right;
@@ -560,7 +563,7 @@ export function MessageItem({
                   setMore((o) => !o);
                 })}
                 {more && (
-                  <div role="menu" className={`absolute ${menuAlignClass} ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 max-h-[calc(100vh-140px)] overflow-y-auto ${remindView ? "w-[260px]" : "w-[230px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`}>
+                  <div role="menu" className={`absolute ${menuAlignClass} ${moreUp ? "bottom-full mb-1" : "top-full mt-1"} z-30 max-h-[calc(100vh-140px)] overflow-y-auto ${remindView ? "w-[260px]" : "w-[230px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`} style={menuMax ? { maxHeight: menuMax } : undefined}>
                     {menuContent(true)}
                   </div>
                 )}

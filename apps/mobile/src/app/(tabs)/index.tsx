@@ -14,7 +14,7 @@ import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 import { openUrl } from "@/lib/open-url";
-import { fmtDate, fmtListWhen, fmtTime } from "@/lib/dates";
+import { deviceTz, fmtDate, fmtListWhen, fmtTime } from "@/lib/dates";
 import { useT, type TKey } from "@/lib/i18n";
 import { useDebounced } from "@/lib/debounce";
 
@@ -56,12 +56,15 @@ export default function Home() {
   useEffect(() => onBadgesChanged(() => void refreshCounts()), [refreshCounts]);
   const [done, setDone] = useState<Set<string>>(new Set());
   const tz = data?.tz ?? me?.timezone ?? "Asia/Kolkata";
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "numeric", hourCycle: "h23" }).format(new Date()));
+  // Greeting and today's date follow the phone's own clock, like chat times (QA 2026-12-09: "Good afternoon · Tue, 8 Dec"
+  // at 12:27 AM on 9 Dec in India for someone whose profile zone is US). Due dates still use the profile zone.
+  const here = deviceTz();
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: here, hour: "numeric", hourCycle: "h23" }).format(new Date()));
   const greeting = t(hour < 5 ? "home.greetLate" : hour < 12 ? "home.greetMorning" : hour < 17 ? "home.greetAfternoon" : "home.greetEvening");
   const first = me?.user.name?.split(" ")[0] || "";
   const inbox = data?.inbox ?? [];
   const due = (data?.due ?? []).filter((t) => !t.completedAt && !done.has(t.id));
-  const today = fmtDate(new Date(), { weekday: "short", day: "numeric", month: "short" }, tz);
+  const today = fmtDate(new Date(), { weekday: "short", day: "numeric", month: "short" }, here);
   const action = (a: string) => (ACTIONS[a] ? t(ACTIONS[a]) : a);
   const context = (x: string) => (x === "a direct message" ? t("home.actions.aDm") : x);
   const timeOf = (iso: string) => fmtTime(iso, tz);
@@ -133,7 +136,7 @@ export default function Home() {
             {(counts.data?.counts.bell ?? counts.data?.counts.all ?? 0) > 0 && <View style={{ position: "absolute", top: 2, right: 0 }}><CountBadge n={counts.data!.counts.bell ?? counts.data!.counts.all} tone="danger" /></View>}
           </Pressable>
         </View>
-        <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />} contentContainerStyle={{ paddingTop: 14, paddingBottom: 32 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={retry} />} contentContainerStyle={{ paddingTop: 14, paddingBottom: 32 }}>
           <View style={card}>
             {head(t("home.needsYou"), inbox.length, () => router.push("/notifications" as never))}
             {firstLoad ? <ListSkeleton rows={3} avatar={40} label={t("home.loadingNeedsYou")} /> : null}

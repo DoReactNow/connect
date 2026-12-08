@@ -91,6 +91,8 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const firstUnread = useRef<number>(info.readSeqs[me.id] ?? 0);
+  // Newest message when the chat opened: messages arriving while you're looking aren't marked "New" (QA 2026-12-09)
+  const openedAtSeq = useRef<number>(initial.reduce((n, m) => Math.max(n, m.seq), 0));
   const conv = conversations.find((c) => c.id === info.id);
   const title = convTitle({ kind: info.kind, name: info.name, member_ids: info.memberIds }, me.id, names);
   const dmOther = info.kind === "dm" ? info.memberIds.find((u) => u !== me.id) ?? me.id : null;
@@ -315,7 +317,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
             <span className="h-px flex-1 bg-border" />
           </div>,
         );
-      if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
+      if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.seq <= openedAtSeq.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
         dividerShown = true;
         out.push(<div key={`n-${m.id}`} role="separator" aria-label={t("chat.conv.newMessages")} className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />{t("chat.conv.newMessages")}</div>);
       }

@@ -104,7 +104,7 @@ export default function PersonScreen() {
   return (
     <Screen style={{ backgroundColor: c.well }}>
       {header}
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }}
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 48 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void reload().finally(() => setRefreshing(false)); }} />}>
         {/* Photo, name, title */}
         <View style={{ alignItems: "center", paddingTop: 24, paddingHorizontal: 24, paddingBottom: 16 }}>

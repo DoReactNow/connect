@@ -142,6 +142,7 @@ export const leadsEn = {
   minLeft: "{count} min left",
   mins: "{count}m",
   hoursMins: "{h}h {m}m",
+  daysHours: "{d}d {h}h",
 };
 
 export const leadsHi: Shape<typeof leadsEn> = {
@@ -281,4 +282,5 @@ export const leadsHi: Shape<typeof leadsEn> = {
   minLeft: "{count} मिनट बाकी",
   mins: "{count} मि",
   hoursMins: "{h} घं {m} मि",
+  daysHours: "{d} दिन {h} घं",
 };

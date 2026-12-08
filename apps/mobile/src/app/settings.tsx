@@ -26,7 +26,7 @@ export default function Settings() {
   return (
     <Screen>
       <Stack.Screen options={{ headerShown: true, title: t("settings.title"), headerBackTitle: t("tabs.you") }} />
-      <ScrollView contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
         <Group>
           <Row icon="globe" label={t("settings.timeZone")} hint={t("settings.timeZoneHint")} right={tzLabel(me.timezone)}
             onPress={() => showSheet(t("settings.timeZone"), TIMEZONES.map((z) => ({ label: z.label, checked: z.id === me.timezone, onPress: () => save(() => rpc("me.personal", { timezone: z.id })) })))} />

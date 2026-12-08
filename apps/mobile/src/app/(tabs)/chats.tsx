@@ -204,11 +204,11 @@ export default function Chats() {
               <T weight={bold ? "700" : "600"} size={16} numberOfLines={1} style={{ flexShrink: 1 }}>{title(cv)}</T>
               {cv.muted ? <Icon name="belloff" size={14} color={c.muted} strokeWidth={2} /> : null}
             </View>
-            <T size={12} tone={bold && !isChannel ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at, tz)}</T>
+            <T size={12} tone={bold ? "brandText" : "muted"} weight={bold ? "700" : "400"}>{when(cv.last_message_at, tz)}</T>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <T size={14} tone={bold ? "text" : "text2"} numberOfLines={1} style={{ flex: 1 }}>{preview(cv)}</T>
-            {(cv.mentions ?? 0) > 0 ? <CountBadge n={cv.mentions!} tone="danger" /> : <CountBadge n={cv.muted ? 0 : cv.unread} tone={isChannel ? "muted" : "brand"} />}
+            {(cv.mentions ?? 0) > 0 ? <CountBadge n={cv.mentions!} tone="danger" /> : <CountBadge n={cv.unread} tone={cv.muted ? "muted" : "brand"} />}
           </View>
         </View>
       </Pressable>
@@ -248,13 +248,14 @@ export default function Chats() {
           </View>
         )}
         {searching && searchField}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 12 }}>
           <Chip label={t("chats.all")} on={filter === "all"} onPress={() => setFilter("all")} />
           <Chip label={t("chats.unread")} on={filter === "unread"} onPress={() => setFilter("unread")} count={unreadN} />
           <Chip label={t("chats.mentions")} on={filter === "mentions"} onPress={() => setFilter("mentions")} count={mentionN} />
           <Chip label={t("chats.channels")} on={filter === "channels"} onPress={() => setFilter("channels")} />
           <Chip label={t("chats.groups")} on={filter === "groups"} onPress={() => setFilter("groups")} />
           <Chip label={t("chats.dmsShort")} on={filter === "dms"} onPress={() => setFilter("dms")} />
+          <Chip label={t("threadsInbox.chip")} icon="thread" on={false} onPress={() => router.push("/threads" as never)} />
         </ScrollView>
         <View style={{ height: 1, backgroundColor: c.border }} />
         <SectionList
