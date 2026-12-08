@@ -10,8 +10,12 @@ import { registerForPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { fmtDate } from "@/lib/dates";
 import { useT } from "@/lib/i18n";
+import { KeywordChips } from "@/components/account/keyword-chips";
 
-/** You → Notifications: whether this phone gets push, and which chat / task alerts to send (same settings as the website). */
+/**
+ * You → Notifications: whether this phone gets push, and which chat / task alerts to send (same settings as the website).
+ * Phone parity C5 (2026-12-09): + Keyword alerts (chips) and "Email me a summary of missed messages".
+ */
 export default function NotificationSettings() {
   const c = useTheme();
   const t = useT();
@@ -72,6 +76,15 @@ export default function NotificationSettings() {
           {sw(t("notifications.taskOverdue"), "taskOverdue")}
           {sw(t("notifications.taskComments"), "taskComments")}
           {sw(t("notifications.taskReview"), "taskReview", undefined, true)}
+        </Card>
+        <Card style={{ gap: 8 }}>
+          <T size={16} weight="700">{t("account.keywords")}</T>
+          <T tone="text2" size={12}>{t("account.keywordsDesc")}</T>
+          <KeywordChips initial={me.alerts.keywords ?? []} onSaved={reload} />
+        </Card>
+        <Card style={{ paddingVertical: 4 }}>
+          <T size={13} weight="700" tone="text2" style={{ paddingTop: 10, letterSpacing: 0.5 }}>{t("account.email")}</T>
+          {sw(t("account.emailSummary"), "emailMissed", t("account.emailSummaryDesc"), true)}
         </Card>
         <QuietHours />
         <T tone="muted" size={12}>{t("notifications.footer")}</T>
