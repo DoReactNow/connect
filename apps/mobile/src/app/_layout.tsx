@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { LogBox } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { InviteCatcher } from "@/components/invite-catcher";
 import { OfflineFrame } from "@/components/offline-banner";
 import { Colors } from "@/constants/theme";
 import { onAccessChange } from "@/lib/api";
@@ -175,6 +176,8 @@ function Root({ themeReady }: { themeReady: boolean }) {
         {signedIn ? (
           <MeProvider userId={session.user.id} key={`${session.session.id}:${blocked ? "blocked" : noOrg ? "noorg" : needs2fa ? "2fa" : "ok"}`}>
             <RealtimeProvider>
+              {/* An invite link that opened the app is accepted once the person can use it (not blocked, has a name) */}
+              {!blocked && !needsName ? <InviteCatcher noOrg={noOrg} /> : null}
               <SignedIn>{stack}</SignedIn>
             </RealtimeProvider>
           </MeProvider>
