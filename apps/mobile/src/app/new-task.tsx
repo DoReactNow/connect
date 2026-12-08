@@ -21,10 +21,12 @@ const TOKEN = /(@[\p{L}][\p{L}\p{N}.'-]*|#[\p{L}\p{N}_-]+|![a-z0-9]+|\+[\p{L}\p{
  * New task sheet (design MQuickAdd): one line with highlighted @person #project !priority and dates, chips showing
  * what was understood, Due / Priority / Assignee / Checklist pickers, and "Add task". From the chat attach sheet it
  * also posts the task card into that conversation.
+ * Phone parity B5 (2026-12-09): starts in a project when the projects screen passes `projectId`, has a project picker,
+ * and "More options" opens the full form (task-form.tsx) with everything typed so far.
  */
 export default function NewTask() {
   // From a message's "Create task": the text and author come in ready to edit (website opens a form too)
-  const { conversationId, fromMessageId, prefill, desc } = useLocalSearchParams<{ conversationId?: string; fromMessageId?: string; prefill?: string; desc?: string }>();
+  const { conversationId, fromMessageId, prefill, desc, projectId: startProject } = useLocalSearchParams<{ conversationId?: string; fromMessageId?: string; prefill?: string; desc?: string; projectId?: string }>();
   const c = useTheme();
   const tr = useT();
   const { me, meta } = useMe();
@@ -33,11 +35,39 @@ export default function NewTask() {
   const [checklist, setChecklist] = useState<string[] | null>(null);
   const [item, setItem] = useState("");
   const [busy, setBusy] = useState(false);
+  // Project picked with the button (or passed in); a #project typed in the text wins, like the server's quick add
+  const [projectId, setProjectId] = useState<string | null>(startProject || null);
   const parsed = useMemo(
     () => (text.trim() ? parseQuickAdd(text, { people: (meta?.people ?? []).map((p) => ({ id: p.id, name: p.name })), projects: (meta?.projects ?? []).map((p) => ({ id: p.id, name: p.name })), timezone: tz }) : null),
     [text, meta, tz],
   );
   const close = useCloseOnce();
+  const projectNow = parsed?.projectId ?? projectId;
+  const pickProject = () =>
+    showSheet(tr("taskForm.pickProject"), [
+      { label: tr("taskForm.noProject"), icon: "x" as const, checked: !projectNow, onPress: () => { setProjectId(null); setText((t) => t.replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, "$1")); } },
+      ...(meta?.projects ?? []).map((p) => ({
+        label: p.name,
+        icon: "hash" as const,
+        checked: projectNow === p.id,
+        // the picked project replaces any #project typed in the text
+        onPress: () => { setProjectId(p.id); setText((t) => t.replace(/(^|\s)#[\p{L}\p{N}_-]+/gu, "$1")); },
+      })),
+    ]);
+  // Full form with everything typed so far. Not offered from the chat attach sheet (conversation without a message):
+  // the full create action can only post the task card for a message, and the quick add does that card itself.
+  const moreOk = !(conversationId && !fromMessageId);
+  const moreOptions = () =>
+    router.replace({
+      pathname: "/task-form",
+      params: {
+        text,
+        ...(projectNow ? { projectId: projectNow } : {}),
+        ...(fromMessageId ? { fromMessageId } : {}),
+        ...(desc ? { desc } : {}),
+        ...(checklist?.length ? { checklist: checklist.join("\n") } : {}),
+      },
+    });
   const append = (s: string, strip?: RegExp) => setText((t) => `${(strip ? t.replace(strip, " ") : t).replace(/\s+$/, "")} ${s} `.replace(/^\s+/, ""));
   const pickDue = () =>
     showSheet(tr("task.due"), [
@@ -64,7 +94,7 @@ export default function NewTask() {
           title: parsed.title,
           description: desc || undefined,
           assigneeIds: parsed.assigneeIds.length ? parsed.assigneeIds : me ? [me.user.id] : [],
-          projectId: parsed.projectId,
+          projectId: projectNow,
           priority: parsed.priority ?? "none",
           labels: parsed.labels,
           ...(due ? { due, dueTz: tz } : {}),
@@ -77,7 +107,7 @@ export default function NewTask() {
         if (r?.key) setTimeout(() => router.push(`/task/${r.key}`), 300);
         return;
       }
-      const r = await rpc<{ id: string; key: string }>("task.quickAdd", text, { assignToMe: true, ...(conversationId ? { conversationId } : {}) });
+      const r = await rpc<{ id: string; key: string }>("task.quickAdd", text, { assignToMe: true, ...(conversationId ? { conversationId } : {}), ...(projectId ? { projectId } : {}) });
       for (const x of checklist ?? []) if (x.trim()) await rpc("task.checklist", r.id, { add: x.trim() });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       close();
@@ -89,6 +119,7 @@ export default function NewTask() {
   };
   const tokens = text.split(TOKEN);
   const project = (name: string) => meta?.projects.find((p) => p.name === name);
+  const picked = !parsed?.projectId && projectId ? meta?.projects.find((p) => p.id === projectId) : undefined;
   return (
     <SheetFrame title={tr("task.newTask")} onClose={close} keyboard>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ paddingHorizontal: 20, flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: 4 }}>
@@ -113,18 +144,25 @@ export default function NewTask() {
             })}
           </TextInput>
         </View>
-        {parsed && parsed.chips.length > 0 && (
+        {((parsed && parsed.chips.length > 0) || picked) && (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 }}>
-            {parsed.assigneeIds.map((id) => <Person key={id} id={id} name={meta?.people.find((p) => p.id === id)?.name ?? tr("common.someone")} size={22} />)}
-            {parsed.chips.filter((x) => x.kind === "project").map((x) => <ProjectChip key={x.text} name={x.text} color={project(x.text)?.color} />)}
-            {parsed.due ? <Pill icon="calendar" tone="warning" label={fmtDue(parsed.due.at.toISOString(), parsed.due.allDay, tz)} /> : null}
-            {parsed.priority ? <PriorityBadge priority={parsed.priority} /> : null}
-            {parsed.labels.map((l) => <Pill key={l} label={`+${l}`} tone="brand" />)}
+            {picked ? <ProjectChip name={picked.name} color={picked.color} /> : null}
+            {parsed?.assigneeIds.map((id) => <Person key={id} id={id} name={meta?.people.find((p) => p.id === id)?.name ?? tr("common.someone")} size={22} />)}
+            {parsed?.chips.filter((x) => x.kind === "project").map((x) => <ProjectChip key={x.text} name={x.text} color={project(x.text)?.color} />)}
+            {parsed?.due ? <Pill icon="calendar" tone="warning" label={fmtDue(parsed.due.at.toISOString(), parsed.due.allDay, tz)} /> : null}
+            {parsed?.priority ? <PriorityBadge priority={parsed.priority} /> : null}
+            {parsed?.labels.map((l) => <Pill key={l} label={`+${l}`} tone="brand" />)}
           </View>
         )}
         <Text style={{ marginTop: 12, fontSize: 13, color: c.muted, lineHeight: 18 }}>
           {tr("task.tipStart")}<Text style={{ fontWeight: "700" }}>@</Text>{tr("task.tipAssign")}<Text style={{ fontWeight: "700" }}>#</Text>{tr("task.tipProject")}<Text style={{ fontWeight: "700" }}>!high</Text>{tr("task.tipPriority")}
         </Text>
+        {moreOk && (
+          <Pressable accessibilityRole="button" accessibilityLabel={tr("taskForm.moreOptions")} onPress={moreOptions} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginTop: 10, paddingVertical: 4 }}>
+            <Icon name="edit" size={16} color={c.brandText} />
+            <Text style={{ color: c.brandText, fontSize: 14, fontWeight: "700" }}>{tr("taskForm.moreOptions")}</Text>
+          </Pressable>
+        )}
         {checklist && (
           <View style={{ marginTop: 12, gap: 6 }}>
             {checklist.map((x, i) => (
@@ -144,11 +182,13 @@ export default function NewTask() {
         )}
       </ScrollView>
       {/* Pickers + Add task stay pinned under the text, never scrolled out of view */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 12, paddingHorizontal: 20 }}>
-        <IconButton icon="calendar" label={tr("task.dueDate")} size={42} filled="hover" onPress={pickDue} />
-        <IconButton icon="flag" label={tr("task.priority")} size={42} filled="hover" onPress={pickPriority} />
-        <IconButton icon="users" label={tr("task.assignee")} size={42} filled="hover" onPress={pickAssignee} />
-        <IconButton icon="list" label={tr("task.checklistBtn")} size={42} filled={checklist ? undefined : "hover"} color={checklist ? c.brandText : undefined} onPress={() => setChecklist((l) => l ?? [])} />
+      {/* Five pickers (40 pt, a little smaller than before) so the project button fits next to "Add task" on a 375 pt phone */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 12, paddingHorizontal: 20 }}>
+        <IconButton icon="calendar" label={tr("task.dueDate")} size={40} filled="hover" onPress={pickDue} />
+        <IconButton icon="flag" label={tr("task.priority")} size={40} filled="hover" onPress={pickPriority} />
+        <IconButton icon="users" label={tr("task.assignee")} size={40} filled="hover" onPress={pickAssignee} />
+        <IconButton icon="list" label={tr("task.checklistBtn")} size={40} filled={checklist ? undefined : "hover"} color={checklist ? c.brandText : undefined} onPress={() => setChecklist((l) => l ?? [])} />
+        <IconButton icon="hash" label={tr("taskForm.pickProject")} size={40} filled={projectNow ? undefined : "hover"} color={projectNow ? c.brandText : undefined} onPress={pickProject} />
         <View style={{ flex: 1 }} />
         <Btn label={tr("task.addTask")} kind="p" height={42}
  size={15} busy={busy} disabled={!parsed?.title} onPress={() => void add()} />
