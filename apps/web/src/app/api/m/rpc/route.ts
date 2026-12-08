@@ -17,6 +17,8 @@ import * as account from "@/app/account-actions";
 import * as status from "@/app/(app)/status-actions";
 import * as bookmarks from "@/app/(app)/chat/bookmark-actions";
 import * as appearance from "@/app/(app)/settings/appearance-actions";
+import * as peopleActions from "@/app/(app)/settings/people-actions";
+import * as createOrg from "@/app/create-organisation/actions";
 import { auth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -135,9 +137,22 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.textSize": appearance.saveTextSize, // ("small" | "default" | "large")
   "me.language": appearance.saveLanguage, // ("en" | "hi")
   "me.accent": appearance.saveAccent, // ("indigo" | "blue" | "green" | "amber" | "rose")
+  // Phone parity group C (2026-12-09)
+  "home.week": home.weekAction, // (offset) → 7 days with tasks due (Home → This week, ‹ ›)
+  "home.catchUp": home.catchUpAction, // (conversationId, threadRootId?) → AI summary of the unread messages
+  "home.dismissCatchUp": home.dismissCatchUpAction, // (conversationId, lastMessageAt)
+  "home.threadRead": home.markThreadReadAction, // (rootId) Home → Threads you follow → Mark read
+  "home.digest": home.setDigestAction, // ({ dailyDigest?, digestInApp?, digestEmail? })
+  "me.keywords": notif.saveKeywords, // (["word", …]) keyword alerts
+  "me.clock": appearance.saveClock, // ("12h" | "24h")
+  "me.weekStart": appearance.saveWeekStart, // ("mon" | "sun")
+  "me.signOutSession": peopleActions.revokeMySession, // (sessionId) — not this phone
+  "me.signOutOthers": peopleActions.revokeMyOtherSessions, // every other browser and phone
+  "org.checkSlug": createOrg.checkSlug, // (name or address) → { slug, ok, problem } — before you're in an organisation
+  "org.create": createOrg.createOrgAction, // ({ name, slug, logo: null, template, teamSize, industry, myName? }) → opens it
 };
 
-const SESSION_ONLY = new Set(["me.name"]);
+const SESSION_ONLY = new Set(["me.name", "org.checkSlug", "org.create"]);
 
 export async function POST(req: Request) {
   if (!req.headers.get("content-type")?.includes("application/json")) return Response.json({ error: "JSON only" }, { status: 415 });

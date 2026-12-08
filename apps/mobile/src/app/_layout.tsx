@@ -156,6 +156,11 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="task-dashboard" />
         <Stack.Screen name="task-form" />
         <Stack.Screen name="automations" />
+        {/* Phone parity group C (2026-12-09) */}
+        <Stack.Screen name="leads-dashboard" />
+        <Stack.Screen name="team" />
+        <Stack.Screen name="devices" />
+        <Stack.Screen name="create-org" />
         <Stack.Screen name="sheet" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="new-task" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="status" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />

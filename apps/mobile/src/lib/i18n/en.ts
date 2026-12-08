@@ -2,6 +2,10 @@ import { projectsEn } from "./parts/projects";
 import { taskViewsEn } from "./parts/task-views";
 import { taskExtrasEn } from "./parts/task-extras";
 import { taskFormEn } from "./parts/task-form";
+import { homeExtrasEn } from "./parts/home-extras";
+import { searchAllEn } from "./parts/search-all";
+import { insightsEn } from "./parts/insights";
+import { accountEn } from "./parts/account";
 
 /**
  * English text for the phone app, by area. Add a key here and the same key in hi.ts (TypeScript checks hi.ts has
@@ -1149,4 +1153,8 @@ export const en = {
   taskViews: taskViewsEn,
   taskExtras: taskExtrasEn,
   taskForm: taskFormEn,
+  homeExtras: homeExtrasEn,
+  searchAll: searchAllEn,
+  insights: insightsEn,
+  account: accountEn,
 };

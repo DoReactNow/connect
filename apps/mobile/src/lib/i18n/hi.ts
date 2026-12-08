@@ -3,6 +3,10 @@ import { projectsHi } from "./parts/projects";
 import { taskViewsHi } from "./parts/task-views";
 import { taskExtrasHi } from "./parts/task-extras";
 import { taskFormHi } from "./parts/task-form";
+import { homeExtrasHi } from "./parts/home-extras";
+import { searchAllHi } from "./parts/search-all";
+import { insightsHi } from "./parts/insights";
+import { accountHi } from "./parts/account";
 
 /**
  * Hindi (Devanagari). Everyday English product words stay as Indian teams say them (Chat, Task, Lead, Admin, Email,
@@ -1150,4 +1154,8 @@ export const hi: typeof en = {
   taskViews: taskViewsHi,
   taskExtras: taskExtrasHi,
   taskForm: taskFormHi,
+  homeExtras: homeExtrasHi,
+  searchAll: searchAllHi,
+  insights: insightsHi,
+  account: accountHi,
 };
