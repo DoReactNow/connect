@@ -6,7 +6,7 @@ import { dismissConversationPush, dismissReadChatsPush, setAppBadge } from "@/li
 import { loadChatExtras, loadDrafts } from "@/lib/chat-extras";
 import { onBadgesChanged } from "@/lib/badges";
 import { useTheme } from "@/hooks/use-theme";
-import { useMe } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { useApi } from "@/lib/use-api";
 import { useDebounced } from "@/lib/debounce";
@@ -20,6 +20,7 @@ import { useT } from "@/lib/i18n";
 export default function Tabs() {
   const c = useTheme();
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const t = useT();
   const leads = Boolean(me?.features.leads);
   const convs = useApi<{ conversations: { id: string; unread: number; muted: boolean; mentions?: number }[] }>("/api/chat/conversations");
@@ -93,7 +94,7 @@ export default function Tabs() {
         <NativeTabs.Trigger.Icon sf="phone.bubble.fill" md="support_agent" />
         <NativeTabs.Trigger.Badge hidden={!newLeads}>{badge(newLeads)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="tasks" hidden={me?.role === "guest"}>
+      <NativeTabs.Trigger name="tasks" hidden={!can("use_tasks")}>
         <NativeTabs.Trigger.Label>{t("tabs.tasks")}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="checkmark.circle.fill" md="task_alt" />
       </NativeTabs.Trigger>

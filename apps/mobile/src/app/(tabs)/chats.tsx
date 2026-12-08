@@ -10,7 +10,7 @@ import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { buildMobileChatSections, type ChatFilter } from "@/lib/chat-list";
-import { useMe, usePeople } from "@/lib/me";
+import { useCan, useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
@@ -43,6 +43,7 @@ const ANDROID = Platform.OS === "android";
 export default function Chats() {
   const c = useTheme();
   const { me } = useMe();
+  const can = useCan();
   const t = useT();
   const people = usePeople();
   const presenceOf = usePresence();
@@ -132,10 +133,9 @@ export default function Chats() {
       { label: t("chats.savedMessages"), icon: "star", onPress: () => router.push("/saved") },
       { label: t("chats.scheduledMessages"), icon: "clock", onPress: () => router.push("/scheduled" as never) },
       { label: t("chats.editSections"), icon: "list", onPress: () => router.push("/sections") },
-      ...(me?.role === "guest" ? [] : [
-        { label: t("chats.browseChannels"), icon: "hash" as const, onPress: () => router.push("/browse-channels") },
-        { label: t("chats.newChannel"), icon: "plus" as const, onPress: () => router.push("/new-channel") },
-      ]),
+      ...(me?.role === "guest" ? [] : [{ label: t("chats.browseChannels"), icon: "hash" as const, onPress: () => router.push("/browse-channels") }]),
+      // Settings → Roles: "Create channels" (2026-12-09)
+      ...(can("create_channels") ? [{ label: t("chats.newChannel"), icon: "plus" as const, onPress: () => router.push("/new-channel") }] : []),
     ]);
   const preview = (cv: Conv) => {
     const body = formatLastMessagePreview({

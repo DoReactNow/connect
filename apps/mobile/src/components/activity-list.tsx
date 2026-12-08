@@ -9,7 +9,7 @@ import { Empty, ListSkeleton, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { badgesChanged } from "@/lib/badges";
-import { useMe } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { openUrl } from "@/lib/open-url";
 import { dismissNotificationIdsPush } from "@/lib/push";
 import { useRealtime } from "@/lib/realtime";
@@ -43,6 +43,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const c = useTheme();
   const t = useT();
   const { me, meta } = useMe();
+  const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
   // Unread only: filtered on the server, so older unread items show too (not just the latest 80)
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -78,7 +79,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   // Unread only: filtered by what the server says, so an item read by tapping it here stays in place until the next reload
   const items = (data?.items ?? []).filter((n) => !unreadOnly || !n.read).map((n) => (readNow.has(n.id) ? { ...n, read: true } : n));
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
-  const canTask = me?.role !== "guest";
+  const canTask = can("use_tasks");
   // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
   const byName = [...(meta?.people ?? [])].sort((a, b) => b.name.length - a.name.length);
   const actorOf = (title: string) => byName.find((p) => p.name && title.startsWith(p.name)) ?? null;

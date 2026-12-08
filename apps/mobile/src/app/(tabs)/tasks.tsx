@@ -13,7 +13,7 @@ import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { Colors, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { fmtDue, tomorrowLocal } from "@/lib/dates";
-import { useMe } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
@@ -23,7 +23,6 @@ import { useT } from "@/lib/i18n";
 export type { TaskRow };
 
 type Priority = "" | "urgentHigh" | "urgent" | "high" | "medium" | "low";
-const MANAGERS = ["owner", "admin", "manager"];
 
 /**
  * Tasks tab (design MTasks): views My tasks / Assigned by me / To review (+ Projects), Today / Upcoming / Overdue / Done,
@@ -35,7 +34,11 @@ export default function Tasks() {
   const tr = useT();
   const { me, meta } = useMe();
   const tz = me?.timezone ?? "Asia/Kolkata";
-  const canManage = MANAGERS.includes(me?.role ?? "");
+  // Settings → Roles: "See the manager dashboards" / "Set up task automations" (2026-12-09)
+  const can = useCan();
+  const canDashboard = can("view_dashboard");
+  const canAutomate = can("manage_automations");
+  const canManage = canDashboard || canAutomate;
   const [scope, setScope] = useState<Scope>("my");
   const [view, setView] = useState<Tab>("today");
   const [group, setGroup] = useState<GroupBy>("due");
@@ -114,8 +117,8 @@ export default function Tasks() {
     ]);
   const more = () =>
     showSheet(undefined, [
-      { label: tr("taskViews.managerDashboard"), icon: "monitor", onPress: () => router.push("/task-dashboard") },
-      { label: tr("taskViews.automations"), icon: "zap", onPress: () => router.push("/automations") },
+      ...(canDashboard ? [{ label: tr("taskViews.managerDashboard"), icon: "monitor" as const, onPress: () => router.push("/task-dashboard") }] : []),
+      ...(canAutomate ? [{ label: tr("taskViews.automations"), icon: "zap" as const, onPress: () => router.push("/automations") }] : []),
       { label: tr("taskViews.projects"), icon: "list", onPress: () => router.push("/projects") },
     ]);
   const closeSearch = () => {

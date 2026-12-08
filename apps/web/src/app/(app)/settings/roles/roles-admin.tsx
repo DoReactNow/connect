@@ -17,7 +17,7 @@ export type RoleRow = { id: string; name: string; description: string | null; ba
 const GROUPS = [...new Set(PERMISSION_KEYS.map((k) => PERMISSION_INFO[k].group))];
 
 /** Settings → Roles → custom roles list + "Create role" (owners and admins). */
-export function CustomRoles({ roles, canEdit }: { roles: RoleRow[]; canEdit: boolean }) {
+export function CustomRoles({ roles, canEdit, defaults }: { roles: RoleRow[]; canEdit: boolean; defaults?: Record<CustomBaseRole, PermissionKey[]> }) {
   const router = useRouter();
   const [editing, setEditing] = useState<RoleRow | "new" | null>(null);
   const [pending, start] = useTransition();
@@ -63,22 +63,24 @@ export function CustomRoles({ roles, canEdit }: { roles: RoleRow[]; canEdit: boo
       {canEdit && (
         <button type="button" onClick={() => setEditing("new")} className={`${btn.primary} mt-3 h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Create role</button>
       )}
-      {editing && <RoleForm role={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
+      {editing && <RoleForm role={editing === "new" ? null : editing} defaults={defaults} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); router.refresh(); }} />}
     </>
   );
 }
 
-function RoleForm({ role, onClose, onSaved }: { role: RoleRow | null; onClose: () => void; onSaved: () => void }) {
+function RoleForm({ role, onClose, onSaved, defaults: orgDefaults }: { role: RoleRow | null; onClose: () => void; onSaved: () => void; defaults?: Record<CustomBaseRole, PermissionKey[]> }) {
+  // The starting role as this organisation has it (Settings → Roles), falling back to the built-in defaults
+  const startOf = (b: CustomBaseRole) => orgDefaults?.[b] ?? BUILTIN_PERMISSIONS[b];
   const [name, setName] = useState(role?.name ?? "");
   const [description, setDescription] = useState(role?.description ?? "");
   const [base, setBase] = useState<CustomBaseRole>(role?.baseRole ?? "member");
-  const [perms, setPerms] = useState<Set<PermissionKey>>(new Set(role?.permissions ?? BUILTIN_PERMISSIONS.member));
+  const [perms, setPerms] = useState<Set<PermissionKey>>(new Set(role?.permissions ?? startOf("member")));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const defaults = new Set(BUILTIN_PERMISSIONS[base]);
+  const defaults = new Set(startOf(base));
   const pickBase = (b: CustomBaseRole) => {
     setBase(b);
-    if (!role) setPerms(new Set(BUILTIN_PERMISSIONS[b])); // new role: start from that role's defaults
+    if (!role) setPerms(new Set(startOf(b))); // new role: start from that role as this organisation has it
   };
   const toggle = (k: PermissionKey, on: boolean) => setPerms((s) => { const n = new Set(s); if (on) n.add(k); else n.delete(k); return n; });
   return (
@@ -123,7 +125,11 @@ function RoleForm({ role, onClose, onSaved }: { role: RoleRow | null; onClose: (
                       <div className="text-[14px] font-medium">{PERMISSION_INFO[k].label}{changed && <span className="ml-2 text-[12px] font-semibold text-brand-text">{on ? "added" : "removed"}</span>}</div>
                       <div className="text-[12px] text-text2">{PERMISSION_INFO[k].desc}</div>
                     </div>
-                    <Switch checked={on} onChange={(v) => toggle(k, v)} label={PERMISSION_INFO[k].label} />
+                    {base === "guest" && !PERMISSION_INFO[k].guests ? (
+                      <span className="text-[12px] text-muted">Not for guests</span>
+                    ) : (
+                      <Switch checked={on} onChange={(v) => toggle(k, v)} label={PERMISSION_INFO[k].label} />
+                    )}
                   </div>
                 );
               })}

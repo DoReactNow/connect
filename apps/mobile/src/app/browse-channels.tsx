@@ -5,7 +5,7 @@ import { Icon } from "@/components/icon";
 import { Fab, Pill } from "@/components/kit";
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
-import { useMe } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { useApi } from "@/lib/use-api";
 import { useT } from "@/lib/i18n";
 
@@ -16,6 +16,7 @@ export default function BrowseChannels() {
   const c = useTheme();
   const t = useT();
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles (2026-12-09)
   const { data, loading, refreshing, reload, refresh, error } = useApi<{ channels: Channel[] }>("/api/chat/channels");
   useFocusEffect(useCallback(() => void refresh(), [refresh])); // joined / left a channel → the "Joined" pill updates
   const [q, setQ] = useState("");
@@ -48,7 +49,7 @@ export default function BrowseChannels() {
         {loading && !data ? <ListSkeleton rows={6} avatar={42} label={t("chats.loadingChannels")} /> : null}
         {!loading && !shown.length && (error && !data ? <Empty title={t("chats.couldntLoadChannels")} body={error} action={{ label: t("common.tryAgain"), onPress: () => void reload() }} /> : <Empty title={q ? t("chats.noChannelsMatch") : t("chats.noPublicChannels")} />)}
       </ScrollView>
-      {me?.role !== "guest" && <Fab icon="plus" label={t("chats.newChannel")}
+      {can("create_channels") && <Fab icon="plus" label={t("chats.newChannel")}
  extended bottom={32} onPress={() => router.push("/new-channel")} />}
     </Screen>
   );

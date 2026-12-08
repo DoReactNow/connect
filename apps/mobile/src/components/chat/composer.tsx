@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "@/components/icon";
 import { IconButton } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
-import { useMe, usePeople } from "@/lib/me";
+import { useCan, useMe, usePeople } from "@/lib/me";
 import { showSheet } from "@/lib/sheet";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { pickAndUpload, type Uploaded } from "@/lib/upload";
@@ -55,7 +55,8 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
   const insets = useSafeAreaInsets();
   const people = usePeople();
   const { me } = useMe();
-  const taskOk = allowTask && me?.role !== "guest";
+  const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
+  const taskOk = allowTask && can("use_tasks");
   // Editing a message, or my unsent draft for this box (saved to the account: same on the website and desktop)
   const [text, setText] = useState(() => (editing ? fromMentions(editing.body, people.name) : fromMentions(getDraft(draftTarget(conversationId, threadRootId)), people.name)));
   useEffect(() => {

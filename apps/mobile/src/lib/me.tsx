@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { BUILTIN_PERMISSIONS, type PermissionKey } from "@connect/db/permissions";
 import { createContext, useContext, useEffect, useState } from "react";
 import { setPhotos } from "./avatars";
 import { setProfileTz, setTimePrefs } from "./dates";
@@ -19,6 +20,8 @@ export type Me = {
   org: { id: string; name: string; role: string };
   orgs: { id: string; name: string; role: string }[];
   role: string;
+  /** Settings → Roles (2026-12-09): named permissions; missing on older servers → fall back to role rules */
+  permissions?: string[];
   timezone: string;
   theme: "system" | "light" | "dark";
   clock?: "12h" | "24h"; // Settings → Appearance (older servers don't send it → 12-hour)
@@ -110,4 +113,17 @@ export function usePeople() {
   const { meta } = useMe();
   const map = new Map((meta?.people ?? []).map((p) => [p.id, p]));
   return { list: meta?.people ?? [], name: (id: string | null | undefined) => (id ? (map.get(id)?.name ?? t("common.someone")) : t("common.someone")) };
+}
+
+/**
+ * May I do this? Named permissions from Settings → Roles (2026-12-09) — the same ones the website and server check.
+ * An older server without `permissions` → the built-in defaults for my role.
+ */
+export function useCan() {
+  const { me } = useMe();
+  return (permission: PermissionKey) => {
+    if (!me) return false;
+    if (me.permissions) return me.permissions.includes(permission);
+    return ((BUILTIN_PERMISSIONS[me.role as keyof typeof BUILTIN_PERMISSIONS] ?? []) as readonly string[]).includes(permission);
+  };
 }

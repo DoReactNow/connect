@@ -18,7 +18,7 @@ import { api } from "@/lib/api";
 import { cacheGet, cacheSet, useCacheScope } from "@/lib/cache";
 import { onJumpRequest } from "@/lib/open-url";
 import { delivered, discard, enqueue, isOfflineError, onQueuedSent, retry, useOutbox, type Outgoing } from "@/lib/outbox";
-import { useMe, usePeople } from "@/lib/me";
+import { useCan, useMe, usePeople } from "@/lib/me";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
 import { canAddMembersToConversation } from "@/lib/add-members";
@@ -54,6 +54,7 @@ export default function Conversation() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles (2026-12-09)
   const uid = me?.user.id;
   const people = usePeople();
   const otherId = otherParam ?? (info?.kind === "dm" ? info.memberIds.find((x) => x !== uid) : undefined);
@@ -389,7 +390,7 @@ export default function Conversation() {
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     nearBottom.current = e.nativeEvent.contentOffset.y < 120;
   };
-  const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
+  const isAdmin = can("delete_any_message"); // Settings → Roles: delete other people's messages (2026-12-09)
   const send = async (body: string, attachmentIds: string[]) => {
     if (editing) {
       await rpc("chat.edit", editing.id, body);

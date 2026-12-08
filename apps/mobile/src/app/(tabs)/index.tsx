@@ -12,7 +12,7 @@ import { WeekStrip, type WeekDay } from "@/components/home/week-strip";
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { onBadgesChanged } from "@/lib/badges";
-import { useMe } from "@/lib/me";
+import { useCan, useMe } from "@/lib/me";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
@@ -40,6 +40,7 @@ type HomeData = { tz: string; inbox: Item[]; due: Due[]; channels: { id: string;
 export default function Home() {
   const c = useTheme();
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const t = useT();
   const { data, loading, error, refreshing, reload: reloadHome, refresh: refreshHome } = useApi<HomeData>("/api/m/home");
   const counts = useApi<{ counts: { all: number; bell?: number } }>("/api/m/activity?type=all");
@@ -186,7 +187,7 @@ export default function Home() {
             <View style={{ height: 6 }} />
           </View>
 
-          {me?.role !== "guest" && (
+          {can("use_tasks") && (
             <View style={card}>
               {head(t("home.dueToday"), due.length, () => router.push("/tasks"))}
               {due.map((task, i) => {
@@ -209,7 +210,7 @@ export default function Home() {
             </View>
           )}
 
-          {me?.role !== "guest" && data?.week?.length ? (
+          {can("use_tasks") && data?.week?.length ? (
             <WeekStrip initial={data.week} tz={tz} now={now} card={card} overdue={due.filter((d) => d.dueAt && new Date(d.dueAt).getTime() < now).map((d) => ({ id: d.id, key: d.key, title: d.title, dueAt: d.dueAt, dueAllDay: d.dueAllDay, completedAt: d.completedAt }))} />
           ) : null}
 

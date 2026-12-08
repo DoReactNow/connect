@@ -12,7 +12,7 @@ import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
-import { useMe, usePeople } from "@/lib/me";
+import { useCan, useMe, usePeople } from "@/lib/me";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { clearActiveNotificationTarget, dismissThreadPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
@@ -30,6 +30,7 @@ export default function Thread() {
   const c = useTheme();
   const t = useT();
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles (2026-12-09)
   const uid = me?.user.id;
   const people = usePeople();
   const presenceOf = usePresence();
@@ -82,7 +83,7 @@ export default function Thread() {
   useRealtime<{ id: string }>(RealtimeEvent.ChatMessageDeleted, (p) => {
     setReplies((l) => l.map((x) => (x.id === p.id ? { ...x, deletedAt: new Date().toISOString(), body: "" } : x)));
   });
-  const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
+  const isAdmin = can("delete_any_message"); // Settings → Roles: delete other people's messages (2026-12-09)
   const isChannel = (where ?? "").startsWith("#");
   const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() });
   const react = (m: ChatMessagePayload, e: string) => void rpc("chat.react", m.id, e).catch(() => {});

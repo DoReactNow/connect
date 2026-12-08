@@ -11,7 +11,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { setPhoto } from "@/lib/avatars";
 import { fmtTime } from "@/lib/dates";
 import { useT } from "@/lib/i18n";
-import { usePeople, useMe } from "@/lib/me";
+import { usePeople, useCan, useMe } from "@/lib/me";
 import { birthdayLabel, type PersonProfile } from "@/lib/profile";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
@@ -32,6 +32,7 @@ export default function PersonScreen() {
   const t = useT();
   const { id, name: nameParam } = useLocalSearchParams<{ id: string; name?: string }>();
   const { me } = useMe();
+  const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const people = usePeople();
   const presenceOf = usePresence();
   const detailOf = usePresenceDetail();
@@ -56,7 +57,7 @@ export default function PersonScreen() {
   const detail = detailOf(id);
   const dot = presenceOf(id);
   const oooDate = id ? ooo[id] : undefined;
-  const showTasks = !!id && !!me && me.role !== "guest";
+  const showTasks = !!id && !!me && can("use_tasks");
 
   const copy = (v: string) => {
     void Clipboard.setStringAsync(v);

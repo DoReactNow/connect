@@ -8,7 +8,7 @@ import { Screen } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
-import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useMe } from "@/lib/me";
+import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useCan, useMe } from "@/lib/me";
 import { registerForPush, setAppBadge, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
@@ -29,6 +29,7 @@ export default function You() {
   const c = useTheme();
   const t = useT();
   const { me, reload } = useMe();
+  const can = useCan();
   const roleName = (r: string) => (ROLE_KEYS.includes(r) ? t(`you.roles.${r as "owner"}`) : r);
   const themeName = (v: ThemePref) => t(`you.themes.${v}`);
   const appearance = useAppearance();
@@ -111,7 +112,7 @@ export default function You() {
         void rpc(rpcName, o.v).then(() => reload()).catch(fail);
       },
     })), { subtitle });
-  const canSeeTeam = ["owner", "admin", "manager"].includes(me.role);
+  const canSeeTeam = can("view_dashboard"); // Settings → Roles (2026-12-09)
   // Language (English / हिन्दी): saved on the account, then "me" reloads and the whole app switches
   const lang = me.language === "hi" ? "hi" : "en";
   const languageSheet = () =>
