@@ -12,6 +12,15 @@ else can go out as an over-the-air update.
 All of group A is built and was checked on the iPhone. A8 (voice notes) is dropped — Amit 2026-12-09: not needed.
 Also fixed: the iPhone ignored the first tap with the keyboard open (lists now let taps through) and right after a
 pop-up sheet closed (sheets now open inside the screen instead of as a separate system pop-up).
+
+**Opening a chat on Android (fixed again 2026-12-09, after the first update):** Amit's Android phone still showed the
+chat scrolling down from older messages. The first fix hid the list for up to 1.2 s while it scrolled down, so it
+depended on timing (slow network, pictures and link previews still loading). The chat list is now drawn upside down
+(newest message first, at the bottom), like most chat apps, so it opens at the newest message with nothing to scroll
+— on Android and iPhone. Checked on the Android emulator and iPhone simulator with a 130-message test channel
+(removed afterwards): first open and reopen, loading older pages up to the first message, sending while scrolled
+up (it slides to the bottom), a message arriving live, opening a found message (lands on it, "Jump to newest" works).
+File: `apps/mobile/src/app/chat/[id].tsx`. Over-the-air update, no store build.
 - A1: task title, description and labels editable; assignee and reviewer pickers; add checklist items, add subtasks
   (they go in the parent's project); delete.
 - A2: "Pick date & time…": a month calendar and times in 15-minute steps, with "No time" for tasks. Used for task due

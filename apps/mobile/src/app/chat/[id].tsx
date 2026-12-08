@@ -101,37 +101,12 @@ export default function Conversation() {
   }, [id]);
 
   const listRef = useRef<FlatList<Item>>(null);
+  // The list is upside down (inverted): row 0 is the newest message and sits at the bottom, so a chat opens at the
+  // newest message straight away — no scrolling down from older ones, on Android or iPhone (Amit 2026-12-09).
+  // "Bottom" is scroll position 0.
+  const toBottom = (animated = false) => listRef.current?.scrollToOffset({ offset: 0, animated });
   // Opening at a message: don't jump to the bottom first
   const nearBottom = useRef(!focusParam);
-  // Opening a chat: the list draws from the oldest loaded message and then jumps down as rows are measured, which
-  // looked like the chat scrolling down on its own (Amit 2026-12-09). Keep it hidden until it sits at the newest
-  // message, then show it. (Opening at a linked message keeps the old path.)
-  const settling = useRef(!focusParam);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [revealed, setRevealed] = useState(!!focusParam);
-  const settle = () => {
-    listRef.current?.scrollToEnd({ animated: false });
-    if (settleTimer.current) clearTimeout(settleTimer.current);
-    settleTimer.current = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: false });
-      settling.current = false;
-      nearBottom.current = true;
-      setRevealed(true);
-    }, 150);
-  };
-  useEffect(() => {
-    // Never stay hidden: show after 1.2 s whatever happens
-    const cap = setTimeout(() => {
-      if (!settling.current) return;
-      settling.current = false;
-      listRef.current?.scrollToEnd({ animated: false });
-      setRevealed(true);
-    }, 1200);
-    return () => {
-      clearTimeout(cap);
-      if (settleTimer.current) clearTimeout(settleTimer.current);
-    };
-  }, []);
   const msgsRef = useRef(msgs); // latest list for code that runs outside render (catch-up, jumps)
   const fromServer = useRef(false);
   const meta = useRef<Omit<Page, "messages">>({ kind: saved?.kind, name: saved?.name, memberIds: saved?.memberIds, memberCount: saved?.memberCount });
@@ -211,7 +186,7 @@ export default function Conversation() {
       const giveUp = () => {
         jumpTarget.current = null;
         nearBottom.current = true;
-        listRef.current?.scrollToEnd({ animated: false });
+        toBottom();
       };
       if (!seq) return giveUp();
       // The page ending at the message + the page after it
@@ -319,7 +294,7 @@ export default function Conversation() {
   // Scrolled down to the end of a window around a linked message: the next newer page
   const loadingNewer = useRef(false);
   const newer = async () => {
-    if (!detached.current || !msgs?.length || loadingNewer.current) return;
+    if (!detached.current || !msgs?.length || loadingNewer.current || jumping.current) return;
     loadingNewer.current = true;
     const r = await api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages?after=${msgs[msgs.length - 1]!.seq}`).catch(() => null);
     loadingNewer.current = false;
@@ -372,6 +347,8 @@ export default function Conversation() {
     // t: date labels follow the language
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [msgs, firstUnread, openedAtSeq, uid, queued, t]);
+  // Newest first, for the upside-down list (it still reads oldest → newest, top to bottom)
+  const rows = useMemo(() => [...items].reverse(), [items]);
 
   // "Read" / "Sent" under my newest message (someone else has read up to it)
   const myLast = useMemo(() => [...(msgs ?? [])].reverse().find((m) => m.authorId === uid && !m.deletedAt), [msgs, uid]);
@@ -380,27 +357,37 @@ export default function Conversation() {
   const seenBy = myLast && (memberCount ?? 0) > 2 ? Object.entries(readSeqs).filter(([u, s]) => u !== uid && s >= myLast.seq).map(([u]) => u) : null;
 
   const scrollTries = useRef(0);
+  // While jumping to a linked message: the upside-down list first sits at the bottom of the loaded window, which
+  // would load newer messages and pull the view away from the message (seen on iPhone 2026-12-09) — wait
+  const jumping = useRef(!!focusParam);
+  const jumpDone = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endJumpSoon = () => {
+    if (jumpDone.current) clearTimeout(jumpDone.current);
+    jumpDone.current = setTimeout(() => (jumping.current = false), 1000);
+  };
+  useEffect(() => () => void (jumpDone.current && clearTimeout(jumpDone.current)), []);
   useEffect(() => {
     const target = jumpTarget.current;
     if (!target) return;
-    const index = items.findIndex((x) => x.k === target);
+    const index = rows.findIndex((x) => x.k === target);
     if (index < 0) return;
     jumpTarget.current = null;
+    jumping.current = true;
     scrollTries.current = 0;
     setTimeout(() => {
-      listRef.current?.scrollToIndex({ index, viewPosition: 0.3, animated: false });
+      // Upside-down list: 0.7 from the bottom = a third of the way down the screen
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.7, animated: false });
       setHighlight(target);
+      endJumpSoon();
     }, 60);
-  }, [items, jumpTick]);
+  }, [rows, jumpTick]);
   useEffect(() => {
     if (!highlight) return;
     const timer = setTimeout(() => setHighlight(null), 2200);
     return () => clearTimeout(timer);
   }, [highlight]);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    if (settling.current) return; // our own jumps while opening aren't the person scrolling
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    nearBottom.current = contentSize.height - (contentOffset.y + layoutMeasurement.height) < 120;
+    nearBottom.current = e.nativeEvent.contentOffset.y < 120;
   };
   const isAdmin = ["owner", "admin"].includes(me?.role ?? "");
   const send = async (body: string, attachmentIds: string[]) => {
@@ -411,6 +398,7 @@ export default function Conversation() {
     }
     if (detached.current) toNewest();
     nearBottom.current = true;
+    toBottom(true);
     const msg = { conversationId: id, body, attachmentIds, clientId: `m${Date.now()}${Math.random().toString(36).slice(2, 6)}`, quoteId: quoting?.id ?? null };
     // No connection (or no answer in 10 s): show it as waiting; it goes out by itself when the connection is back.
     // The clientId stays the same, so a send that did arrive isn't posted twice.
@@ -502,31 +490,31 @@ export default function Conversation() {
       <KeyboardLift iosOffset={100} insetInside>
         <FlatList keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive"
           ref={listRef}
-          onLayout={() => {
-            // The list gets shorter when the keyboard opens: keep the newest message in view.
-            if (nearBottom.current) listRef.current?.scrollToEnd({ animated: false });
-          }}
-          data={items}
+          inverted
+          data={rows}
           keyExtractor={(x) => x.k}
           onScroll={onScroll}
           scrollEventThrottle={100}
           onContentSizeChange={() => {
-            if (settling.current) return settle();
-            if (nearBottom.current) setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 60);
+            // New message while at the bottom: keep it in view (the keyboard opening needs nothing: bottom stays 0)
+            if (nearBottom.current) toBottom();
           }}
-          contentContainerStyle={{ paddingTop: 4, paddingBottom: 10 }}
-          style={{ opacity: revealed || items.length === 0 ? 1 : 0 }}
+          // Upside down: paddingTop is the space under the newest message
+          contentContainerStyle={{ paddingTop: 10, paddingBottom: 4 }}
           initialNumToRender={25}
-          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-          onStartReached={() => void older()}
-          onStartReachedThreshold={0.2}
-          onEndReached={() => void newer()}
+          // Upside down: the end is the top (older messages), the start is the bottom (newer, after a jump)
+          onEndReached={() => void older()}
           onEndReachedThreshold={0.2}
+          onStartReached={() => void newer()}
+          onStartReachedThreshold={0.2}
           onScrollToIndexFailed={(f) => {
             // Rows above aren't measured yet: get close, then try again
             if (scrollTries.current++ > 4) return;
             listRef.current?.scrollToOffset({ offset: f.averageItemLength * f.index, animated: false });
-            setTimeout(() => listRef.current?.scrollToIndex({ index: f.index, viewPosition: 0.3, animated: false }), 120);
+            setTimeout(() => {
+              listRef.current?.scrollToIndex({ index: f.index, viewPosition: 0.7, animated: false });
+              endJumpSoon();
+            }, 120);
           }}
           ListEmptyComponent={
             loadError && !msgs ? (
@@ -535,7 +523,7 @@ export default function Conversation() {
               <Empty title={t("chats.noMessagesYet")} body={t("chat.sayHello")} />
             ) : undefined
           }
-          ListFooterComponent={<TypingLine names={typingNames} />}
+          ListHeaderComponent={<TypingLine names={typingNames} />}
           renderItem={({ item }) => {
             if (item.type === "date") return <DateDivider label={item.label} />;
             if (item.type === "new") return <NewDivider />;
