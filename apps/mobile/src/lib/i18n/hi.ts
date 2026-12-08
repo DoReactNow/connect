@@ -1,4 +1,8 @@
 import type { en } from "./en";
+import { projectsHi } from "./parts/projects";
+import { taskViewsHi } from "./parts/task-views";
+import { taskExtrasHi } from "./parts/task-extras";
+import { taskFormHi } from "./parts/task-form";
 
 /**
  * Hindi (Devanagari). Everyday English product words stay as Indian teams say them (Chat, Task, Lead, Admin, Email,
@@ -1142,4 +1146,8 @@ export const hi: typeof en = {
     youTag: "(आप)",
     nothingShared: "और कोई जानकारी साझा नहीं की गई",
   },
+  projects: projectsHi,
+  taskViews: taskViewsHi,
+  taskExtras: taskExtrasHi,
+  taskForm: taskFormHi,
 };

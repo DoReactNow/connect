@@ -149,6 +149,13 @@ function Root({ themeReady }: { themeReady: boolean }) {
         <Stack.Screen name="schedule-time" />
         <Stack.Screen name="scheduled" />
         <Stack.Screen name="sections" />
+        {/* Phone parity group B (2026-12-09): projects, dashboard, full task form, automations */}
+        <Stack.Screen name="projects" />
+        <Stack.Screen name="project/[id]" />
+        <Stack.Screen name="project-edit" />
+        <Stack.Screen name="task-dashboard" />
+        <Stack.Screen name="task-form" />
+        <Stack.Screen name="automations" />
         <Stack.Screen name="sheet" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="new-task" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
         <Stack.Screen name="status" options={{ presentation: "containedTransparentModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />

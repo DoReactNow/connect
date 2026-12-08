@@ -78,6 +78,19 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "task.checklist": tasks.checklistAction,
   "task.watch": tasks.watchAction,
   "task.delete": tasks.deleteTaskAction,
+  // Phone parity group B (2026-12-09): board moves, blocked-by, ask for a new date, projects, automations, templates
+  "task.move": tasks.moveTaskAction, // (id, status, position) board "Move to…"
+  "task.blockedBy": tasks.blockedByAction, // (id, otherKey e.g. "JD-12", on)
+  "task.requestChange": tasks.requestChangeAction, // (id, { type: "more_time"|"need_info"|"blocked"|"cant_do", reason, proposedDue? })
+  "task.resolveChange": tasks.resolveChangeAction, // (id, accept)
+  "project.save": tasks.saveProjectAction, // ({ id?, name, description?, color?, visibility, teamId?, memberIds?, fields? })
+  "project.archive": tasks.archiveProjectAction, // (id, archived)
+  "project.favourite": (id: string, on: boolean) => pins.setPinAction("project", id, on), // ★ favourite projects
+  "automation.save": tasks.saveAutomationAction, // ({ id?, name, projectId?, rule, enabled? }) owners, admins, managers
+  "automation.delete": tasks.deleteAutomationAction, // (id)
+  "template.save": tasks.saveTemplateAction, // ({ name, projectId?, data })
+  "template.delete": tasks.deleteTemplateAction, // (id)
+  "template.list": tasks.listTemplatesAction,
   // home + activity
   "home.snooze": home.snoozeAction,
   "activity.read": home.markNotificationsRead,
