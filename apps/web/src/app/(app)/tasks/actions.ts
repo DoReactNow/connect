@@ -252,7 +252,8 @@ export async function saveProjectAction(input: { id?: string; name: string; desc
       color: /^#[0-9a-f]{6}$/i.test(input.color ?? "") ? input.color! : "#5B4FE9",
       visibility: input.visibility,
       teamId: input.visibility === "team" ? input.teamId ?? null : null,
-      channelId: input.channelId || null,
+      // Only when sent: the website's project settings form doesn't send it, and saving used to unlink the channel
+      ...("channelId" in input ? { channelId: input.channelId || null } : {}),
       ...(input.fields ? { fields: input.fields.slice(0, 20).map((f) => ({ id: f.id || crypto.randomUUID(), name: f.name.slice(0, 40), type: f.type, options: f.options?.slice(0, 30) })) } : {}),
     };
     let id = input.id;

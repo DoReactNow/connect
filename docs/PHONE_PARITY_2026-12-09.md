@@ -50,7 +50,40 @@ File: `apps/mobile/src/app/chat/[id].tsx`. Over-the-air update, no store build.
 | A10 | "Seen by" — who read your message in groups and channels | Chat |
 | A11 | Create task from a message with an editable form (now one tap, no fields) | Chat |
 
-## B. Tasks beyond "My tasks"
+## B. Tasks beyond "My tasks" — built 2026-12-09 (not published yet)
+
+All of group B goes out over the air (no store build). Checked on the iPhone simulator (as Karan, a member) and the
+Android emulator (as Priya, an admin); test data removed afterwards. No phone design boards exist for projects, board,
+calendar or the dashboard, so these follow the website boards (TasksBoard, TasksCalendar, TasksDashboard) in the
+phone's style.
+- B1: Tasks → "Projects" chip → projects list (★ favourites first, private / team icons, open counts, show archived,
+  long-press to favourite). Project screen: progress, members, List / Board / Calendar, filter (person, priority,
+  label, status, all done) and sort; ★, settings, archive and "open channel" in the header. Board: swipe between
+  columns; long-press a card → "Move to…" (no drag on the phone). New project / project settings (name, colour,
+  who can see it, members, custom fields). Files: app/projects.tsx, app/project/[id].tsx, app/project-edit.tsx,
+  components/tasks/{board,calendar,task-row}.tsx.
+- B2 + B3: Tasks tab chips My tasks / Assigned by me / To review (with counts); Today / Upcoming / Overdue / Done
+  (last 7 days); search; "Filter and group" (priority, project, group by due date / project / priority / status).
+  Owners, admins and managers get "⋯" → Manager dashboard (period, project filter, KPIs with trends, workload,
+  overdue by person, waiting for review, project progress) and Automations & templates.
+- B4: task screen rows Start, Repeat, Estimate, Time logged (+30m), Blocked by / Blocking, project custom fields;
+  Attachments (photo, camera, file; opens in the phone's own preview); "Ask for a change…" for the assignee with the
+  reviewer's Accept new date / Keep the original banner.
+- B5: quick-add sheet has a project picker and "More options" → full form (template, description, assignees,
+  project, due, priority, needs review + reviewer, labels, checklist, save as template).
+- B6: Automations & templates screen: rules in plain words, on/off, delete, new automation; templates list + delete.
+- Server: the phone can now call board move, blocked-by, ask / answer a date change, project save / archive /
+  favourite, automations and templates; new feeds /api/m/projects, /api/m/projects/<id>, /api/m/tasks-dashboard,
+  /api/m/task-automations.
+- Website fix found on the way: saving project settings on the website unlinked the project's channel. Fixed.
+
+Not on the phone (website only for now):
+- Dashboard "Export CSV" (the in-app browser can't carry the phone's sign-in; needs a short-lived download link).
+- "Due time zone" picker (the phone uses your profile time zone, like the task screen).
+- "More options" from the chat attach "Task" tile (the full form can't post the task card into a chat without a
+  message yet).
+- Editing an existing automation (same as the website: create, on/off, delete).
+
 
 | # | Missing on the phone |
 |---|---|
