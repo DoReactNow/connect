@@ -24,6 +24,7 @@ import {
 } from "@connect/db/tasks";
 import type { AutomationRule, ChangeRequestType, Recurrence, TaskPriority, TaskStatus, TemplateData } from "@connect/db/schema";
 import { runChatEffects } from "@/lib/effects";
+import { canChangeProject, NO_PERMISSION } from "@/lib/permission-gates";
 import { localToUtc, taskAction, teamsAndPeople, type TaskCtx } from "@/lib/tasks";
 
 const actor = (ctx: TaskCtx) => ({ id: ctx.user.id, label: ctx.user.name || ctx.user.email });
@@ -242,7 +243,8 @@ export async function watchAction(id: string, on: boolean) {
 
 export async function saveProjectAction(input: { id?: string; name: string; description?: string; color?: string; visibility: "org" | "team" | "private"; teamId?: string | null; channelId?: string | null; memberIds?: string[]; fields?: { id: string; name: string; type: "text" | "number" | "select" | "date"; options?: string[] }[] }) {
   return taskAction(async ({ tx, ctx }) => {
-    if (ctx.role === "guest") throw new TaskError("Guests can't create projects", 403);
+    // New projects: "Create and manage projects" (Settings → Roles). Guests never get past taskAction ("Use tasks").
+    if (!input.id && !ctx.perms.has("manage_projects")) throw new TaskError(NO_PERMISSION.manage_projects, 403);
     const name = input.name.trim().slice(0, 80);
     if (!name) throw new TaskError("Give the project a name");
     if (input.visibility === "team" && !input.teamId) throw new TaskError("Pick the team that owns this project");
@@ -261,7 +263,7 @@ export async function saveProjectAction(input: { id?: string; name: string; desc
       const p = await tx.query.projects.findFirst({ where: eq(schema.projects.id, id) });
       if (!p) throw new TaskError("Project not found", 404);
       const me = await tx.query.projectMembers.findFirst({ where: and(eq(schema.projectMembers.projectId, id), eq(schema.projectMembers.userId, ctx.user.id)) });
-      if (!ctx.isAdmin && me?.role !== "admin" && p.createdBy !== ctx.user.id) throw new TaskError("Only project admins can change the project", 403);
+      if (!canChangeProject({ isOrgAdmin: ctx.isAdmin, isProjectAdmin: me?.role === "admin", isCreator: p.createdBy === ctx.user.id })) throw new TaskError("Only project admins can change the project", 403);
       await tx.update(schema.projects).set(values).where(eq(schema.projects.id, id));
     } else {
       const clash = await tx.query.projects.findFirst({ where: and(eq(schema.projects.organizationId, ctx.org.id), eq(schema.projects.name, name)) });
@@ -287,7 +289,7 @@ export async function archiveProjectAction(id: string, archived: boolean) {
     const p = await tx.query.projects.findFirst({ where: eq(schema.projects.id, id) });
     if (!p) throw new TaskError("Project not found", 404);
     const me = await tx.query.projectMembers.findFirst({ where: and(eq(schema.projectMembers.projectId, id), eq(schema.projectMembers.userId, ctx.user.id)) });
-    if (!ctx.isAdmin && me?.role !== "admin") throw new TaskError("Only project admins can archive", 403);
+    if (!canChangeProject({ isOrgAdmin: ctx.isAdmin, isProjectAdmin: me?.role === "admin", isCreator: p.createdBy === ctx.user.id })) throw new TaskError("Only project admins can archive", 403);
     await tx.update(schema.projects).set({ archivedAt: archived ? new Date() : null }).where(eq(schema.projects.id, id));
   });
 }
@@ -296,7 +298,7 @@ export async function archiveProjectAction(id: string, archived: boolean) {
 
 export async function saveAutomationAction(input: { id?: string; name: string; projectId?: string | null; rule: AutomationRule; enabled?: boolean }) {
   const r = await taskAction(async ({ tx, ctx }) => {
-    if (!["owner", "admin", "manager"].includes(ctx.role)) throw new TaskError("Only owners, admins and managers can set up automations", 403);
+    if (!ctx.perms.has("manage_automations")) throw new TaskError(NO_PERMISSION.manage_automations, 403); // Settings → Roles
     const name = input.name.trim().slice(0, 80) || "Automation";
     if (input.id) {
       await tx.update(schema.taskAutomations).set({ name, rule: input.rule, projectId: input.projectId || null, enabled: input.enabled ?? true }).where(eq(schema.taskAutomations.id, input.id));
@@ -310,7 +312,7 @@ export async function saveAutomationAction(input: { id?: string; name: string; p
 }
 export async function deleteAutomationAction(id: string) {
   return taskAction(async ({ tx, ctx }) => {
-    if (!["owner", "admin", "manager"].includes(ctx.role)) throw new TaskError("Not allowed", 403);
+    if (!ctx.perms.has("manage_automations")) throw new TaskError(NO_PERMISSION.manage_automations, 403);
     await tx.delete(schema.taskAutomations).where(eq(schema.taskAutomations.id, id));
   });
 }

@@ -1,14 +1,13 @@
 import { asc, eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
-import { apiAuth } from "@/lib/access";
+import { apiTasks } from "@/lib/tasks";
 
 export const dynamic = "force-dynamic";
 
-/** Automations + task templates on the phone (group B6): same lists as /tasks/automations. Owners, admins, managers. */
+/** Automations + task templates on the phone (group B6): same lists as /tasks/automations. "Set up task automations" (Settings → Roles). */
 export async function GET() {
-  const a = await apiAuth();
+  const a = await apiTasks(["manage_automations"]); // "Use tasks" + "Set up task automations" (Settings → Roles), else 403
   if (a instanceof Response) return a;
-  if (!["owner", "admin", "manager"].includes(a.role)) return Response.json({ error: "Only owners, admins and managers can manage automations" }, { status: 403 });
   const data = await withOrg(a.orgId, async (tx) => {
     const rules = await tx.select().from(schema.taskAutomations).where(eq(schema.taskAutomations.organizationId, a.orgId)).orderBy(asc(schema.taskAutomations.createdAt));
     const templates = await tx.select().from(schema.taskTemplates).where(eq(schema.taskTemplates.organizationId, a.orgId)).orderBy(asc(schema.taskTemplates.name));

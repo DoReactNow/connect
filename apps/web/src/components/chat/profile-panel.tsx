@@ -74,6 +74,7 @@ async function copy(text: string) {
 export function ProfilePanel({ userId, onClose, preview }: { userId: string; onClose: () => void; preview?: { name: string; image: string | null } }) {
   const router = useRouter();
   const chat = useChatMaybe();
+  const canTasks = chat?.can.tasks ?? true; // "Assign task" needs "Use tasks" (Settings → Roles)
   const { clock, locale } = useTimePrefs();
   const t = useT();
   const { socket } = useRealtime();
@@ -192,14 +193,14 @@ export function ProfilePanel({ userId, onClose, preview }: { userId: string; onC
         {isMe && !preview ? (
           <div className="mt-3.5 grid grid-cols-2 gap-2">
             <Link href="/settings/profile" className={`${btn.primary} h-9 gap-1.5 text-[13px]`}><Icon name="edit" size={15} />{t("chat.profile.editProfile")}</Link>
-            <button type="button" onClick={() => setAssign(true)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.profile.assign")}</button>
+            {canTasks && <button type="button" onClick={() => setAssign(true)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.profile.assign")}</button>}
           </div>
         ) : !preview ? (
-          <div className={`mt-3.5 grid gap-2 ${thirdAction ? "grid-cols-3" : "grid-cols-2"}`}>
+          <div className={`mt-3.5 grid gap-2 ${["grid-cols-1", "grid-cols-2", "grid-cols-3"][(thirdAction ? 1 : 0) + (canTasks ? 1 : 0)]}`}>
             <button type="button" disabled={pending} onClick={() => start(async () => { const r = await openDirectAction([userId]); if (r.ok) router.push(`/chat/${r.data.id}`); })} className={`${btn.primary} h-9 gap-1.5 text-[13px]`}>
               <Icon name="chat" size={15} strokeWidth={2} />{t("chat.profile.message")}
             </button>
-            <button type="button" onClick={() => setAssign(true)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.profile.assign")}</button>
+            {canTasks && <button type="button" onClick={() => setAssign(true)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.profile.assign")}</button>}
             {thirdAction}
           </div>
         ) : null}

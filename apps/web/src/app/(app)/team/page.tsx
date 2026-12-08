@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
 import { dashboardScope, dayBounds, lastActive, peopleStats } from "@connect/db/home";
 import { hiddenEmailIds, officeCards } from "@connect/db/people";
 import { Initials } from "@/components/home/avatar";
 import { card } from "@/components/ui";
 import { fmtDuration } from "@/lib/lead-stats";
-import { requireOrg } from "@/lib/session";
+import { requirePermission } from "@/lib/require-permission";
 import { userTimezone } from "@/lib/tasks";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { photosFor } from "@/lib/photos";
@@ -17,12 +16,12 @@ export const dynamic = "force-dynamic";
 /**
  * Manager dashboard (Phase 5): one row per person. Managers see their direct reports only (people in teams they
  * manage); owners and admins see everyone. Default rule — Amit to confirm (docs/PHASE5.md).
+ * Who may open it: "See the manager dashboards" (Settings → Roles); what it shows still depends on the role above.
  */
 export default async function TeamDashboard({ searchParams }: { searchParams: Promise<{ sort?: string; dept?: string }> }) {
   const { sort, dept } = await searchParams;
   const tr = await getT();
-  const { user, org, role } = await requireOrg();
-  if (!["owner", "admin", "manager"].includes(role)) redirect("/");
+  const { user, org, role, perms } = await requirePermission("view_dashboard");
   const db = getDb();
   const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
   const { scope, stats, tz, since, cards, hidden } = await withOrg(org.id, async (tx) => {
@@ -77,7 +76,7 @@ export default async function TeamDashboard({ searchParams }: { searchParams: Pr
           <h1 className="text-[22px] font-bold">Team dashboard</h1>
           <p className="text-[13px] text-text2">
             {scope.mode === "everyone" ? "Everyone in the organisation" : "Your direct reports"} · this week since {new Intl.DateTimeFormat("en-IN", { timeZone: tz, weekday: "short", day: "numeric", month: "short" }).format(since)}
-            {tasksOn && <> · <Link href="/tasks/dashboard" className="font-semibold text-brand-text">Task dashboard</Link></>}
+            {tasksOn && perms.has("use_tasks") && <> · <Link href="/tasks/dashboard" className="font-semibold text-brand-text">Task dashboard</Link></>}
             {leadsOn && <> · <Link href="/leads/dashboard" className="font-semibold text-brand-text">Leads dashboard</Link></>}
           </p>
         </div>

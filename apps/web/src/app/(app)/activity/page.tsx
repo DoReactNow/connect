@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { activityPreview, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
 import { and, eq, isNull } from "drizzle-orm";
 import { schema } from "@connect/db";
@@ -63,7 +64,10 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const { clock, locale: L } = await getTimePrefs(user.id);
   const t = await getT();
   const db = getDb();
-  const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
+  const [leadsFeature, tasksFeature, perms] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), permissionsOf(db, org.id, user.id)]);
+  // Settings → Roles: tasks only with "Use tasks", leads only with "Work on leads"
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const types = activityTypesFor(role, { leadsOn, tasksOn });
   // old links used ?tab=mentions|threads|leads — still work
   const tab = (sp.tab && types.includes(sp.tab as ActivityType) ? sp.tab : "all") as ActivityType;

@@ -1,7 +1,9 @@
 "use server";
 
 import { and, eq, isNull } from "drizzle-orm";
-import { audit, getDb, isAdminRole, schema, withOrg } from "@connect/db";
+import { audit, getDb, schema, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
+import { NO_PERMISSION } from "@/lib/permission-gates";
 import { newChatEffects, postBotMessage } from "@connect/db/chat";
 import { createApiKey, newSigningSecret, newWebhookToken, revokeApiKey, validWebhookUrl } from "@connect/db/integrations";
 import { sign } from "@connect/db/leads";
@@ -11,9 +13,10 @@ import { requireOrg } from "@/lib/session";
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };
 
+/** Settings → Roles "Manage integrations" (owners and admins always have it). */
 async function requireAdmin() {
   const ctx = await requireOrg();
-  if (!isAdminRole(ctx.role)) throw new Error("Only owners and admins can manage integrations");
+  if (!(await permissionsOf(getDb(), ctx.org.id, ctx.user.id)).has("manage_integrations")) throw new Error(NO_PERMISSION.manage_integrations);
   return ctx;
 }
 const appUrl = () => (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");

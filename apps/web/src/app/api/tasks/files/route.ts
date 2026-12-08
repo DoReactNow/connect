@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { schema, withOrg } from "@connect/db";
 import { canSeeTask, newTaskEffects, viewerFor } from "@connect/db/tasks";
-import { apiAuth } from "@/lib/access";
+import { apiTasks } from "@/lib/tasks";
 import { ALLOWED_MIME, MAX_FILE_BYTES } from "@/lib/chat";
 import { runTaskEffects } from "@/lib/effects";
 import { putFile } from "@/lib/storage";
@@ -20,7 +20,7 @@ function sniff(b: Uint8Array): string | null {
 
 /** Attach a file (≤ 2 MB, same rules as chat) to a task. */
 export async function POST(req: Request) {
-  const a = await apiAuth();
+  const a = await apiTasks(); // "Use tasks" (Settings → Roles), else 403
   if (a instanceof Response) return a;
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");

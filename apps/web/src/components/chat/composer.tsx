@@ -48,7 +48,7 @@ export function Composer({
   /** Thread replies: show "Also send to #channel" under the box. */
   alsoSendLabel?: string;
 }) {
-  const { me, people, names, teams, drafts, saveDraft } = useChat();
+  const { me, people, names, teams, drafts, saveDraft, can } = useChat();
   const t = useT();
   const [quote, setQuote] = useState<QuoteDetail | null>(null);
   const [alsoSend, setAlsoSend] = useState(false);
@@ -533,7 +533,7 @@ export function Composer({
         )}
         {!compact && tool("slash", t("message.composer.commands"), () => wrap(text ? "" : "/", ""))}
         <span className="flex-1" />
-        {!compact && tool("newtask", t("message.composer.taskFromMessage"), () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
+        {!compact && can.tasks && tool("newtask", t("message.composer.taskFromMessage"), () => onChange(text.startsWith("/task ") ? text : `/task ${text}`))}
         {!compact && sep}
         <div className="relative">
           <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setShowSchedule((v) => !v)} aria-label={t("message.composer.schedule")} title={t("message.composer.scheduleLater")} aria-expanded={showSchedule}

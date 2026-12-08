@@ -106,7 +106,7 @@ export function MessageItem({
   highlight?: boolean;
   readLabel?: string | null;
 }) {
-  const { me, people, names, isOrgAdmin, savedIds, toggleSaved } = useChat();
+  const { me, people, names, isOrgAdmin, can, savedIds, toggleSaved } = useChat();
   const [forwarding, setForwarding] = useState(false);
   const { clock, locale } = useTimePrefs();
   const t = useT();
@@ -464,7 +464,7 @@ export function MessageItem({
         )}
         {canQuoteWebMessage(m) && menuItem(t("message.quoteReply"), quoteIt)}
         {!inThread && onReply && menuItem(t("message.replyInThread"), () => onReply(m))}
-        {withQuickRow && m.kind === "text" && menuItem(t("message.createTask"), createTask)}
+        {withQuickRow && can.tasks && m.kind === "text" && menuItem(t("message.createTask"), createTask)}
         {menuItem(savedIds.has(m.id) ? t("message.removeFromSaved") : t("message.saveForLater"), () => { toggleSaved(m.id); setNotice(savedIds.has(m.id) ? t("message.removedFromSaved") : t("message.savedNotice")); })}
         {menuItem(t("message.forward"), () => setForwarding(true))}
         {!mine && menuItem(t("message.markUnread"), () => start(async () => {
@@ -478,13 +478,13 @@ export function MessageItem({
           {myReminder && <span className="truncate text-[11px] font-medium text-text2">{t("message.setForLower", { label: myReminder.label })}</span>}
           <Icon name="right" size={14} className="text-muted" />
         </button>
-        {menuItem(m.pinned ? t("message.unpin") : t("message.pin"), () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? t("message.couldntUnpin") : t("message.couldntPin")); }))}
+        {can.pin && menuItem(m.pinned ? t("message.unpin") : t("message.pin"), () => start(async () => { const r = await pinAction(m.id, !m.pinned); if (!r.ok) toast.error(r.error, m.pinned ? t("message.couldntUnpin") : t("message.couldntPin")); }))}
         {menuItem(t("message.copyLink"), () => void navigator.clipboard.writeText(`${location.origin}/chat/${m.conversationId}?m=${m.id}`).then(() => toast(t("message.linkCopied"), { tone: "success" }), () => toast(t("message.couldntCopyLink"), { tone: "error" })))}
         {m.kind === "text" && m.body && menuItem(t("message.copyText"), () => void navigator.clipboard.writeText(toComposer(m.body, names).text))}
         {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateEn"), () => translate("en"))}
         {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateHi"), () => translate("hi"))}
         {mine && m.kind === "text" && menuItem(t("message.editMessage"), () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
-        {(mine || isOrgAdmin) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
+        {(mine || isOrgAdmin || can.deleteAny) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
       </>
     )
   );
@@ -552,7 +552,7 @@ export function MessageItem({
                 {toolBtn("smile", t("message.react"), () => { syncPlacement(); setContextPos(null); setPicker((p) => !p); })}
                 {canQuoteWebMessage(m) && toolBtn("reply", t("message.quoteReply"), quoteIt)}
                 {!inThread && onReply && toolBtn("thread", t("message.replyInThread"), () => onReply(m))}
-                {m.kind === "text" && toolBtn("newtask", t("message.createTask"), createTask, (
+                {can.tasks && m.kind === "text" && toolBtn("newtask", t("message.createTask"), createTask, (
                   <span role="tooltip" className="pointer-events-none absolute -top-9 left-1/2 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg bg-text px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-surface group-hover/tb:flex">
                     {t("message.createTask")} <kbd className="rounded border border-surface/40 px-1 font-sans text-[11px]">T</kbd>
                   </span>

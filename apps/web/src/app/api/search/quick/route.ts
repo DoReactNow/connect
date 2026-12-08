@@ -1,4 +1,5 @@
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { plainText } from "@connect/db/chat";
 import { searchEverything } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
@@ -17,7 +18,10 @@ export async function GET(req: Request) {
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 100);
   if (q.length < 2) return Response.json({ messages: [], tasks: [], leads: [] });
   const db = getDb();
-  const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks")]);
+  const [leadsFeature, tasksFeature, perms] = await Promise.all([isFeatureOn(db, a.orgId, "leads"), isFeatureOn(db, a.orgId, "tasks"), permissionsOf(db, a.orgId, a.s.user.id)]);
+  // Settings → Roles: tasks only with "Use tasks", leads only with "Work on leads"
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const out = await withOrg(a.orgId, async (tx) => {
     const v = await viewerFor(tx, a.orgId, a.s.user.id, a.role);
     const r = await searchEverything(tx, a.orgId, v, { q }, { leadsOn, tasksOn });

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { listMyConversations, plainText } from "@connect/db/chat";
 import { dayBounds, searchEverything, type SearchType } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
@@ -35,7 +36,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const { clock, locale: L } = await getTimePrefs(user.id);
   const t = await getT();
   const db = getDb();
-  const [leadsOn, tasksOn] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks")]);
+  const [leadsFeature, tasksFeature, perms] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), permissionsOf(db, org.id, user.id)]);
+  // Settings → Roles: tasks only with "Use tasks", leads only with "Work on leads"
+  const tasksOn = tasksFeature && perms.has("use_tasks");
+  const leadsOn = leadsFeature && perms.has("use_leads");
   const q = (sp.q ?? "").slice(0, 200);
   const dateOk = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 

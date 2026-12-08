@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
+import { getDb, isFeatureOn, schema, withOrg } from "@connect/db";
+import { permissionsOf } from "@connect/db/people";
 import { API_SCOPES } from "@connect/db/schema";
 import { ActionButton, ActionForm } from "@/components/action-form";
 import { field } from "@/components/ui";
@@ -27,8 +28,8 @@ function ago(d: Date | null) {
 const day = (d: Date, tz: string) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: tz });
 
 export default async function ApiWebhooksPage() {
-  const { org, role, user } = await requireOrg();
-  if (!isAdminRole(role)) redirect("/settings/profile");
+  const { org, user } = await requireOrg();
+  if (!(await permissionsOf(getDb(), org.id, user.id)).has("manage_integrations")) redirect("/settings/profile"); // "Manage integrations"
   const tz = await getUserTz(user.id);
   const appUrl = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
   const sample = `curl -X POST <webhook URL> \\\n  -H "Content-Type: application/json" \\\n  -d '{"text":"Deploy #482 finished ✅"}'`;
