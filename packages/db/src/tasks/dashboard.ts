@@ -54,7 +54,9 @@ export async function dashboardData(tx: Tx, organizationId: string, v: Viewer, o
 
   // People in scope: everyone, or the manager's team members
   let peopleIds: string[] | null = null;
-  if (!seesAll(v)) peopleIds = (await tx.select({ u: schema.teamMembers.userId }).from(schema.teamMembers).where(inArray(schema.teamMembers.teamId, v.managedTeamIds.length ? v.managedTeamIds : ["00000000-0000-0000-0000-000000000000"]))).map((r) => r.u);
+  // A member given "See the manager dashboards" (Settings → Roles, 2026-12-09): the people in their own teams
+  const scopeTeams = v.role === "manager" ? v.managedTeamIds : v.teamIds;
+  if (!seesAll(v)) peopleIds = (await tx.select({ u: schema.teamMembers.userId }).from(schema.teamMembers).where(inArray(schema.teamMembers.teamId, scopeTeams.length ? scopeTeams : ["00000000-0000-0000-0000-000000000000"]))).map((r) => r.u);
   const load = await tx.execute<{ user_id: string; name: string; email: string; open: number; overdue: number; oldest: string | null; urgent_number: number | null; urgent_title: string | null; done_period: number }>(sql`
     select a.user_id, coalesce(nullif(u.name,''), u.email) as name, u.email,
       count(*) filter (where t.completed_at is null)::int as open,

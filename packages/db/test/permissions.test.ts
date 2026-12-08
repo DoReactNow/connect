@@ -41,8 +41,8 @@ test("guests never get guest-locked permissions — not from an override, not fr
   const g = builtinFor("guest", { grants: ["use_tasks", "use_leads", "pin_messages"], revokes: [] });
   assert.ok(g.has("pin_messages"));
   assert.ok(!g.has("use_tasks") && !g.has("use_leads"));
-  const c = resolvePermissions("guest", { grants: ["see_all_leads", "create_channels"], revokes: [] });
-  assert.ok(c.has("create_channels") && !c.has("see_all_leads"));
+  const c = resolvePermissions("guest", { grants: ["see_all_leads", "create_channels", "pin_messages"], revokes: [] });
+  assert.ok(c.has("pin_messages") && !c.has("see_all_leads") && !c.has("create_channels"));
 });
 
 test("custom roles start from the role as the organisation has it, then their own changes", () => {

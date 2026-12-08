@@ -524,7 +524,17 @@ export async function dashboardScope(tx: Tx, organizationId: string, userId: str
     const rows = await tx.select({ u: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, organizationId), sql`${schema.members.role} <> 'guest'`));
     return { mode: "everyone", userIds: rows.map((r) => r.u) };
   }
-  if (role !== "manager") return { mode: "none", userIds: [] };
+  if (role === "guest") return { mode: "none", userIds: [] };
+  if (role !== "manager") {
+    // A member given "See the manager dashboards" (Settings → Roles, 2026-12-09): the people in their own teams.
+    // Callers check the permission first.
+    const mates = await tx.execute<{ user_id: string }>(sql`
+      select distinct tm.user_id from team_members tm
+      join members mem on mem.user_id = tm.user_id and mem.organization_id = ${organizationId} and mem.role <> 'guest'
+      where tm.organization_id = ${organizationId} and tm.user_id <> ${userId}
+        and tm.team_id in (select t.team_id from team_members t where t.organization_id = ${organizationId} and t.user_id = ${userId})`);
+    return { mode: "reports", userIds: [...mates].map((r) => r.user_id) };
+  }
   const rows = await tx.execute<{ user_id: string }>(sql`
     select distinct tm.user_id from team_members tm
     join members mem on mem.user_id = tm.user_id and mem.organization_id = ${organizationId} and mem.role <> 'guest'

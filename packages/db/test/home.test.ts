@@ -150,13 +150,17 @@ test("Search respects private channels, guests and lead visibility", async () =>
   assert.ok(!off.types.includes("leads"));
 });
 
-test("Dashboard scope: managers see direct reports only; admins everyone (no guests); members nobody", async () => {
+test("Dashboard scope: managers see direct reports only; admins everyone (no guests); members their team-mates; guests nobody", async () => {
   const m = await withOrg(A, (tx) => dashboardScope(tx, A, mgr, "manager"));
   assert.deepEqual(m, { mode: "reports", userIds: [ana] });
   const a = await withOrg(A, (tx) => dashboardScope(tx, A, boss, "admin"));
   assert.equal(a.mode, "everyone");
   assert.deepEqual([...a.userIds].sort(), [ana, boss, kar, mgr].sort());
-  assert.deepEqual(await withOrg(A, (tx) => dashboardScope(tx, A, kar, "member")), { mode: "none", userIds: [] });
+  // A member only gets here with "See the manager dashboards" (Settings → Roles, 2026-12-09): their own teams' people
+  const ks = await withOrg(A, (tx) => dashboardScope(tx, A, kar, "member"));
+  assert.equal(ks.mode, "reports");
+  assert.ok(!ks.userIds.includes(kar) && !ks.userIds.includes(gue));
+  assert.deepEqual(await withOrg(A, (tx) => dashboardScope(tx, A, gue, "guest")), { mode: "none", userIds: [] });
   // a manager without teams has no reports
   await db.insert(schema.users).values({ id: `hu_m2_${run}`, name: "M2", email: `m2-${run}@t.test` });
   assert.deepEqual((await withOrg(A, (tx) => dashboardScope(tx, A, `hu_m2_${run}`, "manager"))).userIds, []);

@@ -26,7 +26,7 @@ export type PermissionKey = (typeof PERMISSION_KEYS)[number];
  * they're added to, no tasks or leads — depends on it); the Roles page shows those boxes locked for Guest.
  */
 export const PERMISSION_INFO: Record<PermissionKey, { group: "Chat" | "Work" | "Leads" | "Organisation"; label: string; desc: string; guests: boolean }> = {
-  create_channels: { group: "Chat", label: "Create channels", desc: "Start new public or private channels. Settings → Chat can still limit this to admins.", guests: true },
+  create_channels: { group: "Chat", label: "Create channels", desc: "Start new public or private channels. Settings → Chat can still limit this to admins.", guests: false },
   pin_messages: { group: "Chat", label: "Pin messages", desc: "Pin messages to the top of a channel.", guests: true },
   delete_any_message: { group: "Chat", label: "Delete anyone’s message", desc: "Remove other people’s messages, not just their own.", guests: false },
   use_tasks: { group: "Work", label: "Use tasks", desc: "Create, see and work on tasks (the Tasks area).", guests: false },
