@@ -191,7 +191,7 @@ export default function Tasks() {
         ) : null}
         {/* Views (website Tasks menu): counts of open tasks; Projects opens the projects list */}
         <View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={tr("taskViews.views")} contentContainerStyle={{ gap: 8, paddingHorizontal: Spacing.four, paddingBottom: Spacing.three }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={tr("taskViews.views")} contentContainerStyle={{ gap: 8, paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.three }}>
             <Chip label={tr("taskViews.my")} icon="inbox" count={count(nMy)} on={scope === "my"} onPress={() => switchScope("my")} />
             <Chip label={tr("taskViews.assignedByMe")} icon="send" count={count(nAssigned)} on={scope === "assigned_by_me"} onPress={() => switchScope("assigned_by_me")} />
             <Chip label={tr("taskViews.toReview")} icon="checks" count={count(nReview)} on={scope === "review"} onPress={() => switchScope("review")} />
