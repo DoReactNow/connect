@@ -4,7 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "@/components/icon";
-import { Avatar, CountBadge, OrgBadge } from "@/components/kit";
+import { Avatar, CountBadge, IconButton, OrgBadge } from "@/components/kit";
+import { CatchUpSummary } from "@/components/home/catch-up-summary";
+import { DigestCard, type DigestPrefs } from "@/components/home/digest-card";
+import { FollowedThreads, type FollowedThread } from "@/components/home/followed-threads";
+import { WeekStrip, type WeekDay } from "@/components/home/week-strip";
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { onBadgesChanged } from "@/lib/badges";
@@ -29,9 +33,10 @@ const ACTIONS: Record<string, TKey> = {
   "Lead past the reply limit": "home.actions.leadPast",
   "Lead reply limit is close": "home.actions.leadClose",
 };
-type HomeData = { tz: string; inbox: Item[]; due: Due[]; channels: { id: string; name: string | null; kind: string; unread: number; mentions: number }[] };
+// week / threads / ai / digest / lastMessageAt: phone parity C1 (2026-12-09) — older servers leave them out
+type HomeData = { tz: string; inbox: Item[]; due: Due[]; channels: { id: string; name: string | null; kind: string; unread: number; mentions: number; lastMessageAt?: number }[]; week?: WeekDay[]; threads?: FollowedThread[]; ai?: boolean; digest?: DigestPrefs };
 
-/** Home (design board "Mobile · Home"): greeting, Needs you, Due today, Catch up. */
+/** Home (design board "Mobile · Home"): greeting, Needs you, Due today, This week, Catch up (AI summary, ✕), Threads you follow, Daily digest. */
 export default function Home() {
   const c = useTheme();
   const { me } = useMe();
@@ -55,6 +60,8 @@ export default function Home() {
   useFocusEffect(useCallback(() => { void refresh(); void refreshCounts(); }, [refresh, refreshCounts]));
   useEffect(() => onBadgesChanged(() => void refreshCounts()), [refreshCounts]);
   const [done, setDone] = useState<Set<string>>(new Set());
+  // Catch up cards closed with ✕: hidden straight away, until the channel has newer messages (server keeps it)
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const tz = data?.tz ?? me?.timezone ?? "Asia/Kolkata";
   // Greeting and today's date follow the phone's own clock, like chat times (QA 2026-12-09: "Good afternoon · Tue, 8 Dec"
   // at 12:27 AM on 9 Dec in India for someone whose profile zone is US). Due dates still use the profile zone.
@@ -82,6 +89,15 @@ export default function Home() {
       { label: t("home.snooze3h"), onPress: () => void rpc("home.snooze", key, "3h").then(refresh).catch(snoozeFailed) },
       { label: t("home.snoozeTomorrow"), onPress: () => void rpc("home.snooze", key, "tomorrow").then(refresh).catch(snoozeFailed) },
     ]);
+  const dismiss = (id: string, lastMessageAt: number) => {
+    const k = `${id}:${lastMessageAt}`;
+    setDismissed((s) => new Set(s).add(k));
+    void rpc("home.dismissCatchUp", id, lastMessageAt).then(refresh, (e: unknown) => {
+      setDismissed((s) => { const n = new Set(s); n.delete(k); return n; });
+      Alert.alert(t("homeExtras.couldntDismiss"), e instanceof Error ? e.message : t("common.tryAgain"));
+    });
+  };
+  const channels = (data?.channels ?? []).filter((ch) => !dismissed.has(`${ch.id}:${ch.lastMessageAt ?? 0}`));
   const complete = async (taskId: string) => {
     setDone((s) => new Set(s).add(taskId));
     try {
@@ -193,21 +209,35 @@ export default function Home() {
             </View>
           )}
 
-          {(data?.channels.length ?? 0) > 0 && (
+          {me?.role !== "guest" && data?.week?.length ? (
+            <WeekStrip initial={data.week} tz={tz} now={now} card={card} overdue={due.filter((d) => d.dueAt && new Date(d.dueAt).getTime() < now).map((d) => ({ id: d.id, key: d.key, title: d.title, dueAt: d.dueAt, dueAllDay: d.dueAllDay, completedAt: d.completedAt }))} />
+          ) : null}
+
+          {channels.length > 0 && (
             <View style={card}>
               {head(t("home.catchUp"), 0)}
-              {data!.channels.map((ch, i) => (
-                <Pressable key={ch.id} onPress={() => router.push({ pathname: "/chat/[id]", params: { id: ch.id, title: `# ${ch.name}` } })} accessibilityRole="button" accessibilityLabel={`${ch.name}, ${t("common.nNew", { count: ch.unread })}${ch.mentions ? `, ${t("common.mentions", { count: ch.mentions })}` : ""}`} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
-                  <Icon name="hash" size={18} color={c.text2} strokeWidth={2} />
-                  <T size={16} weight="600" style={{ flex: 1 }} numberOfLines={1}>{ch.name}</T>
-                  <T size={13} tone="text2">{t("common.nNew", { count: ch.unread })}</T>
-
-                  {ch.mentions > 0 && <CountBadge n={ch.mentions} />}
-                </Pressable>
+              {channels.map((ch, i) => (
+                <View key={ch.id} style={{ paddingHorizontal: 16, paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: c.border }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                    <Pressable onPress={() => router.push({ pathname: "/chat/[id]", params: { id: ch.id, title: `# ${ch.name}` } })} accessibilityRole="button" accessibilityLabel={`${ch.name}, ${t("common.nNew", { count: ch.unread })}${ch.mentions ? `, ${t("common.mentions", { count: ch.mentions })}` : ""}`} style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 10 }}>
+                      <Icon name={ch.kind === "private" ? "lock" : "hash"} size={18} color={c.text2} strokeWidth={2} />
+                      <T size={16} weight="600" style={{ flex: 1 }} numberOfLines={1}>{ch.name}</T>
+                      <T size={13} tone="text2">{t("common.nNew", { count: ch.unread })}</T>
+                      {ch.mentions > 0 && <CountBadge n={ch.mentions} />}
+                    </Pressable>
+                    {/* ✕: hide this card until the channel has newer messages (phone parity C1) */}
+                    {ch.lastMessageAt != null ? <IconButton icon="x" size={32} label={t("homeExtras.dismissA11y", { name: `#${ch.name}` })} onPress={() => dismiss(ch.id, ch.lastMessageAt!)} /> : null}
+                  </View>
+                  {data?.ai ? <View style={{ paddingLeft: 28 }}><CatchUpSummary conversationId={ch.id} version={`${ch.unread}:${ch.lastMessageAt ?? 0}`} name={`#${ch.name}`} /></View> : null}
+                </View>
               ))}
               <View style={{ height: 6 }} />
             </View>
           )}
+
+          {data?.threads ? <FollowedThreads threads={data.threads} ai={!!data.ai} tz={tz} card={card} head={head(t("homeExtras.threads"), data.threads.length)} onChanged={() => void refresh()} /> : null}
+
+          {data?.digest ? <DigestCard prefs={data.digest} card={card} /> : null}
         </ScrollView>
       </SafeAreaView>
     </Screen>
