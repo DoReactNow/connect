@@ -9,6 +9,7 @@ delete user, office-lock fix for new staff, branded emails sent as "Connect" (de
   or an external group with a public link — needs a reviewer login; Claude can add a "Create reviewer login" button).
 - **Android:** share `builds/Connect-1.0.0-5.apk`. **Windows:** share `builds/Connect-Setup-0.3.5.exe` (updates itself).
 - **Mac:** install `builds/Connect-0.3.5-arm64.dmg` by hand.
+- **Microsoft Store (Windows):** waiting for Microsoft's company check; then reserve "JD Connect" (`docs/MICROSOFT_STORE.md`).
 - **Store build 5 (2026-12-09):** the phone shows the name **JD Connect** (Apple refuses "Connect" alone, error 90129). invite links (`https://app.jdconnect.in/invite/…`) open the app. They only open the app
   once the website with the app-link files is live. If Google Play signs the app ("Play App Signing"), Claude must add Play's
   fingerprint to `assetlinks.json`.
