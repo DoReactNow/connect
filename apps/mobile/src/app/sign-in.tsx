@@ -5,7 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PasswordReset } from "@/components/password-reset";
 import { Button, Field, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
-import { authClient } from "@/lib/auth-client";
+import * as Linking from "expo-linking";
+import { AUTH_SCHEME, authClient } from "@/lib/auth-client";
 import { KeyboardLift } from "@/components/keyboard-lift";
 import { API_URL } from "@/lib/config";
 
@@ -35,7 +36,8 @@ export default function SignIn() {
   const social = async (provider: "google" | "microsoft") => {
     setBusy(true);
     setError(null);
-    const r = await authClient.signIn.social({ provider, callbackURL: "/" });
+    // Back into the app through its own scheme (in.jdconnect.app:// from build 1.1.0; lib/auth-client.ts)
+    const r = await authClient.signIn.social({ provider, callbackURL: Linking.createURL("/", { scheme: AUTH_SCHEME }) });
     setBusy(false);
     if (r.error) setError(r.error.message ?? "Couldn't sign in — try your email instead.");
   };

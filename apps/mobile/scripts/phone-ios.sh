@@ -6,6 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+export CONNECT_CHANNEL="${CONNECT_CHANNEL:-preview}" # tester build: updates from the "preview" channel (app.config.js)
 TEAM="${TEAM:-YN5CZT6KW4}"
 DEVICE="${1:-}"
 if [ -z "$DEVICE" ]; then DEVICE=$(xcrun devicectl list devices 2>/dev/null | awk '/iPhone/ && /connected|available/ && !/simulated/ {for(i=1;i<=NF;i++) if ($i ~ /^[0-9A-F-]{25,}$/) {print $i; exit}}'); fi
