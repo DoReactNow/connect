@@ -5,10 +5,12 @@ import { emailTypoHint } from "@connect/db/csv";
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, type Role } from "@connect/db/roles";
 import { btn, field, fieldBase } from "@/components/ui";
 import { inviteEmails } from "../people-actions";
+import { useT } from "@/lib/i18n/client";
 
 /** Emails + role (+ team). Used in Members and in the create-organisation wizard. */
 /** `allowClient` adds "Client" (R2-6): someone outside the company, invited as a guest with an External badge. */
 export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary, allowClient, orgName }: { roles: readonly Role[]; teams?: { id: string; name: string }[]; onDone: (message: string) => void; submitLabel?: string; secondary?: React.ReactNode; allowClient?: boolean; orgName?: string }) {
+  const tr = useT();
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<Role | "client">("member");
   const [teamId, setTeamId] = useState("");
@@ -28,41 +30,41 @@ export function InviteForm({ roles, teams = [], onDone, submitLabel, secondary, 
         fd.set("teamId", role === "client" ? "" : teamId);
         start(async () => {
           const r = await inviteEmails(fd);
-          if (r.ok) { setEmails(""); onDone(r.message ?? "Invited."); }
+          if (r.ok) { setEmails(""); onDone(r.message ?? tr("admin.invite.invited")); }
           else setError(r.error);
         });
       }}
     >
-      <label htmlFor="invite-emails" className="mb-1.5 block text-[13px] font-semibold">Email addresses</label>
+      <label htmlFor="invite-emails" className="mb-1.5 block text-[13px] font-semibold">{tr("admin.invite.emails")}</label>
       <textarea id="invite-emails" rows={4} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder={"priya@company.com, ravi@company.com"} className={`${field} py-2 text-sm`} />
-      <p className="mt-1 text-[12px] text-text2">Separate with commas or new lines. They’ll get an email with a link; they sign in with a code — no password needed.</p>
+      <p className="mt-1 text-[12px] text-text2">{tr("admin.invite.separate")}</p>
       {typos.map((t) => (
-        <p key={t.e} className="mt-1 text-[12px] text-warning">“{t.e}” looks like a typo — did you mean {t.hint}?</p>
+        <p key={t.e} className="mt-1 text-[12px] text-warning">{tr("admin.invite.typo", { email: t.e, hint: t.hint })}</p>
       ))}
       <div className="mt-3 flex flex-wrap gap-3">
         <label className="flex flex-col gap-1 text-[13px] font-semibold">
-          Invite as
+          {tr("admin.invite.inviteAs")}
           <select value={role} onChange={(e) => setRole(e.target.value as Role | "client")} className={`${fieldBase} h-10 text-sm font-normal`}>
             {roles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-            {allowClient && <option value="client">Client (outside {orgName ?? "the company"})</option>}
+            {allowClient && <option value="client">{tr("admin.invite.client", { org: orgName ?? tr("admin.invite.theCompany") })}</option>}
           </select>
         </label>
         {teams.length > 0 && role !== "client" && (
           <label className="flex flex-col gap-1 text-[13px] font-semibold">
-            Team (optional)
+            {tr("admin.invite.team")}
             <select value={teamId} onChange={(e) => setTeamId(e.target.value)} className={`${fieldBase} h-10 text-sm font-normal`}>
-              <option value="">No team</option>
+              <option value="">{tr("admin.invite.noTeam")}</option>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
         )}
       </div>
-      <p className="mt-1 text-[12px] text-text2">{role === "client" ? `A customer or partner. They only see the channels and messages you add them to — never the people list, tasks or leads. Everyone sees an “External” badge next to their name.` : ROLE_DESCRIPTIONS[role]}</p>
+      <p className="mt-1 text-[12px] text-text2">{role === "client" ? tr("admin.invite.clientDesc") : ROLE_DESCRIPTIONS[role]}</p>
       {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         {secondary}
         <button type="submit" disabled={pending || !list.length} className={`${btn.primary} h-10 px-4 text-sm`}>
-          {pending ? "Sending…" : (submitLabel ?? `Send ${list.length || ""} invite${list.length === 1 ? "" : "s"}`)}
+          {pending ? tr("admin.invite.sending") : (submitLabel ?? (list.length ? tr("admin.invite.send", { count: list.length }) : tr("admin.invite.sendNone")))}
         </button>
       </div>
     </form>

@@ -87,6 +87,7 @@ export const messageEn = {
   composer: {
     team: "team",
     notifyEveryone: "notify everyone",
+    taskInMainChat: "Task {key} created — its card is in the main chat",
     uploading: "uploading…",
     tooBig: "{size} MB — the limit is 2 MB",
     networkError: "Network error",
@@ -353,6 +354,7 @@ export const messageHi: Shape<typeof messageEn> = {
   composer: {
     team: "टीम",
     notifyEveryone: "सबको सूचना",
+    taskInMainChat: "टास्क {key} बन गया — उसका कार्ड मुख्य चैट में है",
     uploading: "अपलोड हो रहा है…",
     tooBig: "{size} MB — सीमा 2 MB है",
     networkError: "नेटवर्क की गड़बड़ी",

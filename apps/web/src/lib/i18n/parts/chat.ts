@@ -29,6 +29,9 @@ export const chatEn = {
   muteFailed: "Couldn’t mute — try again",
   unmuteFailed: "Couldn’t unmute — try again",
   sidebar: {
+    markAllRead: "Mark all as read",
+    markAllReadTitle: { one: "Mark {count} chat as read?", other: "Mark {count} chats as read?" },
+    markAllReadFailed: { one: "{count} chat couldn’t be marked read. Try again.", other: "{count} chats couldn’t be marked read. Try again." },
     title: "Chats",
     newChannel: "New channel",
     newMessage: "New message",
@@ -117,6 +120,8 @@ export const chatEn = {
   },
   conv: {
     newMessages: "New messages",
+    jumpToNewest: "Jump to newest",
+    newBelow: { one: "{count} new message", other: "{count} new messages" },
     seen: "Read",
     sent: "Sent",
     seenBy: "Read by {count}",
@@ -186,6 +191,7 @@ export const chatEn = {
   },
   thread: {
     title: "Thread",
+    deleted: "This thread was deleted",
     close: "Close thread",
     following: "Following",
     follow: "Follow",
@@ -211,6 +217,8 @@ export const chatEn = {
     members: "Members ({count})",
     admin: "admin",
     remove: "Remove",
+    removeTitle: "Remove {name}?",
+    removeBody: "They won’t see new messages here. You can add them again later.",
     defaultChannel: "Default channel (everyone joins automatically)",
     unarchiveTitle: "Unarchive this channel?",
     unarchive: "Unarchive",
@@ -368,6 +376,9 @@ export const chatHi: Shape<typeof chatEn> = {
   muteFailed: "म्यूट नहीं हो पाया — फिर कोशिश करें",
   unmuteFailed: "अनम्यूट नहीं हो पाया — फिर कोशिश करें",
   sidebar: {
+    markAllRead: "सब पढ़ा हुआ करें",
+    markAllReadTitle: { one: "{count} चैट को पढ़ा हुआ करें?", other: "{count} चैट को पढ़ा हुआ करें?" },
+    markAllReadFailed: { one: "{count} चैट पढ़ा हुआ नहीं हो पाया। फिर कोशिश करें।", other: "{count} चैट पढ़ा हुआ नहीं हो पाए। फिर कोशिश करें।" },
     title: "चैट",
     newChannel: "नया चैनल",
     newMessage: "नया मैसेज",
@@ -456,6 +467,8 @@ export const chatHi: Shape<typeof chatEn> = {
   },
   conv: {
     newMessages: "नए मैसेज",
+    jumpToNewest: "सबसे नए पर जाएँ",
+    newBelow: { one: "{count} नया मैसेज", other: "{count} नए मैसेज" },
     seen: "पढ़ लिया",
     sent: "भेजा गया",
     seenBy: "{count} ने पढ़ा",
@@ -525,6 +538,7 @@ export const chatHi: Shape<typeof chatEn> = {
   },
   thread: {
     title: "थ्रेड",
+    deleted: "यह थ्रेड हटा दिया गया",
     close: "थ्रेड बंद करें",
     following: "फ़ॉलो कर रहे हैं",
     follow: "फ़ॉलो करें",
@@ -550,6 +564,8 @@ export const chatHi: Shape<typeof chatEn> = {
     members: "सदस्य ({count})",
     admin: "एडमिन",
     remove: "हटाएँ",
+    removeTitle: "{name} को हटाएँ?",
+    removeBody: "वे यहाँ नए मैसेज नहीं देख पाएँगे। आप उन्हें बाद में फिर जोड़ सकते हैं।",
     defaultChannel: "डिफ़ॉल्ट चैनल (हर कोई अपने-आप जुड़ता है)",
     unarchiveTitle: "यह चैनल अनआर्काइव करें?",
     unarchive: "अनआर्काइव करें",

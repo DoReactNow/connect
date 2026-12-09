@@ -17,19 +17,24 @@ import { InviteLinkPanel } from "../(app)/settings/members/invite-link";
 import { inviteEmails } from "../(app)/settings/people-actions";
 import { checkSlug, createOrgAction } from "./actions";
 import { hasFullName, joinName } from "@connect/shared";
+import { useT } from "@/lib/i18n/client";
 
-const STEPS = ["Organisation", "Template", "Invite", "Get the apps"] as const;
+const STEPS = ["org", "template", "invite", "apps"] as const;
 const TEMPLATE_ICON: Record<OrgTemplate, IconName> = { sales: "flag", support: "help", engineering: "code", hr: "users", general: "chat", empty: "plus" };
+// [saved value (English), label key]
 const INDUSTRIES = [
-  "Auto parts & dealers", "Software & IT services", "Retail & e-commerce", "Manufacturing", "Healthcare", "Education", "Finance & insurance",
-  "Real estate", "Logistics & transport", "Hospitality & travel", "Marketing & agencies", "Professional services", "Non-profit", "Other",
-];
+  ["Auto parts & dealers", "autoParts"], ["Software & IT services", "software"], ["Retail & e-commerce", "retail"], ["Manufacturing", "manufacturing"],
+  ["Healthcare", "healthcare"], ["Education", "education"], ["Finance & insurance", "finance"], ["Real estate", "realEstate"],
+  ["Logistics & transport", "logistics"], ["Hospitality & travel", "hospitality"], ["Marketing & agencies", "marketing"],
+  ["Professional services", "professional"], ["Non-profit", "nonProfit"], ["Other", "other"],
+] as const;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Board OrgWizard: brand circles with a ring on the current step, lines between them. */
 function Stepper({ step }: { step: number }) {
+  const tr = useT();
   return (
-    <ol className="mb-8 flex items-center" aria-label={`Step ${step + 1} of 4`}>
+    <ol className="mb-8 flex items-center" aria-label={tr("auth.org.stepOf", { n: step + 1 })}>
       {STEPS.map((s, i) => {
         const done = i < step;
         const cur = i === step;
@@ -38,7 +43,7 @@ function Stepper({ step }: { step: number }) {
             <span aria-hidden className={`flex h-7 w-7 flex-none items-center justify-center rounded-full text-[13px] font-bold ${done || cur ? "bg-brand text-on-brand" : "bg-hover text-text2"} ${cur ? "shadow-[0_0_0_4px_var(--c-tint)]" : ""}`}>
               {done ? <Icon name="check" size={14} strokeWidth={3} /> : i + 1}
             </span>
-            <span className={`hidden text-[13px] whitespace-nowrap sm:inline ${cur ? "font-bold text-text" : done ? "font-semibold text-text" : "font-semibold text-text2"}`}>{s}</span>
+            <span className={`hidden text-[13px] whitespace-nowrap sm:inline ${cur ? "font-bold text-text" : done ? "font-semibold text-text" : "font-semibold text-text2"}`}>{tr(`auth.org.steps.${s}`)}</span>
             {i < STEPS.length - 1 && <span aria-hidden className={`mx-2 h-0.5 flex-1 rounded ${done ? "bg-brand" : "bg-border"}`} />}
           </li>
         );
@@ -50,6 +55,7 @@ function Stepper({ step }: { step: number }) {
 type Created = { id: string; slug: string; name: string; generalChannelId: string };
 
 export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; appUrl: string; appOrigin: string }) {
+  const tr = useT();
   const router = useRouter();
   const [step, setStep] = useState(0);
   useEffect(() => { window.scrollTo(0, 0); }, [step]); // each step starts at the top on phones
@@ -80,8 +86,8 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
   const pickLogo = (f: File | undefined) => {
     setError(null);
     if (!f) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return setError("Logo must be a PNG, JPG or WebP image.");
-    if (f.size > 200_000) return setError("Logo must be under 200 KB.");
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return setError(tr("auth.org.logoType"));
+    if (f.size > 200_000) return setError(tr("auth.org.logoSize"));
     const r = new FileReader();
     r.onload = () => setLogo(String(r.result));
     r.readAsDataURL(f);
@@ -108,77 +114,77 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
         <div className="mb-7 flex items-center">
           <Logo size={28} />
           <span className="flex-1" />
-          <span className="tnum text-[13px] text-text2">Step {step + 1} of 4</span>
+          <span className="tnum text-[13px] text-text2">{tr("auth.org.stepOf", { n: step + 1 })}</span>
         </div>
         <Stepper step={step} />
 
         {step === 0 && (
           <section>
-            <h1 className="text-[22px] leading-7 font-bold">Tell us about your organisation</h1>
-            <p className="mt-0.5 text-[13px] text-text2">You can change all of this later in Settings.</p>
+            <h1 className="text-[22px] leading-7 font-bold">{tr("auth.org.s1Title")}</h1>
+            <p className="mt-0.5 text-[13px] text-text2">{tr("auth.org.s1Sub")}</p>
             <div className="mt-6 flex flex-col gap-6 sm:flex-row">
               <div className="flex flex-none flex-col items-center gap-2 sm:w-[120px]">
                 <label className="flex h-24 w-24 cursor-pointer flex-col items-center justify-center gap-1.5 overflow-hidden rounded-[22px] border-2 border-dashed border-border2 bg-well text-[12px] font-semibold text-text2 hover:border-brand focus-within:border-brand">
-                  {logo ? <img src={logo} alt="Logo preview" className="h-full w-full object-cover" /> : <><Icon name="image" size={22} />Upload logo</>}
-                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => pickLogo(e.target.files?.[0])} aria-label={logo ? "Change logo" : "Upload logo"} />
+                  {logo ? <img src={logo} alt={tr("auth.org.logoPreview")} className="h-full w-full object-cover" /> : <><Icon name="image" size={22} />{tr("auth.org.uploadLogo")}</>}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => pickLogo(e.target.files?.[0])} aria-label={logo ? tr("auth.org.changeLogo") : tr("auth.org.uploadLogo")} />
                 </label>
-                <span className="text-center text-[11px] text-muted">PNG, JPG or WebP, square, under 200 KB · optional</span>
-                {logo && <button type="button" onClick={() => setLogo(null)} className="text-[12px] font-semibold text-text2 hover:text-text">Remove</button>}
+                <span className="text-center text-[11px] text-muted">{tr("auth.org.logoHint")}</span>
+                {logo && <button type="button" onClick={() => setLogo(null)} className="text-[12px] font-semibold text-text2 hover:text-text">{tr("common.remove")}</button>}
               </div>
               <div className="flex min-w-0 flex-1 flex-col gap-4">
                 {needsName && (
                   <div className="grid grid-cols-2 gap-3">
                     <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-                      Your first name
+                      {tr("auth.org.yourFirstName")}
                       <input value={myFirst} onChange={(e) => setMyFirst(e.target.value)} autoComplete="given-name" placeholder="Amit" maxLength={30} className={`${field} h-10 text-sm font-normal`} />
                     </label>
                     <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-                      Last name
+                      {tr("auth.welcome.lastName")}
                       <input value={myLast} onChange={(e) => setMyLast(e.target.value)} autoComplete="family-name" placeholder="Srivastav" maxLength={30} className={`${field} h-10 text-sm font-normal`} />
                     </label>
                   </div>
                 )}
                 <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-                  Organisation name
+                  {tr("auth.org.orgName")}
                   <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Acme Traders" className={`${field} h-10 text-sm font-normal`} autoFocus={!needsName} />
                 </label>
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="slug" className="text-[13px] font-semibold">Your Connect address</label>
+                  <label htmlFor="slug" className="text-[13px] font-semibold">{tr("auth.org.address")}</label>
                   <div className="flex h-10 items-center gap-2 rounded-[10px] border border-border bg-well px-3 text-[14px] focus-within:border-brand">
                     <Icon name="link" size={15} className="text-muted" />
                     <span className="text-text2">{host}/</span>
                     <input id="slug" value={effectiveSlug} onChange={(e) => { setSlugEdited(true); setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); }} maxLength={40} className="h-full min-w-0 flex-1 bg-transparent font-bold outline-none" aria-describedby="slug-state" />
-                    {slugState?.ok && <Pill tone="success" small><Icon name="check" size={11} strokeWidth={3} />Available</Pill>}
+                    {slugState?.ok && <Pill tone="success" small><Icon name="check" size={11} strokeWidth={3} />{tr("auth.org.available")}</Pill>}
                   </div>
                   <p id="slug-state" className="min-h-4 text-[12px] text-danger">{slugState && !slugState.ok ? slugState.problem : ""}</p>
                 </div>
                 <fieldset className="flex flex-col gap-2">
-                  <legend className="mb-2 text-[13px] font-semibold">Team size</legend>
-                  <div role="group" aria-label="Team size" className="flex flex-wrap gap-2">
+                  <legend className="mb-2 text-[13px] font-semibold">{tr("auth.org.teamSize")}</legend>
+                  <div role="group" aria-label={tr("auth.org.teamSize")} className="flex flex-wrap gap-2">
                     {TEAM_SIZES.map((t) => (
                       <button key={t} type="button" aria-pressed={teamSize === t} onClick={() => setTeamSize(t)} className={`h-[34px] rounded-full px-3.5 text-[13px] font-semibold ${teamSize === t ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>{t}</button>
                     ))}
                   </div>
                 </fieldset>
                 <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-                  <span>Industry <span className="font-normal text-text2">(optional)</span></span>
+                  <span>{tr("auth.org.industry")} <span className="font-normal text-text2">({tr("common.optional")})</span></span>
                   <select value={industry} onChange={(e) => setIndustry(e.target.value)} className={`${field} h-10 text-sm font-normal`}>
-                    <option value="">Choose…</option>
-                    {INDUSTRIES.map((i) => <option key={i} value={i}>{i}</option>)}
+                    <option value="">{tr("auth.org.choose")}</option>
+                    {INDUSTRIES.map(([v, k]) => <option key={v} value={v}>{tr(`auth.org.industries.${k}`)}</option>)}
                   </select>
                 </label>
               </div>
             </div>
             {error && <p role="alert" className="mt-3 text-[13px] text-danger">{error}</p>}
-            {foot(<Link href="/" className={`${btn.ghost} h-10 px-4 text-sm`}>Cancel</Link>, <button type="button" disabled={!step1ok} onClick={() => setStep(1)} className={`${btn.primary} h-10 px-5 text-sm`}>Continue</button>)}
+            {foot(<Link href="/" className={`${btn.ghost} h-10 px-4 text-sm`}>{tr("common.cancel")}</Link>, <button type="button" disabled={!step1ok} onClick={() => setStep(1)} className={`${btn.primary} h-10 px-5 text-sm`}>{tr("auth.signIn.continue")}</button>)}
           </section>
         )}
 
         {step === 1 && (
           <section>
-            <h1 className="text-[22px] leading-7 font-bold">Pick a starting template</h1>
-            <p className="mt-0.5 text-[13px] text-text2">{created ? `${created.name} is already set up with the ${ORG_TEMPLATES[template].label} template — rename or delete channels any time.` : "We’ll create these channels and projects. Delete or rename anything later."}</p>
-            <div role="radiogroup" aria-label="Template" className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <h1 className="text-[22px] leading-7 font-bold">{tr("auth.org.s2Title")}</h1>
+            <p className="mt-0.5 text-[13px] text-text2">{created ? tr("auth.org.s2Created", { org: created.name, template: ORG_TEMPLATES[template].label }) : tr("auth.org.s2Sub")}</p>
+            <div role="radiogroup" aria-label={tr("auth.org.template")} className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {(Object.keys(ORG_TEMPLATES) as OrgTemplate[]).map((k) => {
                 const t = ORG_TEMPLATES[k];
                 const on = template === k;
@@ -198,7 +204,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
                     </span>
                     <span className="text-[12px] leading-[18px] text-text2">
                       {t.channels.map((c) => `#${c}`).join(", ")}
-                      {t.projects.length > 0 && <> · {t.projects.length === 1 ? "Project" : "Projects"}: {t.projects.join(", ")}</>}
+                      {t.projects.length > 0 && <> · {tr("auth.org.projects", { count: t.projects.length })}: {t.projects.join(", ")}</>}
                     </span>
                   </button>
                 );
@@ -206,11 +212,11 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
             </div>
             {error && <p role="alert" className="mt-3 text-[13px] text-danger">{error}</p>}
             {foot(
-              <button type="button" disabled={Boolean(created)} onClick={() => setStep(0)} className={`${btn.ghost} h-10 px-4 text-sm`}>Back</button>,
+              <button type="button" disabled={Boolean(created)} onClick={() => setStep(0)} className={`${btn.ghost} h-10 px-4 text-sm`}>{tr("common.back")}</button>,
               created ? (
-                <button type="button" onClick={() => setStep(2)} className={`${btn.primary} h-10 px-5 text-sm`}>Continue</button>
+                <button type="button" onClick={() => setStep(2)} className={`${btn.primary} h-10 px-5 text-sm`}>{tr("auth.signIn.continue")}</button>
               ) : (
-                <button type="button" disabled={pending} onClick={create} className={`${btn.primary} h-10 px-5 text-sm`}>{pending ? "Creating…" : "Create organisation"}</button>
+                <button type="button" disabled={pending} onClick={create} className={`${btn.primary} h-10 px-5 text-sm`}>{pending ? tr("auth.org.creating") : tr("auth.org.createOrg")}</button>
               ),
             )}
           </section>
@@ -220,31 +226,31 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
 
         {step === 3 && created && (
           <section>
-            <h1 className="text-[22px] leading-7 font-bold">Get Connect everywhere</h1>
-            <p className="mt-0.5 text-[13px] text-text2">The web app works today. Windows and Linux apps are in beta; the phone apps are coming to the stores.</p>
+            <h1 className="text-[22px] leading-7 font-bold">{tr("auth.org.s4Title")}</h1>
+            <p className="mt-0.5 text-[13px] text-text2">{tr("auth.org.s4Sub")}</p>
             <div className="mt-5 flex flex-col gap-5 md:flex-row">
               <div className="grid flex-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="flex flex-col justify-center gap-1.5 rounded-[14px] bg-tint p-4">
-                  <strong className="text-[14px] text-brand-text">Web</strong>
-                  <span className="text-[12px] text-text2">{host} — you’re using it now</span>
+                  <strong className="text-[14px] text-brand-text">{tr("auth.org.web")}</strong>
+                  <span className="text-[12px] text-text2">{tr("auth.org.webSub", { host })}</span>
                 </div>
-                <AppCard name="Android" sub="Google Play" icon="phone" note="Coming to stores soon" />
-                <AppCard name="iPhone" sub="App Store" icon="phone" note="Coming to stores soon" />
-                <AppCard name="Windows" sub="Windows 10 and later · ask Connect support for the installer" icon="monitor" note="Beta" tone="info" />
-                <AppCard name="Linux" sub="Ubuntu and Debian · ask Connect support for the installer" icon="monitor" note="Beta" tone="info" />
-                <AppCard name="macOS" sub="Apple silicon & Intel" icon="monitor" note="Coming soon" />
+                <AppCard name="Android" sub="Google Play" icon="phone" note={tr("auth.org.storesSoon")} />
+                <AppCard name="iPhone" sub="App Store" icon="phone" note={tr("auth.org.storesSoon")} />
+                <AppCard name="Windows" sub={tr("auth.org.windowsSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
+                <AppCard name="Linux" sub={tr("auth.org.linuxSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
+                <AppCard name="macOS" sub={tr("auth.org.macSub")} icon="monitor" note={tr("auth.org.comingSoon")} />
               </div>
               <div className="flex flex-none flex-col items-center gap-2.5 rounded-[14px] border border-border p-[18px] text-center md:w-[200px]">
                 <div className="rounded-[10px] border border-border p-2.5" style={{ background: tokens.color.light.surface }}>
-                  <QRCodeSVG value={appOrigin} size={120} fgColor={tokens.color.light.text} bgColor={tokens.color.light.surface} title="QR code: open Connect on your phone" />
+                  <QRCodeSVG value={appOrigin} size={120} fgColor={tokens.color.light.text} bgColor={tokens.color.light.surface} title={tr("auth.org.qrTitle")} />
                 </div>
-                <span className="text-[13px] font-semibold">Scan to open Connect on your phone</span>
-                <span className="text-[12px] text-text2">Opens {host} — add it to your home screen until the apps are in the stores</span>
+                <span className="text-[13px] font-semibold">{tr("auth.org.scan")}</span>
+                <span className="text-[12px] text-text2">{tr("auth.org.opens", { host })}</span>
               </div>
             </div>
             {foot(
-              <button type="button" onClick={() => setStep(2)} className={`${btn.ghost} h-10 px-4 text-sm`}>Back</button>,
-              <button type="button" onClick={() => { router.push(`/chat/${created.generalChannelId}`); router.refresh(); }} className={`${btn.primary} h-10 px-5 text-sm`}>Go to Connect</button>,
+              <button type="button" onClick={() => setStep(2)} className={`${btn.ghost} h-10 px-4 text-sm`}>{tr("common.back")}</button>,
+              <button type="button" onClick={() => { router.push(`/chat/${created.generalChannelId}`); router.refresh(); }} className={`${btn.primary} h-10 px-5 text-sm`}>{tr("common.goToConnect")}</button>,
             )}
           </section>
         )}
@@ -268,6 +274,7 @@ function AppCard({ name, sub, icon, note, tone }: { name: string; sub: string; i
 
 /** Step 3 (board OrgWizard3): email chips with typo warnings, role, a dashed CSV card. */
 function InviteStep({ orgName, onBack, onNext }: { orgName: string; onBack: () => void; onNext: () => void }) {
+  const tr = useT();
   const [emails, setEmails] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<Role>("member");
@@ -295,32 +302,32 @@ function InviteStep({ orgName, onBack, onNext }: { orgName: string; onBack: () =
       const r = await inviteEmails(fd);
       if (r.ok) {
         setEmails([]);
-        setSent(r.message ?? "Invited.");
+        setSent(r.message ?? tr("admin.invite.invited"));
       } else setError(r.error);
     });
   };
 
   return (
     <section>
-      <h1 className="text-[22px] leading-7 font-bold">Invite your teammates</h1>
-      <p className="mt-0.5 text-[13px] text-text2">{orgName} is ready. Connect works best with your whole team. You only pay for people who are active.</p>
+      <h1 className="text-[22px] leading-7 font-bold">{tr("auth.org.s3Title")}</h1>
+      <p className="mt-0.5 text-[13px] text-text2">{tr("auth.org.s3Sub", { org: orgName })}</p>
       {sent && <p role="status" className="mt-3 text-[13px] text-success">{sent}</p>}
       {csv ? (
         <div className="mt-5">
           <CsvImport onDone={(m) => { setSent(m); setCsv(false); }} />
-          <button type="button" onClick={() => setCsv(false)} className="mt-3 text-[13px] font-semibold text-brand-text">Type emails instead</button>
+          <button type="button" onClick={() => setCsv(false)} className="mt-3 text-[13px] font-semibold text-brand-text">{tr("auth.org.typeEmails")}</button>
         </div>
       ) : (
         <>
           <div className="mt-5 flex flex-col gap-1.5">
-            <label htmlFor="inv" className="text-[13px] font-semibold">Email addresses</label>
+            <label htmlFor="inv" className="text-[13px] font-semibold">{tr("admin.invite.emails")}</label>
             <div className="flex min-h-[84px] flex-wrap content-start gap-1.5 rounded-md border border-border2 bg-surface p-2 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint" onClick={() => document.getElementById("inv")?.focus()}>
               {emails.map((e) => {
                 const warn = !EMAIL_RE.test(e) || emailTypoHint(e);
                 return (
                   <span key={e} className={`inline-flex h-7 items-center gap-1.5 rounded-full pr-1.5 pl-2.5 text-[13px] font-semibold ${warn ? "bg-danger-tint text-danger" : "bg-tint text-brand-text"}`}>
                     {e}
-                    <button type="button" aria-label={`Remove ${e}`} onClick={() => setEmails((c) => c.filter((x) => x !== e))} className="flex hover:opacity-70"><Icon name="x" size={13} strokeWidth={2} /></button>
+                    <button type="button" aria-label={tr("auth.org.removeEmail", { email: e })} onClick={() => setEmails((c) => c.filter((x) => x !== e))} className="flex hover:opacity-70"><Icon name="x" size={13} strokeWidth={2} /></button>
                   </span>
                 );
               })}
@@ -334,17 +341,17 @@ function InviteStep({ orgName, onBack, onNext }: { orgName: string; onBack: () =
                 }}
                 onBlur={() => commit(draft)}
                 onPaste={(e) => { e.preventDefault(); commit(draft + " " + e.clipboardData.getData("text")); }}
-                placeholder={emails.length ? "Add more, separated by commas" : "priya@company.com, ravi@company.com"}
+                placeholder={emails.length ? tr("auth.org.addMore") : "priya@company.com, ravi@company.com"}
                 className="h-7 min-w-[200px] flex-1 bg-transparent text-[14px] outline-none"
               />
             </div>
-            {typos.map((t) => <span key={t.e} className="text-[12px] text-danger">“{t.e}” looks like a typo — did you mean {t.hint}?</span>)}
-            {bad.filter((e) => !emailTypoHint(e)).map((e) => <span key={e} className="text-[12px] text-danger">“{e}” isn’t an email address.</span>)}
-            <span className="text-[12px] text-text2">They’ll get an email with a link and sign in with a code — no password needed.</span>
+            {typos.map((t) => <span key={t.e} className="text-[12px] text-danger">{tr("admin.invite.typo", { email: t.e, hint: t.hint })}</span>)}
+            {bad.filter((e) => !emailTypoHint(e)).map((e) => <span key={e} className="text-[12px] text-danger">{tr("auth.org.notEmail", { email: e })}</span>)}
+            <span className="text-[12px] text-text2">{tr("auth.org.codeNote")}</span>
           </div>
           <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:gap-2.5">
             <div className="flex flex-col gap-1.5 sm:w-[200px] sm:shrink-0">
-              <label htmlFor="inv-role" className="text-[13px] font-semibold">Invite as</label>
+              <label htmlFor="inv-role" className="text-[13px] font-semibold">{tr("admin.invite.inviteAs")}</label>
               <select id="inv-role" value={role} onChange={(e) => setRole(e.target.value as Role)} className={`${fieldBase} h-10 text-sm`}>
                 {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </select>
@@ -357,19 +364,19 @@ function InviteStep({ orgName, onBack, onNext }: { orgName: string; onBack: () =
           </div>
           <div className="mt-[18px] flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border2 p-3.5">
             <Icon name="users" size={20} className="text-text2" />
-            <span className="min-w-0 flex-1 text-[13px] text-text2">Adding a whole team? Upload a CSV with name, email, role and team.</span>
-            <button type="button" onClick={() => setCsv(true)} className={`${btn.secondary} h-9 px-3.5 text-[13px]`}><Icon name="upload" size={16} />Upload CSV</button>
+            <span className="min-w-0 flex-1 text-[13px] text-text2">{tr("auth.org.csvCard")}</span>
+            <button type="button" onClick={() => setCsv(true)} className={`${btn.secondary} h-9 px-3.5 text-[13px]`}><Icon name="upload" size={16} />{tr("auth.org.uploadCsv")}</button>
           </div>
         </>
       )}
       {error && <p role="alert" className="mt-3 text-[13px] text-danger">{error}</p>}
       <div className="mt-7 flex flex-wrap items-center gap-2 border-t border-border pt-5">
-        <button type="button" onClick={onBack} className={`${btn.ghost} h-10 px-4 text-sm`}>Back</button>
+        <button type="button" onClick={onBack} className={`${btn.ghost} h-10 px-4 text-sm`}>{tr("common.back")}</button>
         <span className="flex-1" />
-        <button type="button" onClick={onNext} className={`${btn.ghost} h-10 px-4 text-sm`}>{sent ? "Continue" : "Skip for now"}</button>
+        <button type="button" onClick={onNext} className={`${btn.ghost} h-10 px-4 text-sm`}>{sent ? tr("auth.signIn.continue") : tr("auth.org.skip")}</button>
         {!csv && (
           <button type="button" disabled={pending || !good.length} onClick={send} className={`${btn.primary} h-10 px-5 text-sm`}>
-            {pending ? "Sending…" : `Send ${good.length || ""} invite${good.length === 1 ? "" : "s"}`}
+            {pending ? tr("admin.invite.sending") : good.length ? tr("admin.invite.send", { count: good.length }) : tr("admin.invite.sendNone")}
           </button>
         )}
       </div>

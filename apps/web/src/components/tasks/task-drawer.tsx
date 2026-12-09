@@ -86,7 +86,13 @@ export function TaskDrawer() {
     if (key) void load();
   }, [version, key, load]);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && key && openTask(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !key || e.defaultPrevented) return;
+      // Typing in the title or description: leaving the field saves it (onBlur), so blur before closing (QA P1-6)
+      const el = document.activeElement as HTMLElement | null;
+      if (el && el.closest("aside") && /^(INPUT|TEXTAREA)$/.test(el.tagName)) el.blur();
+      openTask(null);
+    };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [key, openTask]);
@@ -189,8 +195,17 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
     let body = comment.trim();
     if (!body) return;
     for (const p of [...people.values()].sort((a, b) => b.name.length - a.name.length)) body = body.split(`@${p.name}`).join(`<@${p.id}>`);
+    const typed = comment;
     setComment("");
-    run(() => commentAction(t.id, body));
+    start(async () => {
+      setError(null);
+      const r = await commentAction(t.id, body);
+      if (!r.ok) {
+        setError(r.error ?? tr("tasks.failed"));
+        setComment((now) => now || typed); // don't lose what was written
+      }
+      await reload();
+    });
   };
   const when = (iso: string) => {
     const dt = new Date(iso);
@@ -235,7 +250,10 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => title.trim() && title !== t.title && patch({ title })}
+          onBlur={() => {
+            if (!title.trim()) setTitle(t.title); // a task needs a title: emptied → back to the saved one
+            else if (title !== t.title) patch({ title });
+          }}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
           aria-label={tr("tasks.fieldTitle")}
           className="-mx-1.5 w-[calc(100%+12px)] rounded-[10px] bg-transparent px-1.5 py-0.5 text-[22px] leading-7 font-bold outline-none hover:bg-hover focus:bg-well"
@@ -521,7 +539,7 @@ function DrawerBody({ d, reload }: { d: TaskDetail; reload: () => Promise<void> 
             </ol>
             <div className="mt-3 flex items-center gap-2 rounded-xl border border-border2 py-1 pr-1 pl-3 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint">
               <label htmlFor="cmt" className="sr-only">{tr("tasks.comment")}</label>
-              <input id="cmt" value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendComment(); } }} placeholder={tr("tasks.commentPh")} className="h-[34px] min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none" />
+              <input id="cmt" value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendComment(); } }} placeholder={tr("tasks.commentPh")} className="h-[34px] min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none" />
               <button type="button" aria-label={tr("tasks.sendComment")} disabled={!comment.trim() || pending} onClick={sendComment} className="inline-flex h-8 w-[34px] flex-none items-center justify-center rounded-[10px] bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-50"><Icon name="send" size={14} strokeWidth={2} /></button>
             </div>
           </Section>

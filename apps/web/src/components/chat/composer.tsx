@@ -90,6 +90,11 @@ export function Composer({
     return () => document.removeEventListener("mousedown", close);
   }, [showPlus]);
   const ta = useRef<HTMLTextAreaElement>(null);
+  // Touch screens (pointer: coarse) have no Shift+Enter, so Enter adds a line there and the Send button sends
+  const touch = useRef(false);
+  useEffect(() => {
+    touch.current = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
 
@@ -229,15 +234,15 @@ export function Composer({
   }
 
   async function send() {
-    // "/task Call Sarah @Ravi tomorrow 10am" → creates a task and posts its card here
-    if (/^\/task\s+\S/i.test(text) && !threadRootId) {
+    // "/task Call Sarah @Ravi tomorrow 10am" → creates a task and posts its card here (from a thread: in the main chat)
+    if (/^\/task\s+\S/i.test(text)) {
       const line = text.replace(/^\/task\s+/i, "");
       setText("");
       const r = await quickAddAction(line, { conversationId });
       if (!r.ok) {
         setText(text);
         setError(r.error);
-      }
+      } else if (threadRootId) toast(t("message.composer.taskInMainChat", { key: r.data.key }), { tone: "success" });
       return;
     }
     const ready = uploads.filter((u) => u.state === "done").map((u) => u.id!);
@@ -321,6 +326,13 @@ export function Composer({
     void reloadScheduled();
   }
 
+  /** Puts text where the cursor is (or over the selection), e.g. an emoji from the picker. */
+  function insertAtCursor(insert: string) {
+    const el = ta.current;
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length;
+    onChange(text.slice(0, a) + insert + text.slice(b));
+    requestAnimationFrame(() => { el?.focus(); const pos = a + insert.length; el?.setSelectionRange(pos, pos); });
+  }
   /** Wraps the selection in a markdown marker (or inserts text at the cursor) — the formatting the renderer supports. */
   function wrap(before: string, after = before) {
     const el = ta.current;
@@ -452,9 +464,14 @@ export function Composer({
             if (e.key === "ArrowDown") return e.preventDefault(), setSel((s) => (s + 1) % candidates.length);
             if (e.key === "ArrowUp") return e.preventDefault(), setSel((s) => (s - 1 + candidates.length) % candidates.length);
             if (e.key === "Enter" || e.key === "Tab") return e.preventDefault(), choose(candidates[sel]!);
-            if (e.key === "Escape") return setMention(null);
+            if (e.key === "Escape") return e.preventDefault(), setMention(null);
           }
-          if (e.key === "Escape" && quote) return setQuote(null);
+          if (e.key === "Escape" && quote) return e.preventDefault(), setQuote(null);
+          // ⌘B / ⌘I (Ctrl on Windows): bold / italic, like the formatting bar
+          if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key.toLowerCase() === "b" || e.key.toLowerCase() === "i")) {
+            e.preventDefault();
+            return wrap(e.key.toLowerCase() === "b" ? "**" : "_");
+          }
           // ↑ in an empty box: edit my last message here (like Slack)
           if (e.key === "ArrowUp" && !text && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
             const own = document.querySelectorAll<HTMLElement>(`[data-own-msg="${conversationId}:${threadRootId ?? "main"}"]`);
@@ -480,6 +497,8 @@ export function Composer({
             return;
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // Phones and tablets (touch screen): Enter is a new line, the Send button sends
+            if (touch.current) return;
             e.preventDefault();
             void send();
           }
@@ -507,7 +526,7 @@ export function Composer({
         )}
         <div className="relative">
           {tool("smile", t("message.composer.emoji"), () => setShowEmoji((s) => !s))}
-          {showEmoji && <EmojiPicker className="absolute bottom-full left-0 mb-1" onClose={() => setShowEmoji(false)} onPick={(em) => { setText((t) => t + em); setShowEmoji(false); ta.current?.focus(); }} />}
+          {showEmoji && <EmojiPicker className="absolute bottom-full left-0 mb-1" onClose={() => setShowEmoji(false)} onPick={(em) => { insertAtCursor(em); setShowEmoji(false); }} />}
         </div>
         {features.gifs && (
           <div className="relative">

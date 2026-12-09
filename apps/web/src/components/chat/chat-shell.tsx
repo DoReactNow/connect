@@ -10,8 +10,10 @@ import { useRealtime } from "../realtime-provider";
 import { NewConversationDialog } from "./new-conversation";
 import { useTimePrefs } from "@/components/time-prefs";
 import { fmtTime, type Clock } from "@/lib/time-format";
+import { calendarDaysBetween } from "./chat-time";
+import { LoadError } from "./load-error";
 import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
-import { createSectionAction, deleteSectionAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
+import { createSectionAction, deleteSectionAction, markReadAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
 import { confirmDialog, promptDialog } from "@/components/dialog";
 import { toast } from "@/components/toast";
 import { ScheduledFilter, useScheduledCount } from "./scheduled-filter";
@@ -131,7 +133,7 @@ export function StatusDot({ dot, size = 9, ring = "border-surface", className = 
   const fill = dot === "online" ? "bg-online" : dot === "busy" || dot === "dnd" ? "bg-busy" : dot === "idle" ? "bg-surface" : dot === "invisible" ? "bg-surface" : "bg-offline";
   const inner = dot === "idle" ? "border-away" : "border-offline";
   return (
-    <span aria-label={dotLabel(dot)} className={`inline-flex items-center justify-center rounded-full border-2 ${ring} ${fill} ${className}`} style={{ width: size, height: size }}>
+    <span role="img" aria-label={dotLabel(dot)} className={`inline-flex items-center justify-center rounded-full border-2 ${ring} ${fill} ${className}`} style={{ width: size, height: size }}>
       {hollow && <span className={`rounded-full border-2 ${inner}`} style={{ width: Math.max(4, size - 4), height: Math.max(4, size - 4) }} />}
       {(dot === "dnd" || dot === "busy") && <span className="rounded-[1px] bg-surface" style={{ width: Math.max(3, size * 0.45), height: Math.max(1.5, size * 0.14) }} />}
     </span>
@@ -420,14 +422,15 @@ type Filter = "all" | "unread" | "mentions" | "dms" | "threads" | "saved" | "sch
 type ThreadItem = { rootId: string; conversationId: string; conversationName: string; body: string; newCount: number; authors: { id: string; name: string }[]; lastReplyAt: string; url: string };
 type SetupStep = { key: string; label: string; done: boolean; action: string; href: string };
 
-function when(iso: string | null, clock: Clock, locale = "en-IN") {
+/** Chat-list time, in the person's own time zone (same on the server and in the browser). */
+function when(iso: string | null, clock: Clock, locale = "en-IN", tz?: string) {
   if (!iso) return "";
   const d = new Date(iso), now = new Date();
-  if (d.toDateString() === now.toDateString()) return fmtTime(d, clock, undefined, locale);
-  const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return tNow("common.yesterday");
-  if (now.getTime() - d.getTime() < 6 * 86400000) return d.toLocaleDateString(locale, { weekday: "short" });
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  const days = calendarDaysBetween(d, now, tz);
+  if (days <= 0) return fmtTime(d, clock, tz, locale);
+  if (days === 1) return tNow("common.yesterday");
+  if (days < 7) return d.toLocaleDateString(locale, { timeZone: tz, weekday: "short" });
+  return d.toLocaleDateString(locale, { timeZone: tz, day: "numeric", month: "short" });
 }
 
 /** "typing…" in the chat list: joins the rooms of the 10 most recent direct messages and groups. */
@@ -532,15 +535,25 @@ type SavedItem = { message: ChatMessagePayload; conversation: { id: string; name
 /** Sidebar "Saved" filter: messages saved for later, newest first. Open one or remove it. */
 function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
   const { names, me, savedIds, toggleSaved } = useChat();
-  const { clock, locale } = useTimePrefs();
+  const { clock, locale, tz } = useTimePrefs();
   const t = useT();
   const [items, setItems] = useState<SavedItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const key = [...savedIds].join(",");
   useEffect(() => {
     let live = true;
-    void fetch("/api/chat/saved", { cache: "no-store" }).then(async (r) => r.ok && live && setItems(((await r.json()) as { items: SavedItem[] }).items));
+    setFailed(false);
+    void fetch("/api/chat/saved", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const list = ((await r.json()) as { items: SavedItem[] }).items;
+        if (live) setItems(list);
+      })
+      .catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [key]);
+  }, [key, attempt]);
+  if (!items && failed) return <LoadError className="px-2 pt-6" onRetry={() => setAttempt((n) => n + 1)} />;
   if (!items) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("common.loading")}</p>;
   if (!items.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("chat.saved.empty")}</p>;
   const where = (c: SavedItem["conversation"]) => (c.kind === "channel" || c.kind === "private" ? `#${c.name}` : t("chat.saved.directMessage"));
@@ -548,11 +561,11 @@ function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
     <ul className="flex flex-col gap-0.5 pt-2">
       {items.map(({ message: m, conversation }) => (
         <li key={m.id} className="group relative">
-          <button type="button" onClick={() => onOpen(`/chat/${conversation.id}?m=${m.threadRootId ?? m.id}`)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 pr-8 text-left hover:bg-hover">
+          <button type="button" onClick={() => onOpen(`/chat/${conversation.id}?m=${m.id}`)} className="flex w-full flex-col gap-1 rounded-[10px] px-2 py-2 pr-8 text-left hover:bg-hover">
             <span className="flex items-center gap-1.5 text-[12px] text-text2">
               <Icon name="star" size={13} className="text-warning" />
               <span className="flex-1 truncate font-semibold">{where(conversation)} · {m.authorId === me.id ? t("common.you") : (names.get(m.authorId ?? "") ?? t("chat.someone"))}</span>
-              <span className="tnum text-[11px] text-muted">{when(m.createdAt, clock, locale)}</span>
+              <span className="tnum text-[11px] text-muted">{when(m.createdAt, clock, locale, tz)}</span>
             </span>
             <span className="line-clamp-2 text-[13px] text-text">{m.body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${names.get(id) ?? t("chat.someoneLower")}`).replace(/[*_~`]/g, "") || (m.attachments.length ? `📎 ${m.attachments.map((a) => a.name).join(", ")}` : t("chat.saved.message"))}</span>
           </button>
@@ -566,14 +579,22 @@ function SavedList({ onOpen }: { onOpen: (url: string) => void }) {
 
 function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   const { people } = useChat();
-  const { clock, locale } = useTimePrefs();
+  const { clock, locale, tz } = useTimePrefs();
   const t = useT();
   const { socket } = useRealtime();
   const [threads, setThreads] = useState<ThreadItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    void fetch("/api/chat/threads", { cache: "no-store" }).then(async (r) => r.ok && live && setThreads(((await r.json()) as { threads: ThreadItem[] }).threads));
+    setFailed(false);
+    void fetch("/api/chat/threads", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const list = ((await r.json()) as { threads: ThreadItem[] }).threads;
+        if (live) setThreads(list);
+      })
+      .catch(() => live && setFailed(true));
     return () => { live = false; };
   }, [tick]);
   useEffect(() => {
@@ -582,6 +603,7 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
     socket.on(RealtimeEvent.ChatMessage, on);
     return () => { socket.off(RealtimeEvent.ChatMessage, on); };
   }, [socket]);
+  if (!threads && failed) return <LoadError className="px-2 pt-6" onRetry={() => setTick((n) => n + 1)} />;
   if (!threads) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("common.loading")}</p>;
   if (!threads.length) return <p className="px-2 pt-6 text-center text-[13px] text-muted">{t("chat.threads.empty")}</p>;
   return (
@@ -592,7 +614,7 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
             <span className="flex items-center gap-1.5 text-[12px] text-text2">
               <Icon name="thread" size={13} className="text-muted" />
               <span className="flex-1 truncate font-semibold">{th.conversationName}</span>
-              <span className="tnum text-[11px] text-muted">{when(th.lastReplyAt, clock, locale)}</span>
+              <span className="tnum text-[11px] text-muted">{when(th.lastReplyAt, clock, locale, tz)}</span>
             </span>
             <span className="line-clamp-2 text-[13px] text-text">{th.body || t("chat.threads.thread")}</span>
             <span className="flex items-center gap-2">
@@ -603,6 +625,31 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Chats list header: mark every unread chat read (Slack's "Mark all as read"), with the existing per-chat action. */
+function MarkAllRead() {
+  const { conversations, markLocallyRead } = useChat();
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const unread = conversations.filter((c) => c.unread > 0 || c.mentions > 0);
+  if (!unread.length) return null;
+  const run = async () => {
+    if (busy || !(await confirmDialog({ title: t("chat.sidebar.markAllReadTitle", { count: unread.length }), confirmLabel: t("chat.sidebar.markAllRead") }))) return;
+    setBusy(true);
+    let failed = 0;
+    for (const c of unread) {
+      const r = await markReadAction(c.id, c.last_seq).catch(() => null);
+      if (r?.ok) markLocallyRead(c.id, c.last_seq);
+      else failed++;
+    }
+    setBusy(false);
+    if (failed) toast(t("chat.sidebar.markAllReadFailed", { count: failed }), { tone: "error" });
+  };
+  return (
+    <button type="button" onClick={() => void run()} disabled={busy} aria-label={t("chat.sidebar.markAllRead")} title={t("chat.sidebar.markAllRead")}
+      className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text disabled:opacity-50"><Icon name="checks" size={18} /></button>
   );
 }
 
@@ -686,7 +733,7 @@ export function openNewConversation(mode: "channel" | "dm") {
 function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string) => void }) {
   const router = useRouter();
   const { conversations, me, names, people, canCreateChannels, pinnedConvs, savedIds, sections, refresh } = useChat();
-  const { clock, locale } = useTimePrefs();
+  const { clock, locale, tz } = useTimePrefs();
   const t = useT();
   const groupLabel: Record<string, string> = { Pinned: t("chat.sidebar.pinned"), Chats: t("chat.sidebar.allChats") };
   const presenceOf = usePresenceOf();
@@ -795,7 +842,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
         <span className="flex min-w-0 flex-1 flex-col gap-px">
           <span className="flex items-baseline gap-1.5">
             <span className={`flex-1 truncate text-[14px] ${c.muted && !bold ? "text-text2" : "text-text"} ${bold ? "font-bold" : "font-semibold"}`}>{title}</span>
-            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? t("chat.sidebar.now") : when(c.last_message_at, clock, locale)}</span>
+            <span className={`tnum text-[11px] ${bold ? "font-bold text-brand-text" : "font-medium text-muted"}`}>{typing ? t("chat.sidebar.now") : when(c.last_message_at, clock, locale, tz)}</span>
           </span>
           <span data-conv-preview className="flex items-center gap-1.5">
             <span className={`flex-1 truncate text-[13px] ${bold ? "text-text" : "text-text2"}`}>
@@ -812,6 +859,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
         <h2 className="flex-1 text-[18px] leading-6 font-bold">{t("chat.sidebar.title")}</h2>
+        <MarkAllRead />
         {canCreateChannels && (
           <button type="button" onClick={() => setDialog("channel")} aria-label={t("chat.sidebar.newChannel")} title={t("chat.sidebar.newChannel")} className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="hash" size={18} /></button>
         )}

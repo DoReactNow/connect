@@ -6,10 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { useT } from "@/lib/i18n/client";
 
 const RESEND_AFTER = 45;
 
 export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next?: string }) {
+  const tr = useT();
   const router = useRouter();
   const [email, setEmail] = useState(fromUrl);
   useEffect(() => {
@@ -62,24 +64,28 @@ export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next
   async function verify(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!/^\d{6}$/.test(code)) return setError("Enter the 6-digit code from the email.");
+    if (!/^\d{6}$/.test(code)) return setError(tr("auth.verify.enterCode"));
     tried.current = code;
     setBusy(true);
     const { data, error } = await authClient.signIn.emailOtp({ email, otp: code });
     if (error) {
       setBusy(false);
-      return setError(error.message?.toLowerCase().includes("expired") ? "That code has expired. Send a new one." : "That code is not right. Check the email and try again.");
+      return setError(error.message?.toLowerCase().includes("expired") ? tr("auth.verify.expired") : tr("auth.verify.wrong"));
     }
     if (data && "twoFactorRedirect" in data) return router.replace(`/sign-in/two-factor?next=${encodeURIComponent(next)}`); // two-step sign-in
     router.replace(next);
     router.refresh();
   }
 
+  const [resending, setResending] = useState(false);
   async function resend() {
+    if (resending) return; // a double click sent two codes (the first one then stopped working)
     setError(null);
+    setResending(true);
     const { error } = await authClient.emailOtp.sendVerificationOtp({ email, type: "sign-in" });
-    if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute." : "Could not resend the code.");
-    setInfo("A new code is on its way.");
+    setResending(false);
+    if (error) return setError(error.status === 429 ? tr("auth.verify.tooMany") : tr("auth.verify.couldNotResend"));
+    setInfo(tr("auth.verify.newCodeSent"));
     setWait(RESEND_AFTER);
   }
 
@@ -88,23 +94,23 @@ export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next
 
   return (
     <>
-      <Link href={next !== "/" ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} className={`${btn.ghost} -ml-2 h-8 gap-1 px-2 text-[13px] text-text2`}><Icon name="right" size={15} className="rotate-180" />Back</Link>
+      <Link href={next !== "/" ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} className={`${btn.ghost} -ml-2 h-8 gap-1 px-2 text-[13px] text-text2`}><Icon name="right" size={15} className="rotate-180" />{tr("common.back")}</Link>
       <div className="mt-[18px] flex h-12 w-12 items-center justify-center rounded-[14px] bg-tint text-brand-text"><Icon name="mail" size={22} /></div>
-      <h1 className="mt-[18px] mb-1.5 text-[24px] leading-[30px] font-bold">Check your email</h1>
+      <h1 className="mt-[18px] mb-1.5 text-[24px] leading-[30px] font-bold">{tr("auth.verify.title")}</h1>
       <p className="text-[13px] leading-[19px] text-text2">
-        We sent a 6-digit code to <strong className="font-semibold text-text">{email}</strong>. It expires in 10 minutes.
+        {tr("auth.verify.sentPre")} <strong className="font-semibold text-text">{email}</strong>{tr("auth.verify.sentPost")}
       </p>
 
       <form ref={form} onSubmit={verify} className="mt-6" noValidate>
         <fieldset className="m-0 border-0 p-0">
-          <legend className="sr-only">Verification code</legend>
+          <legend className="sr-only">{tr("auth.verify.legend")}</legend>
           <div className="flex justify-between gap-2" onPaste={(e) => { const t = e.clipboardData.getData("text"); if (/\d/.test(t)) { e.preventDefault(); fill(t.replace(/\D/g, "").length >= 6 ? 0 : Math.max(0, boxes.current.findIndex((b) => b === document.activeElement)), t); } }}>
             {Array.from({ length: 6 }, (_, i) => (
               <input
                 key={i}
                 ref={(el) => { boxes.current[i] = el; }}
                 id={i === 0 ? "code" : undefined}
-                aria-label={`Digit ${i + 1}`}
+                aria-label={tr("auth.verify.digit", { n: i + 1 })}
                 inputMode="numeric"
                 pattern="[0-9]*"
                 autoComplete={i === 0 ? "one-time-code" : "off"}
@@ -131,18 +137,18 @@ export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next
         {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
         {info && !error && <p role="status" className="mt-2 text-[13px] text-success">{info}</p>}
         <button type="submit" disabled={busy || !/^\d{6}$/.test(code)} className={`${btn.primary} mt-5 h-11 w-full text-sm`}>
-          {busy ? "Verifying…" : "Verify"}
+          {busy ? tr("auth.verify.verifying") : tr("auth.verify.verify")}
         </button>
       </form>
 
       <p className="mt-4 text-center text-[13px] text-text2">
-        Didn’t get it?{" "}
+        {tr("auth.verify.didntGet")}{" "}
         {wait > 0 ? (
-          <span className="tnum">Resend in {mm}:{ss}</span>
+          <span className="tnum">{tr("auth.verify.resendIn", { time: `${mm}:${ss}` })}</span>
         ) : (
-          <button type="button" onClick={resend} className="font-semibold text-brand-text hover:underline">Resend code</button>
+          <button type="button" onClick={resend} disabled={resending} className="font-semibold text-brand-text hover:underline disabled:opacity-50">{tr("auth.verify.resend")}</button>
         )}{" "}
-        · <Link href="/sign-in" className="font-semibold text-brand-text hover:underline">Use a different email</Link>
+        · <Link href={next !== "/" ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} className="font-semibold text-brand-text hover:underline">{tr("auth.verify.differentEmail")}</Link>
       </p>
     </>
   );

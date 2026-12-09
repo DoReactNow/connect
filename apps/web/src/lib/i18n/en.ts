@@ -13,6 +13,8 @@ import { messageEn } from "./parts/message";
 import { tasksEn } from "./parts/tasks";
 import { leadsEn } from "./parts/leads";
 import { settingsEn } from "./parts/settings";
+import { authEn } from "./parts/auth";
+import { adminEn } from "./parts/admin";
 
 export const en = {
   common: commonEn,
@@ -28,4 +30,6 @@ export const en = {
   tasks: tasksEn,
   leads: leadsEn,
   settings: settingsEn,
+  auth: authEn,
+  admin: adminEn,
 };

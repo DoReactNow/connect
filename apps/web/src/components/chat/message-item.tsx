@@ -52,8 +52,8 @@ export function plainLine(body: string, names: Map<string, string>) {
 }
 
 /** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
-export function timeOf(iso: string, clock: Clock = "12h") {
-  return fmtTime(iso, clock, undefined, dateLocale(langNow()));
+export function timeOf(iso: string, clock: Clock = "12h", tz?: string, locale?: string) {
+  return fmtTime(iso, clock, tz, locale ?? dateLocale(langNow()));
 }
 export function ago(iso: string) {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -108,7 +108,7 @@ export function MessageItem({
 }) {
   const { me, people, names, isOrgAdmin, can, savedIds, toggleSaved } = useChat();
   const [forwarding, setForwarding] = useState(false);
-  const { clock, locale } = useTimePrefs();
+  const { clock, locale, tz } = useTimePrefs();
   const t = useT();
   const presenceOf = usePresenceOf();
   const [editing, setEditing] = useState(false);
@@ -198,7 +198,7 @@ export function MessageItem({
     };
   }, [contextPos]);
   const [error, setError] = useState<string | null>(null);
-  const [, start] = useTransition();
+  const [savingEdit, start] = useTransition();
   // Round 2: edit history, file preview, translation (only for me, never saved)
   const { features } = useChatExtras();
   const [history, setHistory] = useState(false);
@@ -219,9 +219,18 @@ export function MessageItem({
       <div id={`m-${m.id}`} className="my-2 flex items-center justify-center gap-2 px-4 text-[13px] text-text2">
         <Icon name="userplus" size={15} className="text-muted" />
         <span>{systemText(m, names, t)}</span>
-        <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
+        <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock, tz, locale)}</span>
       </div>
     );
+
+  const saveEdit = () => {
+    const { picked } = toComposer(m.body, names);
+    start(async () => {
+      const r = await editMessageAction(m.id, toStorage(draft, picked));
+      if (!r.ok) setError(r.error);
+      else setEditing(false);
+    });
+  };
 
   const react = (emoji: string) => start(async () => { setPicker(false); const r = await reactAction(m.id, emoji); if (!r.ok) setError(r.error); });
 
@@ -260,7 +269,7 @@ export function MessageItem({
     <div role="link" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }}
       onKeyDown={(e) => { if (e.key === "Enter") location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }} title={t("message.openOriginal")} className={`mb-1.5 cursor-pointer flex max-w-[480px] flex-col items-start gap-1 rounded-lg border-l-[3px] py-1.5 pr-2.5 pl-2.5 text-left ${mine ? "border-on-brand/70 bg-on-brand/15 text-on-brand" : "border-border2 bg-hover text-text"}`}>
       <span className={`text-[11px] font-semibold ${mine ? "text-on-brand/85" : "text-text2"}`}>{t("message.forwardedFrom", { from: fwd.from })}</span>
-      <span className="text-[12px] font-bold">{names.get(fwd.authorId ?? "") ?? t("message.someone")} <span className={`font-normal ${mine ? "text-on-brand/80" : "text-muted"}`}>· {new Date(fwd.createdAt).toLocaleDateString(locale, { day: "numeric", month: "short" })}</span></span>
+      <span className="text-[12px] font-bold">{names.get(fwd.authorId ?? "") ?? t("message.someone")} <span className={`font-normal ${mine ? "text-on-brand/80" : "text-muted"}`}>· {new Date(fwd.createdAt).toLocaleDateString(locale, { timeZone: tz, day: "numeric", month: "short" })}</span></span>
       {fwd.text && <span className="text-[13px] leading-5"><MessageText body={fwd.text} names={names} me={me.id} /></span>}
       {fwd.files?.length ? <span className={`text-[12px] ${mine ? "text-on-brand/85" : "text-text2"}`}>📎 {fwd.files.map((f) => f.name).join(", ")}</span> : null}
     </div>
@@ -292,22 +301,26 @@ export function MessageItem({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setEditing(false);
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.key === "Escape") {
             e.preventDefault();
-            const { picked } = toComposer(m.body, names);
-            start(async () => {
-              const r = await editMessageAction(m.id, toStorage(draft, picked));
-              if (!r.ok) setError(r.error);
-              else setEditing(false);
-            });
+            setEditing(false);
+          }
+          // Not while an Indian-language keyboard is still composing a word (Enter picks the word there)
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            saveEdit();
           }
         }}
         rows={Math.min(8, draft.split("\n").length + 1)}
         className="w-full rounded-[10px] border border-brand bg-surface p-2 text-[14px] text-text outline-none"
         aria-label={t("message.editMessage")}
       />
-      <p className="text-[12px] text-muted">{t("message.editHint")}</p>
+      <div className="mt-1 flex items-center gap-2">
+        <p className="flex-1 text-[12px] text-muted [@media(pointer:coarse)]:hidden">{t("message.editHint")}</p>
+        <span className="flex-1 [@media(pointer:fine)]:hidden" />
+        <button type="button" onClick={() => setEditing(false)} className="inline-flex h-8 items-center rounded-[10px] px-3 text-[13px] font-semibold text-text2 hover:bg-hover hover:text-text">{t("common.cancel")}</button>
+        <button type="button" onClick={saveEdit} disabled={savingEdit} className="inline-flex h-8 items-center rounded-[10px] bg-brand px-3 text-[13px] font-semibold text-on-brand hover:bg-brand-hover disabled:opacity-50">{t("common.save")}</button>
+      </div>
     </div>
   ) : m.body || forwarded ? (
     <div
@@ -497,6 +510,9 @@ export function MessageItem({
       onMouseEnter={() => { hoveredMessage.current = m; syncPlacement(); }}
       onMouseLeave={() => { if (hoveredMessage.current?.id === m.id) hoveredMessage.current = null; }}
       onFocus={() => { hoveredMessage.current = m; syncPlacement(); }}
+      // My own messages have no name / avatar button to Tab to: the row itself takes focus so the action bar
+      // (react, reply, More → edit / delete) is reachable from the keyboard and by screen readers
+      tabIndex={mine && !m.deletedAt && !pending && !editing ? 0 : undefined}
       onContextMenu={(e) => {
         if (m.deletedAt || pending || editing) return;
         const target = e.target as HTMLElement | null;
@@ -507,7 +523,7 @@ export function MessageItem({
         setPicker(false);
         setContextPos({ x: e.clientX, y: e.clientY, ...clampContextMenuPosition(e.clientX, e.clientY, window.innerWidth, window.innerHeight, 240, 520) });
       }}
-      className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""}`}
+      className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 outline-none focus-visible:ring-2 focus-visible:ring-brand ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""}`}
     >
       {mine ? null : (
         <div className="w-9 flex-none">
@@ -527,7 +543,7 @@ export function MessageItem({
               <span className="text-[14px] font-bold text-text">{name}</span>
             )}
             {bot && <span className="rounded bg-surface px-1 text-[10px] font-bold tracking-wide text-muted ring-1 ring-border">{t("message.bot")}</span>}
-            <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
+            <span className="tnum text-[12px] text-muted">{timeOf(m.createdAt, clock, tz, locale)}</span>
             {m.pinned && <span className="inline-flex items-center gap-1 text-[12px] text-warning"><Icon name="pin" size={12} />{t("message.pinned")}</span>}
           </div>
         )}
@@ -579,7 +595,7 @@ export function MessageItem({
         {mine && !compact && !pending && (
           <div className="mt-1 flex items-center justify-end gap-1.5 text-[12px] text-muted">
             {m.pinned && <span className="inline-flex items-center gap-1 text-warning"><Icon name="pin" size={12} />{t("message.pinned")}</span>}
-            <span className="tnum">{timeOf(m.createdAt, clock)}</span>
+            <span className="tnum">{timeOf(m.createdAt, clock, tz, locale)}</span>
             {readLabel && (
               <>
                 <span aria-hidden>·</span>

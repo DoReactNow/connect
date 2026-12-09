@@ -26,6 +26,8 @@ import { confirmDialog, promptDialog } from "../dialog";
 import { toast } from "../toast";
 import { useTimePrefs } from "../time-prefs";
 import { tNow, useT } from "@/lib/i18n/client";
+import { chatDayLabel, sameDay } from "./chat-time";
+import { LoadError } from "./load-error";
 
 /** Fills {key}-style slots in a translated sentence with React nodes (e.g. bold keyboard hints). */
 function rich(text: string, nodes: Record<string, React.ReactNode>) {
@@ -60,13 +62,14 @@ function upsert(list: ChatMessagePayload[], m: ChatMessagePayload) {
   return next.sort((a, b) => a.seq - b.seq);
 }
 
-const dayLabel = (iso: string, locale = "en-IN") => {
-  const d = new Date(iso);
-  const today = new Date();
-  const y = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return tNow("common.today");
-  if (d.toDateString() === y.toDateString()) return tNow("common.yesterday");
-  return d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+/** Catch-up after a reconnect: newer messages page by page (50 at a time) until a short page says we're current. */
+const CATCH_UP_PAGE = 50;
+const CATCH_UP_MAX_PAGES = 40;
+
+/** Is this keyboard event inside a text field (where letters and Escape belong to the field)? */
+const inField = (el: EventTarget | null) => {
+  const h = el as HTMLElement | null;
+  return Boolean(h && (h.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(h.tagName)));
 };
 
 export function ConversationView({ info, initial, pinned, focusId, openThreadId }: { info: ConversationInfo; initial: ChatMessagePayload[]; pinned: ChatMessagePayload[]; focusId?: string | null; openThreadId?: string | null }) {
@@ -75,10 +78,12 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const presenceOf = usePresenceOf();
   const { socket } = useRealtime();
   const t = useT();
-  const { locale } = useTimePrefs();
+  const { locale, tz } = useTimePrefs();
   const [messages, setMessages] = useState(initial);
   const [hasMore, setHasMore] = useState(initial.length >= 50);
   const [readSeqs, setReadSeqs] = useState(info.readSeqs);
+  const readSeqsRef = useRef(readSeqs);
+  readSeqsRef.current = readSeqs;
   const [typing, setTyping] = useState<Record<string, number>>({});
   const [thread, setThread] = useState<string | null>(openThreadId ?? null);
   const [tab, setTab] = useState<"messages" | "files" | "pins" | "tasks">("messages");
@@ -88,8 +93,18 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const [options, setOptions] = useState(false);
   const [openTasks, setOpenTasks] = useState<number | null>(null);
   const [pins, setPins] = useState(pinned);
+  // Newest message we have (not counting ones still being sent); the ref is read by catch-up and live events
+  const latestSeq = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
+  const latestSeqRef = useRef(latestSeq);
+  latestSeqRef.current = latestSeq;
   const scroller = useRef<HTMLDivElement>(null);
+  // Worked out after the first scroll (opening at the first unread or a search result isn't "at the bottom")
   const atBottom = useRef(true);
+  // Opened at the first unread: hold the "New messages" line in view while the page is still filling in
+  const anchorDivider = useRef(false);
+  // "Jump to newest" pill: shown when scrolled up; counts messages that arrived below meanwhile
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const [newBelow, setNewBelow] = useState(0);
   const firstUnread = useRef<number>(info.readSeqs[me.id] ?? 0);
   // Newest message when the chat opened: messages arriving while you're looking aren't marked "New" (QA 2026-12-09)
   const openedAtSeq = useRef<number>(initial.reduce((n, m) => Math.max(n, m.seq), 0));
@@ -139,24 +154,43 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   useEffect(() => {
     if (!socket) return;
     let joined = false;
+    let live = true;
     const subscribe = async () => {
-      const r = await fetch(`/api/chat/room-token?c=${info.id}`, { cache: "no-store" });
-      if (!r.ok) return;
+      const r = await fetch(`/api/chat/room-token?c=${info.id}`, { cache: "no-store" }).catch(() => null);
+      if (!r?.ok) return;
       const { token } = (await r.json()) as { token: string };
       socket.emit(RealtimeEvent.ChatSubscribe, { token }, (ok: boolean) => (joined = ok));
     };
+    // Messages sent while the laptop slept or the connection was down (QA P0-12): start from the newest message we
+    // have *now* (a ref — this effect's own copy of `messages` is from when the chat opened) and page until current.
+    let catching = false;
     const catchUp = async () => {
-      const last = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
-      const r = await fetch(`/api/chat/conversations/${info.id}/messages?after=${last}`, { cache: "no-store" });
-      if (r.ok) for (const m of ((await r.json()) as { messages: ChatMessagePayload[] }).messages) setMessages((l) => upsert(l, m));
+      if (catching) return;
+      catching = true;
+      try {
+        let last = latestSeqRef.current;
+        for (let page = 0; page < CATCH_UP_MAX_PAGES && live; page++) {
+          const r = await fetch(`/api/chat/conversations/${info.id}/messages?after=${last}`, { cache: "no-store" }).catch(() => null);
+          if (!r?.ok || !live) return;
+          const got = ((await r.json()) as { messages: ChatMessagePayload[] }).messages;
+          if (got.length) {
+            setMessages((l) => got.reduce(upsert, l));
+            last = Math.max(last, ...got.map((m) => m.seq));
+          }
+          if (got.length < CATCH_UP_PAGE) return;
+        }
+      } finally {
+        catching = false;
+      }
     };
     const onConnect = () => {
-      void subscribe();
-      void catchUp();
+      // Join the room first, then fetch: anything sent in between arrives live or in the catch-up
+      void subscribe().then(catchUp);
     };
     const onMsg = (m: ChatMessagePayload) => {
       if (m.conversationId !== info.id) return;
       if (m.threadRootId) return; // thread panel listens itself
+      if (!atBottom.current && m.authorId !== me.id && m.seq > latestSeqRef.current) setNewBelow((n) => n + 1);
       setMessages((l) => upsert(l, m));
       setPins((p) => (m.pinned ? (p.some((x) => x.id === m.id) ? p.map((x) => (x.id === m.id ? m : x)) : [m, ...p]) : p.filter((x) => x.id !== m.id)));
       if (m.authorId) setTyping((t) => { const n = { ...t }; delete n[m.authorId!]; return n; });
@@ -181,8 +215,10 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     socket.on(RealtimeEvent.ChatReactions, onRx);
     socket.on(RealtimeEvent.ChatRead, onRead);
     socket.on(RealtimeEvent.ChatTyping, onTyping);
-    if (socket.connected) void subscribe();
+    // Already connected: join now, and fetch whatever arrived between the page being drawn and joining the room
+    if (socket.connected) onConnect();
     return () => {
+      live = false;
       socket.off("connect", onConnect);
       socket.off(RealtimeEvent.ChatMessage, onMsg);
       socket.off(RealtimeEvent.ChatMessageDeleted, onDel);
@@ -201,7 +237,6 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   }, []);
 
   // ----- read state: mark read when the newest message is on screen and the tab is visible
-  const latestSeq = messages.filter((m) => !m.id.startsWith("pending-")).at(-1)?.seq ?? 0;
   const readTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // "Mark as unread": don't mark it read again while I'm still looking at it (until a new message arrives or I leave)
   const holdRead = useRef<number | null>(null);
@@ -219,18 +254,24 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   useEffect(() => {
     holdRead.current = null;
   }, [info.id]);
-  const latestSeqRef = useRef(latestSeq);
-  latestSeqRef.current = latestSeq;
   const maybeMarkRead = useCallback(() => {
     if (!info.isMember || document.visibilityState !== "visible" || !atBottom.current) return;
     if (holdRead.current != null && latestSeq <= holdRead.current) return;
     if (latestSeq <= (readSeqs[me.id] ?? 0)) return;
     if (readTimer.current) clearTimeout(readTimer.current);
     readTimer.current = setTimeout(() => {
+      // Still at the bottom? (a task card or picture that loaded meanwhile can push the newest out of view)
+      // Measure again rather than trust the flag, which was set before they loaded
+      const el = scroller.current;
+      if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      if (!atBottom.current || document.visibilityState !== "visible") {
+        setAwayFromBottom(!atBottom.current);
+        return;
+      }
       setReadSeqs((s) => ({ ...s, [me.id]: latestSeq }));
       markLocallyRead(info.id, latestSeq);
       void markReadAction(info.id, latestSeq);
-    }, 600);
+    }, anchorDivider.current ? 2000 : 600); // opened at "New messages": give the page time to fill in first
   }, [info.id, info.isMember, latestSeq, readSeqs, me.id, markLocallyRead]);
   useEffect(() => {
     maybeMarkRead();
@@ -243,20 +284,62 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     };
   }, [maybeMarkRead]);
 
+  // Esc (no menu or dialog open): mark this chat read, like Slack — shortcut sheet (components/shortcuts.tsx)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !info.isMember) return;
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      // Inside a text field only the main message box counts (the edit box, search etc. use Escape themselves)
+      if (inField(e.target) && !(e.target as HTMLElement).closest("[data-composer]")) return;
+      const seq = latestSeqRef.current;
+      if (!seq || seq <= (readSeqsRef.current[me.id] ?? 0)) return;
+      holdRead.current = null;
+      setReadSeqs((s) => ({ ...s, [me.id]: seq }));
+      markLocallyRead(info.id, seq);
+      void markReadAction(info.id, seq);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [info.id, info.isMember, me.id, markLocallyRead]);
+
   // ----- scrolling
+  // Open at the first unread message ("New messages" line near the top) when there is one, at a search result when
+  // opened from one, otherwise at the newest. Nothing is marked read until the person reaches the bottom.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (focusId) {
-      document.getElementById(`m-${focusId}`)?.scrollIntoView({ block: "center" });
-      return;
-    }
-    el.scrollTop = el.scrollHeight;
+    const divider = el.querySelector<HTMLElement>("[data-new-divider]");
+    anchorDivider.current = !focusId && Boolean(divider);
+    if (focusId) document.getElementById(`m-${focusId}`)?.scrollIntoView({ block: "center" });
+    else if (divider) el.scrollTop = Math.max(0, divider.offsetTop - 56);
+    else el.scrollTop = el.scrollHeight;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAwayFromBottom(!atBottom.current);
+    // Until the person scrolls themselves, task cards / pictures loading later keep the "New messages" line in place
+    const stop = () => { anchorDivider.current = false; };
+    const opts = { passive: true } as const;
+    el.addEventListener("wheel", stop, opts);
+    el.addEventListener("touchstart", stop, opts);
+    el.addEventListener("pointerdown", stop, opts);
+    el.addEventListener("keydown", stop);
+    return () => {
+      el.removeEventListener("wheel", stop);
+      el.removeEventListener("touchstart", stop);
+      el.removeEventListener("pointerdown", stop);
+      el.removeEventListener("keydown", stop);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.id]);
+  const jumpToNewest = () => {
+    const el = scroller.current;
+    if (!el) return;
+    setNewBelow(0);
+    anchorDivider.current = false;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && atBottom.current && !anchorDivider.current) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
   // Pictures and link previews finish loading after the first scroll and push the newest messages out of view.
   // While the person is at the bottom, stay at the bottom whenever the content grows.
@@ -264,11 +347,17 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     const el = scroller.current;
     const inner = el?.firstElementChild?.parentElement === el ? el : null;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
-    let last = el.scrollHeight;
+    let last = 0; // the first callback (on observe) settles the position too: content may have grown before this ran
     const ro = new ResizeObserver(() => {
       const grew = el.scrollHeight > last;
       last = el.scrollHeight;
-      if (grew && atBottom.current) el.scrollTop = el.scrollHeight;
+      if (!grew) return;
+      const divider = anchorDivider.current ? el.querySelector<HTMLElement>("[data-new-divider]") : null;
+      if (divider) {
+        el.scrollTop = Math.max(0, divider.offsetTop - 56);
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        setAwayFromBottom(!atBottom.current);
+      } else if (atBottom.current) el.scrollTop = el.scrollHeight;
     });
     for (const child of Array.from(el.children)) ro.observe(child);
     const mo = new MutationObserver(() => { for (const child of Array.from(el.children)) ro.observe(child); });
@@ -310,19 +399,19 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     let prev: ChatMessagePayload | null = null;
     let dividerShown = false;
     for (const m of messages) {
-      if (!prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString())
+      if (!prev || !sameDay(prev.createdAt, m.createdAt, tz))
         out.push(
           <div key={`d-${m.id}`} role="separator" className="my-3.5 flex items-center gap-3">
             <span className="h-px flex-1 bg-border" />
-            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-text2">{dayLabel(m.createdAt, locale)}</span>
+            <span className="rounded-full border border-border bg-surface px-3 py-1 text-[12px] font-semibold text-text2">{chatDayLabel(m.createdAt, { tz, locale, today: t("common.today"), yesterday: t("common.yesterday") })}</span>
             <span className="h-px flex-1 bg-border" />
           </div>,
         );
       if (!dividerShown && firstUnread.current && m.seq > firstUnread.current && m.seq <= openedAtSeq.current && m.authorId !== me.id && m.kind !== "system" && !m.id.startsWith("pending-")) {
         dividerShown = true;
-        out.push(<div key={`n-${m.id}`} role="separator" aria-label={t("chat.conv.newMessages")} className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />{t("chat.conv.newMessages")}</div>);
+        out.push(<div key={`n-${m.id}`} data-new-divider role="separator" aria-label={t("chat.conv.newMessages")} className="my-3 flex items-center gap-2.5 text-[12px] font-bold text-danger"><span className="h-px flex-1 bg-danger" />{t("chat.conv.newMessages")}</div>);
       }
-      const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && new Date(prev.createdAt).toDateString() === new Date(m.createdAt).toDateString());
+      const compact = Boolean(prev && prev.authorId === m.authorId && prev.kind === "text" && m.kind === "text" && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60000 && !prev.deletedAt && sameDay(prev.createdAt, m.createdAt, tz));
       out.push(
         <MessageItem key={m.clientId ?? m.id} m={m} compact={compact} onReply={(x) => { setProfileId(null); setThread(x.id); }} onOpenThread={(id) => { setProfileId(null); setThread(id); }}
           onProfile={openProfile} onCreateTask={setTaskFrom} highlight={focusId === m.id} readLabel={myLast?.id === m.id ? readLabel : null} />,
@@ -330,7 +419,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
       prev = m;
     }
     return out;
-  }, [messages, me.id, focusId, myLast?.id, readLabel, openProfile, t, locale]);
+  }, [messages, me.id, focusId, myLast?.id, readLabel, openProfile, t, locale, tz]);
   const quiet = !hasMore && !messages.some((m) => m.kind !== "system");
 
   const tabCls = (t: typeof tab) => `inline-flex h-10 items-center gap-1.5 border-b-2 px-0.5 text-[13px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`;
@@ -383,15 +472,20 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
 
         {tab === "messages" ? (
           <>
+            <div className="relative flex min-h-0 flex-1 flex-col">
             <div
               ref={scroller}
               role="log"
               aria-label={t("chat.conv.messagesIn", { name: title })}
-              className="flex-1 overflow-y-auto bg-well px-4 pt-2 pb-3 sm:px-6"
+              className="relative flex-1 overflow-y-auto bg-well px-4 pt-2 pb-3 sm:px-6"
               onScroll={(e) => {
                 const el = e.currentTarget;
                 atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-                if (atBottom.current) maybeMarkRead();
+                setAwayFromBottom(!atBottom.current);
+                if (atBottom.current) {
+                  setNewBelow(0);
+                  maybeMarkRead();
+                }
               }}
             >
               {hasMore ? (
@@ -400,6 +494,14 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
                 <StartOfConversation info={info} title={title} quiet={quiet} onAddPeople={() => { setThread(null); setProfileId(null); setDetails(true); }} onProfile={dmOther ? () => openProfile(dmOther) : undefined} />
               )}
               {rendered}
+            </div>
+            {awayFromBottom && (
+              <button type="button" onClick={jumpToNewest}
+                className="absolute bottom-3 left-1/2 z-10 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-raised px-3.5 text-[13px] font-semibold whitespace-nowrap text-text shadow-overlay hover:bg-hover">
+                <Icon name="down" size={15} strokeWidth={2} />
+                {newBelow > 0 ? t("chat.conv.newBelow", { count: newBelow }) : t("chat.conv.jumpToNewest")}
+              </button>
+            )}
             </div>
             <div className="bg-well px-3 pb-4 sm:px-5">
               <div className="flex h-5 items-center gap-2 px-1 text-[12px] text-text2">
@@ -417,7 +519,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
                   conversationId={info.id}
                   memberIds={info.memberIds}
                   placeholder={t("chat.conv.messagePlaceholder", { name: info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title })}
-                  onOptimistic={(m) => { atBottom.current = true; setMessages((l) => [...l, m]); }}
+                  onOptimistic={(m) => { atBottom.current = true; anchorDivider.current = false; setMessages((l) => [...l, m]); }}
                   onSent={(m, clientId) => setMessages((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m) : l.filter((x) => x.clientId !== clientId)))}
                   autoFocus
                 />
@@ -507,11 +609,11 @@ function ConversationOptions({ info, open, setOpen, muted, onDetails }: { info: 
 function StartOfConversation({ info, title, quiet, onAddPeople, onProfile }: { info: ConversationInfo; title: string; quiet: boolean; onAddPeople: () => void; onProfile?: () => void }) {
   const { names, isOrgAdmin, me } = useChat();
   const t = useT();
-  const { locale } = useTimePrefs();
+  const { locale, tz } = useTimePrefs();
   const channel = info.kind === "channel" || info.kind === "private";
   const creator = names.get(info.createdBy ?? "") ?? null;
   const made = new Date(info.createdAt);
-  const madeLabel = made.toDateString() === new Date().toDateString() ? t("chat.start.today") : t("chat.start.onDate", { date: made.toLocaleDateString(locale, { day: "numeric", month: "long" }) });
+  const madeLabel = sameDay(made, Date.now(), tz) ? t("chat.start.today") : t("chat.start.onDate", { date: made.toLocaleDateString(locale, { timeZone: tz, day: "numeric", month: "long" }) });
   const heading = info.kind === "dm" ? t("chat.start.dmHeading", { name: title }) : info.kind === "group" ? t("chat.start.groupHeading") : t("chat.start.channelHeading", { name: info.name ?? "" });
   const body = info.topic ?? (channel
     ? `${creator ? `${t("chat.start.createdBy", { name: creator, when: madeLabel })} ` : ""}${info.kind === "channel" ? t("chat.start.publicBody") : t("chat.start.privateBody")} ${t("chat.start.shareHere")}`
@@ -579,17 +681,29 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
   const t = useT();
   const [, start] = useTransition();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let live = true;
-    void fetch(`/api/chat/threads/${rootId}`, { cache: "no-store" }).then(async (r) => {
-      if (!r.ok || !live) return;
-      const j = (await r.json()) as { root: ChatMessagePayload; replies: ChatMessagePayload[]; following?: boolean };
-      setRoot(j.root);
-      setReplies(j.replies);
-      setFollowing(j.following ?? null);
-    });
-    return () => { live = false; };
+  // "loading" → "ready"; "gone" = the thread's first message was deleted (or no longer exists); "error" = Retry
+  const [state, setState] = useState<"loading" | "ready" | "gone" | "error">("loading");
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setState("loading");
+    const r = await fetch(`/api/chat/threads/${rootId}`, { cache: "no-store" }).catch(() => null);
+    if (r?.status === 404) return setState("gone");
+    if (!r?.ok) return quiet ? undefined : setState("error"); // a failed background refresh keeps what's shown
+    const j = (await r.json()) as { root: ChatMessagePayload; replies: ChatMessagePayload[]; following?: boolean };
+    setRoot(j.root);
+    setReplies((l) => [...j.replies, ...l.filter((x) => x.id.startsWith("pending-"))]);
+    setFollowing(j.following ?? null);
+    setState(j.root.deletedAt ? "gone" : "ready");
   }, [rootId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  // Back online after sleep / a dropped connection: fetch the thread again so missed replies show (QA P0-12)
+  useEffect(() => {
+    if (!socket) return;
+    const again = () => void load(true);
+    socket.on("connect", again);
+    return () => { socket.off("connect", again); };
+  }, [socket, load]);
   const toggleFollow = () => {
     const next = !following;
     setFollowing(next);
@@ -601,7 +715,10 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
       if (m.id === rootId) setRoot(m);
       if (m.threadRootId === rootId) setReplies((l) => upsert(l, m).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
     };
-    const onDel = (d: { id: string }) => setReplies((l) => l.map((x) => (x.id === d.id ? { ...x, deletedAt: new Date().toISOString(), body: "", attachments: [] } : x)));
+    const onDel = (d: { id: string }) => {
+      if (d.id === rootId) setState("gone"); // the thread's first message was deleted while open
+      setReplies((l) => l.map((x) => (x.id === d.id ? { ...x, deletedAt: new Date().toISOString(), body: "", attachments: [] } : x)));
+    };
     const onRx = (r: { messageId: string; reactions: ChatMessagePayload["reactions"] }) => setReplies((l) => l.map((x) => (x.id === r.messageId ? { ...x, reactions: r.reactions } : x)));
     socket.on(RealtimeEvent.ChatMessage, onMsg);
     socket.on(RealtimeEvent.ChatMessageDeleted, onDel);
@@ -633,7 +750,15 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
       </div>
       <div className="flex-1 overflow-y-auto">
         <div className="border-b border-border bg-well px-4 pt-3 pb-1.5">
-          {root ? <MessageItem m={root} compact={false} inThread onProfile={onProfile} onCreateTask={setTaskFrom} /> : <p className="p-4 text-[13px] text-muted">{t("common.loading")}</p>}
+          {state === "gone" ? (
+            <p role="status" className="p-4 text-[13px] text-muted italic">{t("chat.thread.deleted")}</p>
+          ) : state === "error" && !root ? (
+            <LoadError onRetry={() => void load()} />
+          ) : root ? (
+            <MessageItem m={root} compact={false} inThread onProfile={onProfile} onCreateTask={setTaskFrom} />
+          ) : (
+            <p className="p-4 text-[13px] text-muted">{t("common.loading")}</p>
+          )}
         </div>
         {replies.length > 0 && (
           <div className="flex items-center gap-2.5 px-4 pt-2.5 text-[12px] font-bold text-text2">{t("chat.thread.replies", { count: replies.length })}<span className="h-px flex-1 bg-border" /></div>
@@ -643,7 +768,7 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
         </div>
         <div ref={end} />
       </div>
-      {info.isMember && !info.archived && (
+      {info.isMember && !info.archived && state !== "gone" && (
         <div className="border-t border-border px-4 pt-2.5 pb-4">
           <Composer
             conversationId={info.id}
@@ -670,14 +795,24 @@ function ThreadPanel({ rootId, info, where, onClose, onProfile }: { rootId: stri
 
 function FilesTab({ conversationId }: { conversationId: string }) {
   const [files, setFiles] = useState<{ id: string; name: string; mime: string; size: number; createdAt: string; uploaderId: string | null }[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { names } = useChat();
   const t = useT();
-  const { locale } = useTimePrefs();
+  const { locale, tz } = useTimePrefs();
   useEffect(() => {
-    void fetch(`/api/chat/search?in=${conversationId}`, { cache: "no-store" }).then(async (r) => {
-      if (r.ok) setFiles(((await r.json()) as { files: NonNullable<typeof files> }).files);
-    });
-  }, [conversationId]);
+    let live = true;
+    setFailed(false);
+    void fetch(`/api/chat/search?in=${conversationId}`, { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const list = ((await r.json()) as { files: NonNullable<typeof files> }).files;
+        if (live) setFiles(list);
+      })
+      .catch(() => live && setFailed(true));
+    return () => { live = false; };
+  }, [conversationId, attempt]);
+  if (!files && failed) return <LoadError onRetry={() => setAttempt((n) => n + 1)} />;
   if (!files) return <p className="p-8 text-center text-[13px] text-muted">{t("common.loading")}</p>;
   if (!files.length) return <p className="p-8 text-center text-[13px] text-muted">{t("chat.files.empty")}</p>;
   return (
@@ -687,7 +822,7 @@ function FilesTab({ conversationId }: { conversationId: string }) {
           <span className="inline-flex h-9 w-9 items-center justify-center rounded-md bg-tint text-[11px] font-bold text-brand-text uppercase">{f.name.split(".").pop()?.slice(0, 4)}</span>
           <div className="min-w-0 flex-1">
             <a href={`/api/chat/files/${f.id}`} target="_blank" rel="noreferrer" className="block truncate font-semibold text-brand-text hover:underline">{f.name}</a>
-            <div className="text-[12px] text-muted">{names.get(f.uploaderId ?? "") ?? t("chat.someone")} · {new Date(f.createdAt).toLocaleDateString(locale)} · {Math.max(1, Math.round(f.size / 1024))} KB</div>
+            <div className="text-[12px] text-muted">{names.get(f.uploaderId ?? "") ?? t("chat.someone")} · {new Date(f.createdAt).toLocaleDateString(locale, { timeZone: tz })} · {Math.max(1, Math.round(f.size / 1024))} KB</div>
           </div>
           <a href={`/api/chat/files/${f.id}?download=1`} className="text-[13px] font-semibold whitespace-nowrap text-brand-text">{t("chat.files.download")}</a>
         </li>
@@ -787,7 +922,9 @@ function DetailsPanel({ info, onClose, muted, onProfile }: { info: ConversationI
               <Avatar person={people.get(u)} size={26} presence={presenceOf(u)} />
               <span className="flex-1 truncate">{people.get(u)?.name ?? t("chat.formerMember")}{u === me.id ? ` ${t("chat.you")}` : ""}{info.memberRoles[u] === "admin" && info.kind !== "dm" ? <span className="ml-1 text-[11px] text-muted">{t("chat.details.admin")}</span> : null}</span>
             </button>
-            {canAdmin && u !== me.id && !info.isDefault && <button type="button" onClick={() => run(() => removeMemberAction(info.id, u))} className="text-[12px] text-danger">{t("chat.details.remove")}</button>}
+            {canAdmin && u !== me.id && !info.isDefault && <button type="button" disabled={pending}
+              onClick={async () => { if (await confirmDialog({ title: t("chat.details.removeTitle", { name: people.get(u)?.name ?? t("chat.formerMember") }), body: t("chat.details.removeBody"), confirmLabel: t("chat.details.remove"), danger: true })) run(() => removeMemberAction(info.id, u)); }}
+              className="text-[12px] text-danger disabled:opacity-50">{t("chat.details.remove")}</button>}
           </li>
         ))}
       </ul>

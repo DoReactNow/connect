@@ -74,7 +74,8 @@ export function CommandPalette({ meId, tasks = true }: { meId: string; tasks?: b
       if (mod && e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         setOpen(false);
-        router.push("/settings/profile");
+        // Set status: opens the account menu (where the status choices are) — components/user-menu.tsx
+        window.dispatchEvent(new CustomEvent("connect:set-status"));
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();

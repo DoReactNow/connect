@@ -83,7 +83,7 @@ function DialogBox({ req, onDone }: { req: Req; onDone: (v: boolean | string | n
   const danger = req.kind === "confirm" && req.danger;
   const label = req.confirmLabel ?? (req.kind === "prompt" ? t("common.save") : danger ? t("common.delete") : t("common.ok"));
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/30 p-4 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
+    <div data-dialog-host className="fixed inset-0 z-[60] flex items-start justify-center bg-black/30 p-4 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
       <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="dlg-title" aria-describedby={req.body ? "dlg-body" : undefined} onKeyDown={onKey}
         className="w-full max-w-[420px] rounded-xl border border-border bg-raised p-5 shadow-overlay">
         <h2 id="dlg-title" className="text-[16px] font-bold text-text">{req.title}</h2>

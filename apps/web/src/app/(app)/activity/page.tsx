@@ -122,7 +122,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
 
   return (
     // Design board "Activity": the feed card (460px) + a preview of the selected item, full height beside the rail
-    <div className="fixed inset-x-0 top-14 bottom-0 z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
+    <div className="fixed inset-x-0 top-14 bottom-[var(--tabbar-h)] z-0 flex gap-3 bg-bg md:top-0 md:left-16 md:p-3">
       <section aria-label={t("activity.title")} className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[360px] lg:flex-none xl:w-[400px] md:border md:border-border ${selected ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
           <div className="flex items-center gap-2">

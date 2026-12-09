@@ -10,6 +10,7 @@ import { isPlatformAdmin, isPlatformOwnerUser } from "@connect/db/platform";
 import { Section } from "@/components/settings-ui";
 import { MembersAdmin } from "./members-admin";
 import { getUserTz } from "../user-tz";
+import { getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export default async function MembersPage() {
   const { org, role, user } = await requireOrg();
   if (!can(role, "members.manage")) redirect("/settings/profile");
   const db = getDb();
+  const tr = await getT();
   const tz = await getUserTz(user.id);
   const [members, invites, teams, teamRows, billable, activity, titles, link] = await Promise.all([
     listMembers(db, org.id),
@@ -89,15 +91,15 @@ export default async function MembersPage() {
       }))}
     />
     <Section
-      title="Company email domains"
-      desc={<>Anyone who signs in with an email at these domains joins {org.name} as a Member — no invite needed. Change their role here afterwards.</>}
-      right={platformOwner ? <Link href={`/platform/${encodeURIComponent(org.id)}`} className="text-[13px] font-semibold text-brand-text hover:underline">Add or remove domains</Link> : undefined}
+      title={tr("admin.members.domainsTitle")}
+      desc={tr("admin.members.domainsDesc", { org: org.name })}
+      right={platformOwner ? <Link href={`/platform/${encodeURIComponent(org.id)}`} className="text-[13px] font-semibold text-brand-text hover:underline">{tr("admin.members.domainsManage")}</Link> : undefined}
     >
       <ul className="flex flex-wrap gap-1.5">
         {domains.map((d) => <li key={d} className="inline-flex h-8 items-center rounded-full bg-tint px-3 text-[13px] font-semibold text-brand-text">@{d}</li>)}
-        {!domains.length && <li className="text-[13px] text-text2">None — people join only by invite or invite link.</li>}
+        {!domains.length && <li className="text-[13px] text-text2">{tr("admin.members.domainsNone")}</li>}
       </ul>
-      {!platformOwner && <p className="mt-2 text-[12px] text-text2">To add a domain, ask Connect support — domains are checked because single sign-on trusts them too.</p>}
+      {!platformOwner && <p className="mt-2 text-[12px] text-text2">{tr("admin.members.domainsAsk")}</p>}
     </Section>
     </div>
   );

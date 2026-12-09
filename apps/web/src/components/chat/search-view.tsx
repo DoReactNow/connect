@@ -17,7 +17,7 @@ export function SearchView() {
   const router = useRouter();
   const sp = useSearchParams();
   const { conversations, people, names, me } = useChat();
-  const { clock } = useTimePrefs();
+  const { clock, tz, locale } = useTimePrefs();
   const t = useT();
   const [q, setQ] = useState(sp.get("q") ?? "");
   const [res, setRes] = useState<{ messages: ChatMessagePayload[]; files: FileHit[] } | null>(null);
@@ -93,7 +93,7 @@ export function SearchView() {
                 <div className="flex gap-2">
                   <Avatar person={people.get(m.authorId ?? "")} size={28} />
                   <div className="min-w-0 text-[14px]">
-                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? t("chat.someone")}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt, clock)}</span>
+                    <span className="font-semibold">{names.get(m.authorId ?? "") ?? t("chat.someone")}</span> <span className="text-[12px] text-muted">{timeOf(m.createdAt, clock, tz, locale)}</span>
                     <div className="break-words"><MessageText body={m.body} names={names} me={me.id} /></div>
                   </div>
                 </div>

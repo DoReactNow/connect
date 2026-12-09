@@ -44,7 +44,7 @@ export function ToastHost() {
     return () => { listeners.delete(add); t.forEach(clearTimeout); t.clear(); };
   }, []);
   return (
-    <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-0 z-[70] flex flex-col items-center gap-2 p-3 sm:inset-x-auto sm:right-0 sm:items-end sm:p-5">
+    <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-0 bottom-[var(--tabbar-h)] z-[70] flex flex-col items-center gap-2 p-3 sm:inset-x-auto sm:right-0 sm:items-end sm:p-5">
       {items.map((t) => (
         <div key={t.id} onMouseEnter={() => clearTimeout(timers.current.get(t.id))} onMouseLeave={() => arm(t)}
           className="pointer-events-auto flex w-full max-w-[380px] items-start gap-2.5 rounded-xl border border-border bg-raised px-3.5 py-3 text-[14px] text-text shadow-overlay">
