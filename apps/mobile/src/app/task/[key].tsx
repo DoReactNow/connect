@@ -17,7 +17,7 @@ import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
-import { KeyboardLift } from "@/components/keyboard-lift";
+import { KeyboardLift, useIosKeyboardShown } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
 import { AttachmentsSection } from "@/components/tasks/detail/attachments";
 import { AskChangePanel, ChangeBanner } from "@/components/tasks/detail/change-request";
@@ -48,6 +48,7 @@ export default function TaskDetail() {
   const c = useTheme();
   const tr = useT();
   const insets = useSafeAreaInsets();
+  const kbShown = useIosKeyboardShown(); // iPhone keyboard up: no home-indicator padding under the box
   const { me } = useMe();
   const people = usePeople();
   const { data, reload, refresh, error } = useApi<Detail>(`/api/tasks/${encodeURIComponent(key)}`);
@@ -302,7 +303,7 @@ export default function TaskDetail() {
         {asking ? (
           <AskChangePanel t={t} blocking={data.blocking} tz={tz} name={(id) => people.name(id)} onClose={() => setAsking(false)} onDone={() => { setAsking(false); void reload(); }} />
         ) : editing ? (
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: kbShown ? 8 : Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
             <IconButton icon="x" label={tr("common.cancel")} round onPress={() => { setEditing(null); setPromptOpts(null); }} />
             <TextInput autoFocus accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={c.muted} value={draft} onChangeText={setDraft} multiline={editing === "description"} keyboardType={editing === "prompt" && promptOpts?.numeric ? "numeric" : "default"}
               onSubmitEditing={editing === "description" ? undefined : () => void saveEdit()} returnKeyType={editing === "description" ? "default" : "done"}
@@ -310,7 +311,7 @@ export default function TaskDetail() {
             <IconButton icon="check" label={tr("common.save")} round filled="brand" disabled={sending || (!draft.trim() && !emptyOk)} onPress={() => void saveEdit()} />
           </View>
         ) : commenting ? (
-          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 10, paddingTop: 8, paddingBottom: kbShown ? 8 : Math.max(insets.bottom, 8), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.surface }}>
             <IconButton icon="x" label={tr("task.cancelComment")} round onPress={() => setCommenting(false)} />
             <TextInput autoFocus accessibilityLabel={tr("task.writeComment")} placeholder={tr("task.writeCommentPh")} placeholderTextColor={c.muted} value={comment} onChangeText={setComment} multiline
               style={{ flex: 1, minHeight: 40, maxHeight: 140, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, borderRadius: 20, backgroundColor: c.well, borderWidth: 1, borderColor: c.border2, color: c.text, fontSize: 15, letterSpacing: 0 }} />

@@ -24,7 +24,7 @@ import { onResync } from "@/lib/resync";
 import { canAddMembersToConversation } from "@/lib/add-members";
 import { clearActiveNotificationTarget, dismissConversationPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
-import { KeyboardLift } from "@/components/keyboard-lift";
+import { KeyboardLift, useIosKeyboardShown } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
@@ -568,9 +568,10 @@ function JoinBar({ name, busy, onJoin }: { name: string; busy: boolean; onJoin: 
   const c = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  const kbShown = useIosKeyboardShown(); // iPhone keyboard up: no home-indicator padding under the box
   const label = name.replace(/^# /, "#");
   return (
-    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12), gap: 8 }}>
+    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: kbShown ? 12 : Math.max(insets.bottom, 12), gap: 8 }}>
       <T size={13} tone="text2" style={{ textAlign: "center" }}>{t("chat.joinReading", { name: label })}</T>
       <Btn kind="p" height={46} size={16} label={t("chat.join", { name: label })} busy={busy} onPress={onJoin} />
     </View>

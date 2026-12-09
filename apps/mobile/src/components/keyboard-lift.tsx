@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { HeaderHeightContext } from "expo-router/react-navigation";
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, View, type StyleProp, type ViewInstance, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -47,9 +48,31 @@ export function KeyboardLift(props: Props) {
   return Platform.OS === "android" ? <AndroidLift {...props} /> : <IosLift {...props} />;
 }
 
+/**
+ * iPhone: is the keyboard up? Bottom bars (message box, Join bar) drop their home-indicator padding while it is, or a
+ * strip of empty space shows between the box and the keyboard (QA 2026-12-10). Always false on Android, where
+ * useAndroidKeyboardLift already accounts for that padding.
+ */
+export function useIosKeyboardShown() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const show = Keyboard.addListener("keyboardWillShow", () => setShown(true));
+    const hide = Keyboard.addListener("keyboardWillHide", () => setShown(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return shown;
+}
+
 function IosLift({ children, style, iosOffset = 0 }: Props) {
+  // The real height of the screen's header (status bar + navigation bar) when it has one: a fixed guess (100) left a
+  // gap above the keyboard on phones without a notch (QA 2026-12-10). No header here → the screen's own value.
+  const headerHeight = useContext(HeaderHeightContext);
   return (
-    <KeyboardAvoidingView style={[{ flex: 1 }, style]} behavior="padding" keyboardVerticalOffset={iosOffset}>
+    <KeyboardAvoidingView style={[{ flex: 1 }, style]} behavior="padding" keyboardVerticalOffset={headerHeight ? headerHeight : iosOffset}>
       {children}
     </KeyboardAvoidingView>
   );
