@@ -19,7 +19,10 @@ export async function callNumber(phone: string, after?: () => void) {
     }
   };
   const options: { label: string; url: string }[] = [];
-  if (hasRc || Platform.OS === "android") options.push({ label: "RingCentral", url: rc });
+  // Only when it's installed (QA 2026-12-10). Android needs the rcmobile scheme in <queries> to be able to tell
+  // (app.json → android.intentFilters isn't it; see plugins/withAndroidQueries.js) — older builds without it simply
+  // don't offer RingCentral; the system chooser ("Other calling app") still reaches it.
+  if (hasRc) options.push({ label: "RingCentral", url: rc });
   options.push({ label: Platform.OS === "ios" ? t("lead.phoneApp") : t("lead.phoneOther"), url: `tel:${num}` });
   if (options.length === 1) return open(options[0]!.url);
   showSheet(t("lead.callWith", { phone }),
