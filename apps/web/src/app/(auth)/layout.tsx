@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { I18nProvider } from "@/lib/i18n/client";
+import { getLang, getT } from "@/lib/i18n/server";
 
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
+export default async function AuthLayout({ children }: { children: React.ReactNode }) {
+  const t = await getT();
   return (
+    <I18nProvider lang={await getLang()}>
     <div className="relative flex min-h-screen flex-col items-center justify-center gap-6 overflow-hidden p-4 sm:p-10">
       <div
         aria-hidden
@@ -16,8 +20,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       </div>
       {/* Design p4.py → auth_page footer */}
       <p className="relative text-center text-[12px] text-muted">
-        By continuing you agree to the <Link href="/terms" className="text-brand-text">Terms</Link> and <Link href="/privacy" className="text-brand-text">Privacy Policy</Link> · <Link href="/support" className="text-brand-text">Support</Link> · jdconnect.in
+        {t("auth.footer.agree")} <Link href="/terms" className="text-brand-text">{t("auth.footer.terms")}</Link> {t("auth.footer.and")} <Link href="/privacy" className="text-brand-text">{t("auth.footer.privacy")}</Link>{t("auth.footer.agreeAfter")} · <Link href="/support" className="text-brand-text">{t("auth.footer.support")}</Link> · jdconnect.in
       </p>
     </div>
+    </I18nProvider>
   );
 }

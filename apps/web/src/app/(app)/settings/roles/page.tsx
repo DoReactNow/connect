@@ -7,6 +7,7 @@ import { PageHead, Section } from "@/components/settings-ui";
 import { CustomRoles } from "./roles-admin";
 import { PermissionMatrix, type MatrixColumn } from "./permission-matrix";
 import { requireOrg } from "@/lib/session";
+import { getT } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export const dynamic = "force-dynamic";
 export default async function RolesPage({ searchParams }: { searchParams: Promise<{ role?: string }> }) {
   const sp = await searchParams;
   const { org, role } = await requireOrg();
+  const t = await getT();
   if (!can(role, "org.settings")) redirect("/settings/profile");
   const counts = await getDb()
     .select({ role: schema.members.role, n: sql<number>`count(*)::int` })
@@ -40,12 +42,12 @@ export default async function RolesPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Roles & permissions" subtitle={<>Control what each role can do across {org.name}. Change someone’s role in <Link href="/settings/members" className="font-semibold text-brand-text">Members</Link>.</>} />
+      <PageHead title={t("admin.roles.title")} subtitle={<>{t("admin.roles.subtitle", { org: org.name })} <Link href="/settings/members" className="font-semibold text-brand-text">{t("admin.members.title")}</Link>{t("admin.roles.subtitleAfter")}</>} />
       <PermissionMatrix columns={columns} canEdit={isAdminRole(role)} pick={pick} />
-      <Section id="custom" title="Custom roles" desc="Start from Member, Manager or Guest and switch permissions on or off. Give a custom role to someone in Members.">
+      <Section id="custom" title={t("admin.roles.customTitle")} desc={t("admin.roles.customDesc")}>
         <CustomRoles roles={custom.map((c) => ({ id: c.id, name: c.name, description: c.description, baseRole: c.baseRole, permissions: c.permissions, members: c.members }))} canEdit={isAdminRole(role)} defaults={defaults} />
       </Section>
-      <p className="text-[12px] text-text2">Who can create channels can also be limited to admins in <Link href="/settings/chat" className="font-semibold text-brand-text">Settings → Chat</Link>. Who sees which leads is set in <Link href="/settings/lead-access" className="font-semibold text-brand-text">Settings → Lead access</Link>.</p>
+      <p className="text-[12px] text-text2">{t("admin.roles.chatPre")} <Link href="/settings/chat" className="font-semibold text-brand-text">{t("admin.roles.chatLink")}</Link>{t("admin.roles.chatPost")} {t("admin.roles.leadsPre")} <Link href="/settings/lead-access" className="font-semibold text-brand-text">{t("admin.roles.leadsLink")}</Link>{t("admin.roles.leadsPost")}</p>
     </div>
   );
 }

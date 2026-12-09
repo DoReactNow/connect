@@ -6,8 +6,10 @@ import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { PasswordResetForm } from "@/components/password-reset";
 import { authClient } from "@/lib/auth-client";
+import { useT } from "@/lib/i18n/client";
 
 export function ResetPasswordPage({ email }: { email: string }) {
+  const t = useT();
   const router = useRouter();
   // The sign-in page hands the typed email over in this tab's storage (not the address bar)
   const [saved, setSaved] = useState("");
@@ -18,8 +20,8 @@ export function ResetPasswordPage({ email }: { email: string }) {
   return (
     <>
       <Logo size={36} />
-      <h1 className="mt-7 mb-1.5 text-[24px] leading-[30px] font-bold">Forgot or set your password</h1>
-      <p className="mb-6 text-[13px] leading-[19px] text-text2">We’ll email you a code, then you choose a new password. Use this the first time too.</p>
+      <h1 className="mt-7 mb-1.5 text-[24px] leading-[30px] font-bold">{t("auth.reset.title")}</h1>
+      <p className="mb-6 text-[13px] leading-[19px] text-text2">{t("auth.reset.intro")}</p>
       <PasswordResetForm
         key={saved}
         initialEmail={email || saved}
@@ -30,7 +32,7 @@ export function ResetPasswordPage({ email }: { email: string }) {
           router.refresh();
         }}
       />
-      <Link href="/sign-in" className="mt-5 inline-block text-[13px] font-semibold text-brand-text">← Back to sign in</Link>
+      <Link href="/sign-in" className="mt-5 inline-block text-[13px] font-semibold text-brand-text">{t("auth.reset.backToSignIn")}</Link>
     </>
   );
 }

@@ -16,6 +16,8 @@ import { messageHi } from "./parts/message";
 import { tasksHi } from "./parts/tasks";
 import { leadsHi } from "./parts/leads";
 import { settingsHi } from "./parts/settings";
+import { authHi } from "./parts/auth";
+import { adminHi } from "./parts/admin";
 
 export const hi: Shape<typeof en> = {
   common: commonHi,
@@ -31,4 +33,6 @@ export const hi: Shape<typeof en> = {
   tasks: tasksHi,
   leads: leadsHi,
   settings: settingsHi,
+  auth: authHi,
+  admin: adminHi,
 };
