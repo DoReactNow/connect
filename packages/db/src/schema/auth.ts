@@ -178,3 +178,28 @@ export const ssoProviders = pgTable(
   },
   (t) => [index("sso_providers_org_idx").on(t.organizationId), index("sso_providers_domain_idx").on(t.domain)],
 );
+
+/**
+ * Desktop sign-in hand-off (Google / Microsoft / SSO open in the normal browser, because Google blocks sign-in
+ * inside Electron). The browser, once signed in, gets a one-time code (~60 s) bound to the desktop's challenge
+ * (sha256 of a secret only the desktop app knows) and to the browser's session; the desktop trades code + secret
+ * for a session of its own (apps/web/src/app/api/desktop/exchange). Only the sha256 of the code is stored.
+ * System table (no organisation, not readable by connect_app), like sessions.
+ */
+export const desktopHandoffs = pgTable(
+  "desktop_handoffs",
+  {
+    codeHash: text("code_hash").primaryKey(),
+    challenge: text("challenge").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }), // signing out in the browser cancels the hand-off
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("desktop_handoffs_expires_idx").on(t.expiresAt)],
+);

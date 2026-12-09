@@ -239,6 +239,13 @@
       "when": 1796860391716,
       "tag": "0033_client_errors",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796860924096,
+      "tag": "0034_desktop_handoffs",
+      "breakpoints": true
     }
   ]
 }
