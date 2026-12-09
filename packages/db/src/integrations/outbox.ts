@@ -6,6 +6,7 @@
 import { and, arrayContains, eq, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "../index";
 import type { Tx } from "../leads/core";
+import { publicRequest } from "@connect/shared/net";
 import { sign } from "../leads/signing";
 import * as schema from "../schema/index";
 import type { OutgoingEvent } from "../schema/integrations";
@@ -28,66 +29,88 @@ export async function queueOutgoing(tx: Tx | Db, organizationId: string, event: 
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number }>;
 
-/** Send what's due. Returns how many were attempted. Safe to run from several workers (SKIP LOCKED). */
+/**
+ * Real sends: public addresses only (checked again at connect time) and redirects are not followed — a 3xx counts
+ * as a failure. Otherwise a customer's webhook could reach our own network (database, Redis, Zulip, metadata).
+ * Outside production http://localhost / *.test stay allowed for local testing (see validWebhookUrl).
+ */
+const publicFetch: FetchLike = (url, init) =>
+  publicRequest(url, { method: init.method, headers: init.headers, body: init.body, timeoutMs: 10_000, allowPrivate: process.env.NODE_ENV !== "production" });
+
+/** How long a claimed delivery stays hidden from other workers while it is being sent. */
+const CLAIM_MS = 5 * 60_000;
+
+/**
+ * Send what's due. Returns how many were attempted. Safe to run from several workers: rows are claimed in a short
+ * transaction (SKIP LOCKED + pushed forward by CLAIM_MS), then sent with no transaction open, then each result is
+ * saved. If the worker dies mid-way, the claimed rows simply come due again after CLAIM_MS.
+ */
 export async function deliverDue(db: Db, opts: { fetch?: FetchLike; limit?: number; now?: Date } = {}) {
-  const doFetch: FetchLike = opts.fetch ?? ((url, init) => fetch(url, init));
+  const doFetch: FetchLike = opts.fetch ?? publicFetch;
   const now = opts.now ?? new Date();
-  return db.transaction(async (tx) => {
-    const due = await tx
+  const due = await db.transaction(async (tx) => {
+    const rows = await tx
       .select()
       .from(schema.webhookDeliveries)
       .where(and(eq(schema.webhookDeliveries.status, "pending"), lte(schema.webhookDeliveries.nextAttemptAt, now)))
       .orderBy(schema.webhookDeliveries.nextAttemptAt)
       .limit(opts.limit ?? 25)
       .for("update", { skipLocked: true });
-    if (!due.length) return 0;
-    const hooks = await tx.select().from(schema.outgoingWebhooks).where(inArray(schema.outgoingWebhooks.id, [...new Set(due.map((d) => d.webhookId))]));
-    const byId = new Map(hooks.map((h) => [h.id, h]));
-
-    for (const d of due) {
-      const hook = byId.get(d.webhookId);
-      if (!hook || !hook.enabled) {
-        await tx.update(schema.webhookDeliveries).set({ status: "failed", lastError: "webhook turned off" }).where(eq(schema.webhookDeliveries.id, d.id));
-        continue;
-      }
-      const body = JSON.stringify({ id: d.id, ...d.payload });
-      const timestamp = String(Math.floor(now.getTime() / 1000));
-      const attempt = d.attempts + 1;
-      let status: number | null = null;
-      let error: string | null = null;
-      try {
-        const res = await doFetch(hook.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "user-agent": "Connect-Webhooks/1.0",
-            "x-connect-event": d.event,
-            "x-connect-event-id": d.id,
-            "x-connect-timestamp": timestamp,
-            "x-connect-signature": sign(hook.secret, timestamp, body),
-          },
-          body,
-          signal: AbortSignal.timeout(10_000),
-        });
-        status = res.status;
-        if (!res.ok) error = `HTTP ${res.status}`;
-      } catch (err) {
-        error = err instanceof Error ? err.message.slice(0, 200) : "request failed";
-      }
-      if (!error) {
-        await tx.update(schema.webhookDeliveries).set({ status: "ok", attempts: attempt, responseStatus: status, lastError: null, deliveredAt: now }).where(eq(schema.webhookDeliveries.id, d.id));
-        await tx.update(schema.outgoingWebhooks).set({ lastOkAt: now }).where(eq(schema.outgoingWebhooks.id, hook.id));
-      } else {
-        const giveUp = attempt >= MAX_ATTEMPTS || (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429);
-        await tx
-          .update(schema.webhookDeliveries)
-          .set({ status: giveUp ? "failed" : "pending", attempts: attempt, responseStatus: status, lastError: error, nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempt)) })
-          .where(eq(schema.webhookDeliveries.id, d.id));
-        await tx.update(schema.outgoingWebhooks).set({ lastErrorAt: now, lastError: error }).where(eq(schema.outgoingWebhooks.id, hook.id));
-      }
-    }
-    return due.length;
+    if (rows.length)
+      await tx
+        .update(schema.webhookDeliveries)
+        .set({ nextAttemptAt: new Date(now.getTime() + CLAIM_MS) })
+        .where(inArray(schema.webhookDeliveries.id, rows.map((d) => d.id)));
+    return rows;
   });
+  if (!due.length) return 0;
+  const hooks = await db.select().from(schema.outgoingWebhooks).where(inArray(schema.outgoingWebhooks.id, [...new Set(due.map((d) => d.webhookId))]));
+  const byId = new Map(hooks.map((h) => [h.id, h]));
+
+  for (const d of due) {
+    const hook = byId.get(d.webhookId);
+    if (!hook || !hook.enabled) {
+      await db.update(schema.webhookDeliveries).set({ status: "failed", lastError: "webhook turned off" }).where(eq(schema.webhookDeliveries.id, d.id));
+      continue;
+    }
+    const body = JSON.stringify({ id: d.id, ...d.payload });
+    const sentAt = opts.now ?? new Date(); // sends are sequential: sign with the real send time
+    const timestamp = String(Math.floor(sentAt.getTime() / 1000));
+    const attempt = d.attempts + 1;
+    let status: number | null = null;
+    let error: string | null = null;
+    try {
+      const res = await doFetch(hook.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "user-agent": "Connect-Webhooks/1.0",
+          "x-connect-event": d.event,
+          "x-connect-event-id": d.id,
+          "x-connect-timestamp": timestamp,
+          "x-connect-signature": sign(hook.secret, timestamp, body),
+        },
+        body,
+        signal: AbortSignal.timeout(10_000),
+      });
+      status = res.status;
+      if (!res.ok) error = res.status >= 300 && res.status < 400 ? `HTTP ${res.status} (redirects are not followed — use the final address)` : `HTTP ${res.status}`;
+    } catch (err) {
+      error = err instanceof Error ? err.message.slice(0, 200) : "request failed";
+    }
+    if (!error) {
+      await db.update(schema.webhookDeliveries).set({ status: "ok", attempts: attempt, responseStatus: status, lastError: null, deliveredAt: now }).where(eq(schema.webhookDeliveries.id, d.id));
+      await db.update(schema.outgoingWebhooks).set({ lastOkAt: now }).where(eq(schema.outgoingWebhooks.id, hook.id));
+    } else {
+      const giveUp = attempt >= MAX_ATTEMPTS || (status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429);
+      await db
+        .update(schema.webhookDeliveries)
+        .set({ status: giveUp ? "failed" : "pending", attempts: attempt, responseStatus: status, lastError: error, nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempt)) })
+        .where(eq(schema.webhookDeliveries.id, d.id));
+      await db.update(schema.outgoingWebhooks).set({ lastErrorAt: now, lastError: error }).where(eq(schema.outgoingWebhooks.id, hook.id));
+    }
+  }
+  return due.length;
 }
 
 /** Keep the outbox small: delivered/failed rows older than 30 days go. */

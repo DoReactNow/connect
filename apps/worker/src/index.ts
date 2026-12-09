@@ -16,6 +16,7 @@ import { eraseOverdueDeletions } from "@connect/db/people";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
+import { publicRequest, type PublicResponse } from "@connect/shared/net";
 import {
   GIPHY_MEDIA_RE,
   installCrashLogging,
@@ -102,9 +103,11 @@ async function syncLead(leadId: string) {
   if (l?.externalId?.startsWith("seed-")) return { skipped: "demo lead" };
   const req = await buildSyncRequest(db, leadId, appUrl);
   if (!req) return { skipped: true };
-  let res: Response;
+  let res: PublicResponse;
   try {
-    res = await fetch(req.url, { method: "POST", headers: signedHeaders(req.secret, req.body), body: req.body, signal: AbortSignal.timeout(15_000) });
+    // Public addresses only, redirects not followed (a 3xx is a failure): the site endpoint is typed in by an org
+    // admin, so it must not be able to reach our own network. Local testing (not production) may use localhost.
+    res = await publicRequest(req.url, { method: "POST", headers: signedHeaders(req.secret, req.body), body: req.body, timeoutMs: 15_000, allowPrivate: process.env.NODE_ENV !== "production" });
   } catch (err) {
     await recordSyncResult(db, req, leadId, false, (err as Error).message);
     throw err; // retry

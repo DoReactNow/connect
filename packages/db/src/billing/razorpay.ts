@@ -68,10 +68,26 @@ export async function orderForInvoice(db: Db, cfg: RazorpayConfig, invoice: Invo
 export async function handleRazorpayEvent(db: Db, eventId: string | null, payload: unknown): Promise<{ status: "paid" | "ignored" | "duplicate" | "unknown_invoice"; invoiceId?: string }> {
   const p = (payload ?? {}) as { event?: string; payload?: { payment?: { entity?: Record<string, unknown> }; order?: { entity?: Record<string, unknown> } } };
   const type = String(p.event ?? "");
-  if (eventId) {
-    const inserted = await db.insert(schema.billingEvents).values({ eventId: eventId.slice(0, 100), type }).onConflictDoNothing().returning();
+  const key = eventId?.slice(0, 100) ?? null;
+  if (key) {
+    const inserted = await db.insert(schema.billingEvents).values({ eventId: key, type }).onConflictDoNothing().returning();
     if (!inserted.length) return { status: "duplicate" };
   }
+  try {
+    return await applyRazorpayEvent(db, type, p, eventId);
+  } catch (err) {
+    // Processing failed (we answer 500): forget the event id so Razorpay's retry isn't skipped as a duplicate
+    if (key) await db.delete(schema.billingEvents).where(eq(schema.billingEvents.eventId, key)).catch(() => {});
+    throw err;
+  }
+}
+
+async function applyRazorpayEvent(
+  db: Db,
+  type: string,
+  p: { payload?: { payment?: { entity?: Record<string, unknown> }; order?: { entity?: Record<string, unknown> } } },
+  eventId: string | null,
+): Promise<{ status: "paid" | "ignored" | "duplicate" | "unknown_invoice"; invoiceId?: string }> {
   if (type !== "payment.captured" && type !== "order.paid") return { status: "ignored" };
   const payment = p.payload?.payment?.entity ?? {};
   const order = p.payload?.order?.entity ?? {};

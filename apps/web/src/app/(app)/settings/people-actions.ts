@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { audit, can, getDb, ROLE_LABELS, schema, withOrg, type Role } from "@connect/db";
-import { deleteUser,
+import { deleteUser, dropOrphanPushDevices,
   changeRole, createInvite, deactivateMember, parseUsersCsv, PeopleError, reactivateMember, removeMember, resendInvite, resetTwoFactor,
   revokeInvite, signOutEverywhere, updateInviteLink, erasePersonalData, hasPermission, type Actor, type CsvUserRow, type InviteLink,
 } from "@connect/db/people";
@@ -219,6 +219,7 @@ export async function revokeMySession(id: string): Promise<R> {
   const ctx = await requireOrg({ allowMissing2fa: true });
   if (id === ctx.session.id) return { ok: false, error: "That’s this device — use Sign out instead." };
   await getDb().delete(schema.sessions).where(and(eq(schema.sessions.id, id), eq(schema.sessions.userId, ctx.user.id)));
+  await dropOrphanPushDevices(getDb(), ctx.user.id); // that phone's push token went with its session
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "auth.session_revoked", targetType: "session", targetId: id, ipAddress: await clientIp() });
   revalidatePath("/settings/security");
   return { ok: true, message: "Signed out of that device." };
@@ -227,6 +228,11 @@ export async function revokeMySession(id: string): Promise<R> {
 export async function revokeMyOtherSessions(): Promise<R> {
   const ctx = await requireOrg({ allowMissing2fa: true });
   const gone = await getDb().delete(schema.sessions).where(and(eq(schema.sessions.userId, ctx.user.id), ne(schema.sessions.id, ctx.session.id))).returning({ id: schema.sessions.id });
+  // Phones on those sessions went with them. Phones registered before push tokens were tied to a session can't be
+  // told apart, so they go too (this phone, if it's one of them, registers again next time the app opens).
+  await getDb()
+    .delete(schema.mobileDevices)
+    .where(and(eq(schema.mobileDevices.userId, ctx.user.id), isNull(schema.mobileDevices.sessionId)));
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "auth.other_sessions_revoked", data: { sessions: gone.length }, ipAddress: await clientIp() });
   revalidatePath("/settings/security");
   return { ok: true, message: gone.length ? `Signed out of ${gone.length} other device(s).` : "No other devices were signed in." };

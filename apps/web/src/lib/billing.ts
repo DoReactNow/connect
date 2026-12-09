@@ -1,6 +1,6 @@
 import "server-only";
 import { headers } from "next/headers";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { auth } from "./auth";
 import { expireIfIdle } from "@/lib/session-timeout";
@@ -15,7 +15,8 @@ export async function invoiceForViewer(invoiceId: string, opts: { ownerOnly?: bo
   const db = getDb();
   const inv = await db.query.invoices.findFirst({ where: eq(schema.invoices.id, invoiceId) });
   if (!inv) return null;
-  const m = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, inv.organizationId), eq(schema.members.userId, s.user.id)) });
+  // Deactivated owners / admins are switched off: no viewing or paying invoices either
+  const m = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, inv.organizationId), eq(schema.members.userId, s.user.id), isNull(schema.members.deactivatedAt)) });
   if (!m) return null;
   if (opts.ownerOnly ? m.role !== "owner" : m.role !== "owner" && m.role !== "admin") return null;
   return { inv, user: s.user };

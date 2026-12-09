@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { schema, withOrg, type Db } from "@connect/db";
 import { inDnd, unreadBadge } from "@connect/db/chat";
 import { pushAllowed } from "@connect/db/people";
@@ -121,7 +121,17 @@ export async function deliverNotification(deps: DeliverDeps, notificationId: str
     deps.db.query.notificationPrefs.findFirst({ where: and(eq(schema.notificationPrefs.organizationId, n.organizationId), eq(schema.notificationPrefs.userId, n.userId)) }),
     deps.db.query.memberStatus.findFirst({ where: and(eq(schema.memberStatus.organizationId, n.organizationId), eq(schema.memberStatus.userId, n.userId)) }),
     deps.db.query.pushSubscriptions.findMany({ where: eq(schema.pushSubscriptions.userId, n.userId) }),
-    deps.db.query.mobileDevices.findMany({ where: eq(schema.mobileDevices.userId, n.userId) }),
+    // Only phones whose sign-in is still live: expired sessions stay in the table until touched, and a phone signed
+    // out that way must not keep showing previews on the lock screen. Older rows (no session) need any live sign-in.
+    deps.db
+      .select()
+      .from(schema.mobileDevices)
+      .where(
+        and(
+          eq(schema.mobileDevices.userId, n.userId),
+          sql`exists (select 1 from sessions s where s.user_id = ${n.userId} and s.expires_at > now() and (${schema.mobileDevices.sessionId} is null or s.id = ${schema.mobileDevices.sessionId}))`,
+        ),
+      ),
     listLiveDevices(deps.redis, n.userId).catch((err) => {
       logError("worker", "live devices lookup failed", err, { userId: n.userId });
       return [];

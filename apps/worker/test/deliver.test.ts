@@ -57,7 +57,9 @@ before(async () => {
     { userId, endpoint: `https://push.test/electron-${run}`, p256dh: "k", auth: "a", userAgent: "Mozilla/5.0 ConnectDesktop/0.3.5 Electron/45.4.1" },
     { userId, endpoint: `https://push.test/mobileweb-${run}`, p256dh: "k", auth: "a", userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Mobile Safari/604.1" },
   ]);
-  await db.insert(schema.mobileDevices).values({ userId, token: `ExponentPushToken[test-${run}]`, platform: "ios", deviceName: "Ravi iPhone" });
+  // Phones only get pushes while the sign-in they registered with is live (P0-11)
+  await db.insert(schema.sessions).values({ id: `ws_${run}`, userId, token: `wtok_${run}`, expiresAt: new Date(Date.now() + 864e5), activeOrganizationId: orgId });
+  await db.insert(schema.mobileDevices).values({ userId, sessionId: `ws_${run}`, token: `ExponentPushToken[test-${run}]`, platform: "ios", deviceName: "Ravi iPhone" });
 });
 
 beforeEach(async () => {
@@ -165,5 +167,24 @@ test("already-read notification does not send web push or mobile Expo push", asy
   assert.equal(webPushes.length, 0);
   assert.equal(expoBatches.length, 0);
   assert.equal(emitted.length, 0);
+});
+
+test("phone signed out (session ended) gets no lock-screen push and its token is gone", async () => {
+  const sid = `ws2_${run}`;
+  const token = `ExponentPushToken[gone-${run}]`;
+  await db.insert(schema.sessions).values({ id: sid, userId, token: `wtok2_${run}`, expiresAt: new Date(Date.now() + 864e5) });
+  await db.insert(schema.mobileDevices).values({ userId, sessionId: sid, token, platform: "android", deviceName: "Old phone" });
+  await db.delete(schema.sessions).where(eq(schema.sessions.id, sid)); // "Sign out" on Devices
+  assert.equal((await db.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.token, token))).length, 0);
+
+  // Expired (not yet deleted) session: no push to that phone either
+  const sid3 = `ws3_${run}`;
+  const token3 = `ExponentPushToken[expired-${run}]`;
+  await db.insert(schema.sessions).values({ id: sid3, userId, token: `wtok3_${run}`, expiresAt: new Date(Date.now() - 1000) });
+  await db.insert(schema.mobileDevices).values({ userId, sessionId: sid3, token: token3, platform: "android", deviceName: "Expired phone" });
+  const id = await createNote("lead.new", "Lead");
+  await deliverNotification(makeDeps(), id);
+  assert.ok(expoBatches.flat().every((m) => m.to !== token3));
+  await db.delete(schema.sessions).where(eq(schema.sessions.id, sid3));
 });
 

@@ -30,6 +30,6 @@ export async function expireIfIdle(headers: Headers) {
     .where(eq(schema.sessions.token, token))
     .limit(1);
   if (row?.days && Date.now() - row.updatedAt.getTime() > row.days * 864e5) {
-    await getDb().delete(schema.sessions).where(eq(schema.sessions.id, row.id));
+    await getDb().delete(schema.sessions).where(eq(schema.sessions.id, row.id)); // its phone push token goes with it
   }
 }

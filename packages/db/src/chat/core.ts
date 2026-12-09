@@ -2,7 +2,7 @@
  * Chat actions shared by the web app and the worker. Database only; side effects (pushes, live events, link
  * previews) are collected in ChatEffects and run by the caller. Call inside withOrg(orgId, …) for user actions.
  */
-import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { convRoom, RealtimeEvent, rooms, type ChatMessagePayload } from "@connect/shared";
 import * as schema from "../schema/index";
 import type { ConversationKind } from "../schema/chat";
@@ -184,6 +184,26 @@ export async function loadMessages(tx: Tx, conversationId: string, opts: { befor
   const rows = opts.afterSeq
     ? await tx.select().from(schema.messages).where(where).orderBy(asc(schema.messages.seq)).limit(limit)
     : (await tx.select().from(schema.messages).where(where).orderBy(desc(schema.messages.seq)).limit(limit)).reverse();
+  return toPayloads(tx, rows);
+}
+
+/**
+ * Catch-up for edits and deletes: top-level messages edited or deleted after `since` (oldest change first, max 200).
+ * New messages come from loadMessages({ afterSeq }); reactions aren't covered (they carry no time).
+ */
+export async function loadChangedMessages(tx: Tx, conversationId: string, since: Date, limit = 200) {
+  const rows = await tx
+    .select()
+    .from(schema.messages)
+    .where(
+      and(
+        eq(schema.messages.conversationId, conversationId),
+        isNull(schema.messages.threadRootId),
+        or(gt(schema.messages.editedAt, since), gt(schema.messages.deletedAt, since)),
+      ),
+    )
+    .orderBy(asc(sql`greatest(${schema.messages.editedAt}, ${schema.messages.deletedAt})`))
+    .limit(Math.min(limit, 200));
   return toPayloads(tx, rows);
 }
 
@@ -603,14 +623,15 @@ export async function editMessage(tx: Tx, fx: ChatEffects, messageId: string, us
   if (msg.authorId !== userId || msg.kind !== "text") throw new ChatError("You can only edit your own messages", 403);
   await requireMember(tx, msg.conversationId, userId);
   const clean = body.replace(/\r\n/g, "\n").trim();
-  if (!clean) throw new ChatError("A message can't be empty — delete it instead");
+  const old = (msg.data ?? {}) as Record<string, unknown>;
+  // A forward's note may be emptied: the forwarded message itself is still there
+  if (!clean && !old.forwarded) throw new ChatError("A message can't be empty — delete it instead");
   if (clean.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
   if (clean === msg.body) return (await toPayloads(tx, [msg]))[0]!;
   const memberIds = await memberIdsOf(tx, msg.conversationId);
   const { mentions, mentionAll } = parseMentions(clean, new Set(memberIds));
-  // Keep the quote / thread link; drop the old link preview (the worker re-reads the new text)
-  const old = (msg.data ?? {}) as Record<string, unknown>;
-  const kept = Object.fromEntries(Object.entries(old).filter(([k]) => k === "quote" || k === "alsoFrom"));
+  // Keep the quote / thread link / forwarded original; drop the old link preview (the worker re-reads the new text)
+  const kept = Object.fromEntries(Object.entries(old).filter(([k]) => k === "quote" || k === "alsoFrom" || k === "forwarded"));
   // Edit history ("edited" → see what changed): the text as it was before this edit
   await tx.insert(schema.messageEdits).values({ organizationId: msg.organizationId, messageId: msg.id, body: msg.body, editedBy: userId });
   const [m] = await tx.update(schema.messages).set({ body: clean, mentions, mentionAll, editedAt: new Date(), data: Object.keys(kept).length ? kept : null }).where(eq(schema.messages.id, msg.id)).returning();

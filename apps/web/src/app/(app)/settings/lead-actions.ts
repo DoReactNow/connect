@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
 import { getLeadSettings, handleSiteEvent, newSecret, testLeadPayload } from "@connect/db/leads";
 import { ASSIGNMENT_MODES, LEAD_KINDS } from "@connect/db/schema";
+import { assertPublicUrl } from "@connect/shared/net";
 import { runEffects } from "@/lib/effects";
 import { requireOrg } from "@/lib/session";
 
@@ -18,6 +19,19 @@ async function requireLeadAdmin() {
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Site endpoint: https and a public address (the worker checks again on every send). Empty = no endpoint. */
+async function syncUrlProblem(syncUrl: string): Promise<string | null> {
+  if (!syncUrl) return null;
+  if (!/^https:\/\/[^\s]+$/.test(syncUrl)) return "Site endpoint must start with https://";
+  if (process.env.NODE_ENV !== "production") return null; // local testing may point at localhost
+  try {
+    await assertPublicUrl(new URL(syncUrl));
+    return null;
+  } catch {
+    return "Site endpoint must be a public web address";
+  }
+}
 
 export async function saveLeadSettings(form: FormData): Promise<Result> {
   const ctx = await requireLeadAdmin();
@@ -69,7 +83,8 @@ export async function saveSource(sourceId: string, form: FormData): Promise<Resu
   const mode = String(form.get("assignmentMode"));
   if (!ASSIGNMENT_MODES.includes(mode as never)) return { ok: false, error: "Unknown assignment mode" };
   const syncUrl = String(form.get("syncUrl") ?? "").trim();
-  if (syncUrl && !/^https:\/\/[^\s]+$/.test(syncUrl)) return { ok: false, error: "Site endpoint must start with https://" };
+  const urlProblem = await syncUrlProblem(syncUrl);
+  if (urlProblem) return { ok: false, error: urlProblem };
   const rotation = form.getAll("rotation").map(String);
   await withOrg(ctx.org.id, async (tx) => {
     const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, sourceId) });
@@ -147,7 +162,8 @@ export async function setRotationMember(sourceId: string, userId: string, on: bo
 export async function saveSyncUrl(sourceId: string, form: FormData): Promise<Result> {
   const ctx = await requireLeadAdmin();
   const syncUrl = String(form.get("syncUrl") ?? "").trim();
-  if (syncUrl && !/^https:\/\/[^\s]+$/.test(syncUrl)) return { ok: false, error: "Site endpoint must start with https://" };
+  const urlProblem = await syncUrlProblem(syncUrl);
+  if (urlProblem) return { ok: false, error: urlProblem };
   if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
   await withOrg(ctx.org.id, (tx) =>
     tx.update(schema.leadSources).set({ syncUrl: syncUrl || null, ...(syncUrl ? {} : { syncEnabled: false }) }).where(eq(schema.leadSources.id, sourceId)),

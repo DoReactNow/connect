@@ -7,12 +7,35 @@ import { runEffects } from "@/lib/effects";
 export const dynamic = "force-dynamic";
 
 const MAX_BODY = 64 * 1024;
+// Source ids look like "src_junkyardgold" (text, not uuid). Anything else is a 404 without touching the database.
+const SOURCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Read at most `max` bytes; null when the body is bigger (so a huge upload can't fill memory). */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const reader = req.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      void reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 /** Website → Connect lead events. Contract: docs/LEAD_SYNC_API.md */
 export async function POST(req: Request, ctx: { params: Promise<{ sourceId: string }> }) {
   const { sourceId } = await ctx.params;
-  const raw = await req.text();
-  if (raw.length > MAX_BODY) return Response.json({ ok: false, error: "too large" }, { status: 413 });
+  if (!SOURCE_ID.test(sourceId)) return Response.json({ ok: false, error: "unknown source" }, { status: 404 });
+  const raw = await readCapped(req, MAX_BODY);
+  if (raw === null) return Response.json({ ok: false, error: "too large" }, { status: 413 });
 
   const db = getDb();
   const source = await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, sourceId) });
