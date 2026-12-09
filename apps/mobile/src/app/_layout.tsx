@@ -10,6 +10,7 @@ import { OfflineFrame } from "@/components/offline-banner";
 import { Colors } from "@/constants/theme";
 import { onAccessChange } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { installErrorReporting } from "@/lib/error-reporter";
 import { AppearanceProvider, useAppearance } from "@/lib/appearance";
 import { AppLock } from "@/lib/lock";
 import { MeProvider, PAUSE_TEXT, useMe } from "@/lib/me";
@@ -23,6 +24,9 @@ import { hasFullName } from "@connect/shared";
 // Store screenshots from a test build: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar.
 // (Release builds never show it.)
 if (__DEV__ && process.env.EXPO_PUBLIC_SCREENSHOTS === "1") LogBox.ignoreAllLogs(true);
+
+// Crash / error reports → /platform/errors (uncaught errors, unhandled promise rejections)
+installErrorReporting();
 
 SplashScreen.preventAutoHideAsync();
 
