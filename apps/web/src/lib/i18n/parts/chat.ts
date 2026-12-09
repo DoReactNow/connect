@@ -29,6 +29,9 @@ export const chatEn = {
   muteFailed: "Couldn’t mute — try again",
   unmuteFailed: "Couldn’t unmute — try again",
   sidebar: {
+    markAllRead: "Mark all as read",
+    markAllReadTitle: { one: "Mark {count} chat as read?", other: "Mark {count} chats as read?" },
+    markAllReadFailed: { one: "{count} chat couldn’t be marked read. Try again.", other: "{count} chats couldn’t be marked read. Try again." },
     title: "Chats",
     newChannel: "New channel",
     newMessage: "New message",
@@ -373,6 +376,9 @@ export const chatHi: Shape<typeof chatEn> = {
   muteFailed: "म्यूट नहीं हो पाया — फिर कोशिश करें",
   unmuteFailed: "अनम्यूट नहीं हो पाया — फिर कोशिश करें",
   sidebar: {
+    markAllRead: "सब पढ़ा हुआ करें",
+    markAllReadTitle: { one: "{count} चैट को पढ़ा हुआ करें?", other: "{count} चैट को पढ़ा हुआ करें?" },
+    markAllReadFailed: { one: "{count} चैट पढ़ा हुआ नहीं हो पाया। फिर कोशिश करें।", other: "{count} चैट पढ़ा हुआ नहीं हो पाए। फिर कोशिश करें।" },
     title: "चैट",
     newChannel: "नया चैनल",
     newMessage: "नया मैसेज",

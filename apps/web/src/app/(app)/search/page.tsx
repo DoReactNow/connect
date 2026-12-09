@@ -1,3 +1,4 @@
+import { EscBack } from "./esc-back";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { getDb, isFeatureOn, withOrg } from "@connect/db";
@@ -113,6 +114,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="flex flex-col gap-4">
+      <EscBack />
       {/* Design board "Search · results": big search field + Close, result tabs with counts, filter chips */}
       <form action="/search" className="flex flex-col gap-3">
         <div className="flex items-center gap-3">

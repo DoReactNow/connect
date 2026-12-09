@@ -13,7 +13,7 @@ import { fmtTime, type Clock } from "@/lib/time-format";
 import { calendarDaysBetween } from "./chat-time";
 import { LoadError } from "./load-error";
 import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
-import { createSectionAction, deleteSectionAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
+import { createSectionAction, deleteSectionAction, markReadAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
 import { confirmDialog, promptDialog } from "@/components/dialog";
 import { toast } from "@/components/toast";
 import { ScheduledFilter, useScheduledCount } from "./scheduled-filter";
@@ -133,7 +133,7 @@ export function StatusDot({ dot, size = 9, ring = "border-surface", className = 
   const fill = dot === "online" ? "bg-online" : dot === "busy" || dot === "dnd" ? "bg-busy" : dot === "idle" ? "bg-surface" : dot === "invisible" ? "bg-surface" : "bg-offline";
   const inner = dot === "idle" ? "border-away" : "border-offline";
   return (
-    <span aria-label={dotLabel(dot)} className={`inline-flex items-center justify-center rounded-full border-2 ${ring} ${fill} ${className}`} style={{ width: size, height: size }}>
+    <span role="img" aria-label={dotLabel(dot)} className={`inline-flex items-center justify-center rounded-full border-2 ${ring} ${fill} ${className}`} style={{ width: size, height: size }}>
       {hollow && <span className={`rounded-full border-2 ${inner}`} style={{ width: Math.max(4, size - 4), height: Math.max(4, size - 4) }} />}
       {(dot === "dnd" || dot === "busy") && <span className="rounded-[1px] bg-surface" style={{ width: Math.max(3, size * 0.45), height: Math.max(1.5, size * 0.14) }} />}
     </span>
@@ -628,6 +628,31 @@ function ThreadList({ onOpen }: { onOpen: (url: string) => void }) {
   );
 }
 
+/** Chats list header: mark every unread chat read (Slack's "Mark all as read"), with the existing per-chat action. */
+function MarkAllRead() {
+  const { conversations, markLocallyRead } = useChat();
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const unread = conversations.filter((c) => c.unread > 0 || c.mentions > 0);
+  if (!unread.length) return null;
+  const run = async () => {
+    if (busy || !(await confirmDialog({ title: t("chat.sidebar.markAllReadTitle", { count: unread.length }), confirmLabel: t("chat.sidebar.markAllRead") }))) return;
+    setBusy(true);
+    let failed = 0;
+    for (const c of unread) {
+      const r = await markReadAction(c.id, c.last_seq).catch(() => null);
+      if (r?.ok) markLocallyRead(c.id, c.last_seq);
+      else failed++;
+    }
+    setBusy(false);
+    if (failed) toast(t("chat.sidebar.markAllReadFailed", { count: failed }), { tone: "error" });
+  };
+  return (
+    <button type="button" onClick={() => void run()} disabled={busy} aria-label={t("chat.sidebar.markAllRead")} title={t("chat.sidebar.markAllRead")}
+      className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text disabled:opacity-50"><Icon name="checks" size={18} /></button>
+  );
+}
+
 /** "+ New section" under the chat list. */
 function NewSectionLink({ onDone }: { onDone: () => void }) {
   const t = useT();
@@ -834,6 +859,7 @@ function Sidebar({ activeId, onOpen }: { activeId: string | null; onOpen: (id: s
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-4 pt-4 pb-2.5">
         <h2 className="flex-1 text-[18px] leading-6 font-bold">{t("chat.sidebar.title")}</h2>
+        <MarkAllRead />
         {canCreateChannels && (
           <button type="button" onClick={() => setDialog("channel")} aria-label={t("chat.sidebar.newChannel")} title={t("chat.sidebar.newChannel")} className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[10px] text-text2 hover:bg-hover hover:text-text"><Icon name="hash" size={18} /></button>
         )}

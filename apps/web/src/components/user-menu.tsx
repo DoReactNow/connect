@@ -24,6 +24,15 @@ export function UserMenu({ name, email, image, role, isAdmin, nav, leadsOn, stat
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
+  // ⌘⇧S / Ctrl+Shift+S (command-palette.tsx): open the menu with the status choices — only the copy on screen
+  // (the rail's on wide screens, the top bar's on phones)
+  useEffect(() => {
+    const on = () => {
+      if (ref.current && ref.current.offsetParent !== null) setOpen(true);
+    };
+    window.addEventListener("connect:set-status", on);
+    return () => window.removeEventListener("connect:set-status", on);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);

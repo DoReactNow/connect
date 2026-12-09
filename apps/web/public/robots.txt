@@ -1,0 +1,9 @@
+# Connect is a private workspace: only the public pages may be crawled.
+User-agent: *
+Allow: /privacy
+Allow: /terms
+Allow: /support
+Allow: /delete-account
+Allow: /sign-in
+Allow: /sign-up
+Disallow: /
