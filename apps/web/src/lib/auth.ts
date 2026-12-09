@@ -11,6 +11,7 @@ import { normalizeIp, officeAllowsSignIn, officeLockFor } from "@connect/db/acce
 import { FREE_EMAIL_MESSAGE, isFreeEmail, logError } from "@connect/shared";
 import { passwordResetCodeEmail, sendMail, signInCodeEmail } from "./mail";
 import { ac, roles } from "./permissions";
+import { microsoftEmailVerified } from "./microsoft-email";
 
 const db = getDb();
 
@@ -33,6 +34,13 @@ function socialProviders(): SocialProviders {
       clientId: process.env.MICROSOFT_CLIENT_ID!,
       clientSecret: process.env.MICROSOFT_CLIENT_SECRET!,
       tenantId: process.env.MICROSOFT_TENANT_ID ?? "common", // "common" = any work or personal Microsoft account
+      // Any Microsoft tenant can put any address in the `email` claim ("nOAuth"), so it only counts when Microsoft
+      // says the address is verified. Otherwise drop it: sign-in stops with "no email" instead of opening the account
+      // that owns that address. Needs the optional claims xms_edov / verified_primary_email in the Entra app.
+      mapProfileToUser: (p: Record<string, unknown>) => {
+        const verified = microsoftEmailVerified(p);
+        return verified ? { emailVerified: true } : { email: undefined as unknown as string, emailVerified: false };
+      },
     };
   return p;
 }
@@ -161,7 +169,7 @@ export const auth = betterAuth({
   // people still join by invite / company domain with an email code; anyone can then set a password with
   // "Forgot / set password" (email code → new password).
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 8, maxPasswordLength: 128, revokeSessionsOnPasswordReset: true },
-  account: { accountLinking: { enabled: true, trustedProviders: async () => ["google", "microsoft", "email-otp", ...(await ssoProviderIds())] } },
+  account: { accountLinking: { enabled: true, trustedProviders: async () => ["google", "email-otp", ...(await ssoProviderIds())] } },
   socialProviders: socialProviders(),
   rateLimit: {
     enabled: true,
