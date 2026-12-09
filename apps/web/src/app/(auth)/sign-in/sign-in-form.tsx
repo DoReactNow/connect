@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/logo";
 import { btn, field } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 import { safeNext } from "@/lib/next-path";
+
+const EMAIL_KEY = "connect.signin.email";
 
 export function SignInForm({ providers, mode = "signin" }: { providers: { google: boolean; microsoft: boolean; sso?: boolean }; mode?: "signin" | "signup" }) {
   const router = useRouter();
@@ -16,7 +18,31 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
   // Sign up (2026-11-26): email → code → first + last name → /start (join your company or create one)
   const signup = mode === "signup" || asked === "/create-organisation";
   const next = signup && !fromInvite ? "/start" : asked;
+  // The email moves between Sign in / Sign up / Forgot password in this tab's storage, not the address bar (QA P3)
   const [email, setEmail] = useState(sp.get("email") ?? "");
+  useEffect(() => {
+    const fromLink = sp.get("email"); // e.g. an invite page's "Sign in" link: keep it, then tidy the address
+    if (fromLink) {
+      try {
+        sessionStorage.setItem(EMAIL_KEY, fromLink.trim().toLowerCase());
+        const q = new URLSearchParams(window.location.search);
+        q.delete("email");
+        window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : ""));
+      } catch { /* storage blocked: leave it */ }
+      return;
+    }
+    try {
+      const saved = sessionStorage.getItem(EMAIL_KEY);
+      if (saved) setEmail((e) => e || saved);
+    } catch { /* storage blocked */ }
+  }, [sp]);
+  /** Remember the typed email for the page we're going to (Sign up, Forgot password, the code page). */
+  const keepEmail = () => {
+    try {
+      if (email.trim()) sessionStorage.setItem(EMAIL_KEY, email.trim().toLowerCase());
+    } catch { /* storage blocked */ }
+  };
+  const withNext = (path: string) => (asked !== "/" ? `${path}?next=${encodeURIComponent(asked)}` : path);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +74,7 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute and try again." : (error.message ?? "Could not send the code."));
     // QA round 3 (bug 11): the email stays out of the address bar (browser history, server logs); this tab remembers it
     let stored = false;
-    try { sessionStorage.setItem("connect.signin.email", clean); stored = true; } catch { /* storage blocked: fall back to the address */ }
+    try { sessionStorage.setItem(EMAIL_KEY, clean); stored = true; } catch { /* storage blocked: fall back to the address */ }
     const q = new URLSearchParams();
     if (!stored) q.set("email", clean);
     if (next !== "/") q.set("next", next);
@@ -57,7 +83,8 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
 
   async function social(provider: "google" | "microsoft") {
     setError(null);
-    const { error } = await authClient.signIn.social({ provider, callbackURL: signup ? "/start" : "/" });
+    // Back to where they were going (an invite link, a chat link); a fresh sign-up with nowhere to go → /start (QA P1-12)
+    const { error } = await authClient.signIn.social({ provider, callbackURL: next });
     if (error) setError(error.message ?? "Sign-in failed.");
   }
 
@@ -86,8 +113,8 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
       {/* First screen: two clear choices */}
       {!fromInvite && (
         <div role="tablist" aria-label="Sign in or sign up" className="mt-6 grid grid-cols-2 gap-1 rounded-xl bg-hover p-1">
-          <Link role="tab" aria-selected={!signup} href={`/sign-in${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${!signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign in</Link>
-          <Link role="tab" aria-selected={signup} href={`/sign-up${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign up</Link>
+          <Link role="tab" aria-selected={!signup} href={withNext("/sign-in")} onClick={keepEmail} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${!signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign in</Link>
+          <Link role="tab" aria-selected={signup} href={withNext("/sign-up")} onClick={keepEmail} className={`flex h-9 items-center justify-center rounded-[9px] text-[14px] font-semibold ${signup ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`}>Sign up</Link>
         </div>
       )}
       <h1 className="mt-6 mb-1.5 text-[24px] leading-[30px] font-bold">{signup ? "Create your Connect account" : fromInvite ? "Sign in to join your team" : "Welcome back"}</h1>
@@ -146,7 +173,7 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
           <>
             <div className="mt-3 mb-1.5 flex items-baseline justify-between">
               <label htmlFor="password" className="text-[13px] font-semibold">Password</label>
-              <Link href={`/sign-in/reset${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className="text-[13px] font-semibold text-brand-text">Forgot password?</Link>
+              <Link href="/sign-in/reset" onClick={keepEmail} className="text-[13px] font-semibold text-brand-text">Forgot password?</Link>
             </div>
             <input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to get a code by email" className={`${field} h-10 text-sm`} />
           </>
@@ -164,7 +191,7 @@ export function SignInForm({ providers, mode = "signin" }: { providers: { google
           {signup ? (
             <>Already have an account? <Link href="/sign-in" className="font-bold text-brand-text hover:underline">Sign in</Link></>
           ) : (
-            <>New to Connect? <Link href={`/sign-up${email ? `?email=${encodeURIComponent(email.trim())}` : ""}`} className="font-bold text-brand-text hover:underline">Create an account</Link></>
+            <>New to Connect? <Link href={withNext("/sign-up")} onClick={keepEmail} className="font-bold text-brand-text hover:underline">Create an account</Link></>
           )}
         </p>
       )}

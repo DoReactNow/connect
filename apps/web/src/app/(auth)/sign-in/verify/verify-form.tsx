@@ -75,9 +75,13 @@ export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next
     router.refresh();
   }
 
+  const [resending, setResending] = useState(false);
   async function resend() {
+    if (resending) return; // a double click sent two codes (the first one then stopped working)
     setError(null);
+    setResending(true);
     const { error } = await authClient.emailOtp.sendVerificationOtp({ email, type: "sign-in" });
+    setResending(false);
     if (error) return setError(error.status === 429 ? "Too many attempts. Wait a minute." : "Could not resend the code.");
     setInfo("A new code is on its way.");
     setWait(RESEND_AFTER);
@@ -140,9 +144,9 @@ export function VerifyForm({ email: fromUrl, next = "/" }: { email: string; next
         {wait > 0 ? (
           <span className="tnum">Resend in {mm}:{ss}</span>
         ) : (
-          <button type="button" onClick={resend} className="font-semibold text-brand-text hover:underline">Resend code</button>
+          <button type="button" onClick={resend} disabled={resending} className="font-semibold text-brand-text hover:underline disabled:opacity-50">Resend code</button>
         )}{" "}
-        · <Link href="/sign-in" className="font-semibold text-brand-text hover:underline">Use a different email</Link>
+        · <Link href={next !== "/" ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} className="font-semibold text-brand-text hover:underline">Use a different email</Link>
       </p>
     </>
   );

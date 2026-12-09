@@ -86,7 +86,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <UserMenu name={name} email={user.email} image={user.image ?? null} role={role} isAdmin={isAdminRole(role)} nav={nav} leadsOn={leadsOn} status={status} />
             </div>
           </header>
-          <main className="min-h-0 flex-1 overflow-y-auto">
+          <main className="min-h-0 flex-1 overflow-y-auto pb-[var(--tabbar-h)]">
             <div className="mx-auto w-full max-w-[1440px] p-4 sm:p-6">{children}</div>
           </main>
         </div>

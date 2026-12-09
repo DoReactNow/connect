@@ -19,7 +19,7 @@ type Status = MyStatus;
 /**
  * The left icon rail from the Claude Design boards (design/generator/main.py → rail): organisation, then Home,
  * Chats, Tasks, Leads, Activity, People, Apps; Help, Settings and your avatar at the bottom. Hidden below md
- * (the boards hide it under 820px); phones use the top bar in the app layout.
+ * (the boards hide it under 820px); phones use the top bar in the app layout plus the bottom tab bar below.
  */
 export function AppRail(props: {
   org: { id: string; name: string };
@@ -99,7 +99,31 @@ export function AppRail(props: {
       {badge > 0 && !active && <RailBadge n={badge} />}
     </Link>
   );
+  const settingsHref = props.isAdmin ? "/settings" : "/settings/profile";
+  const settingsOn = on("/settings") && !on("/settings/integrations") && !on("/settings/api");
+  // Phones (<768 px): a bottom tab bar instead of the rail (QA P1-11). Hidden inside an open conversation, where the
+  // message box sits at the bottom (the conversation has its own "Back to chats" button).
+  const inConversation = /^\/chat\/(?!search(?:\/|$)|browse(?:\/|$))[^/]+/.test(path);
+  const tab = (href: string, icon: IconName, label: string, active: boolean, badge = 0) => (
+    <Link key={href + label} href={href} aria-label={badge ? `${label}, ${badge}` : label} aria-current={active ? "page" : undefined}
+      className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 ${active ? "text-brand-text" : "text-text2"}`}>
+      <span className={`inline-flex h-7 w-12 items-center justify-center rounded-full ${active ? "bg-tint" : ""}`}><Icon name={icon} size={20} /></span>
+      <span className="max-w-full truncate text-[11px] leading-[13px] font-semibold">{label}</span>
+      {badge > 0 && !active && <RailBadge n={badge} />}
+    </Link>
+  );
   return (
+    <>
+    {!inConversation && (
+      <nav data-tabbar aria-label={t("nav.primary")} className="fixed inset-x-0 bottom-0 z-20 flex h-[calc(56px+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border bg-surface px-1 pt-1 pb-[env(safe-area-inset-bottom)] md:hidden">
+        {tab("/", "home", t("nav.home"), on("/"))}
+        {tab("/chat", "chat", t("nav.chats"), on("/chat"), chatUnread)}
+        {props.nav.tasks && tab("/tasks", "tasks", t("nav.tasks"), on("/tasks"), props.badges.tasks)}
+        {props.leadsOn && tab("/leads", "target", t("nav.leads"), on("/leads"), props.badges.leads)}
+        {tab("/activity", "bell", t("nav.activity"), on("/activity"), bell)}
+        {tab(settingsHref, "settings", t("nav.settings"), settingsOn)}
+      </nav>
+    )}
     <nav data-rail aria-label={t("nav.primary")} className="hidden w-16 flex-none flex-col items-center gap-1 border-r border-border bg-surface pt-3.5 pb-4 md:flex">
       <OrgSwitcher current={props.org} variant="rail" />
       <span aria-hidden className="my-2 h-px w-7 bg-border" />
@@ -112,10 +136,11 @@ export function AppRail(props: {
       {props.nav.apps && item("/settings/integrations", "apps", t("nav.apps"), on("/settings/integrations") || on("/settings/api"))}
       <span className="flex-1" />
       {item("/support", "help", t("nav.help"), on("/support"))}
-      {item(props.isAdmin ? "/settings" : "/settings/profile", "settings", t("nav.settings"), on("/settings") && !on("/settings/integrations") && !on("/settings/api"))}
+      {item(settingsHref, "settings", t("nav.settings"), settingsOn)}
       <div className="mt-1.5">
         <UserMenu name={props.user.name} email={props.user.email} image={props.user.image} role={props.role} isAdmin={props.isAdmin} nav={props.nav} leadsOn={props.leadsOn} status={props.status} variant="rail" />
       </div>
     </nav>
+    </>
   );
 }

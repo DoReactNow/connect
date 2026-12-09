@@ -20,6 +20,17 @@ body {
 }
 .tnum { font-variant-numeric: tabular-nums; }
 
+/* Phones: the bottom tab bar (components/app-rail.tsx). Pages that fill the screen end above it with
+   bottom-[var(--tabbar-h)]; 0 on wider screens and inside an open conversation (no tab bar there). */
+:root { --tabbar-h: 0px; }
+@media (max-width: 767px) {
+  :root:has([data-tabbar]) { --tabbar-h: calc(56px + env(safe-area-inset-bottom)); }
+  /* iPhone Safari zooms into any text field under 16px when it gets focus: 16px on touch phones */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select { font-size: 16px !important; }
+  }
+}
+
 /* App rail (design/generator/main.py → rail): 44px icon buttons, 12px radius, tint when active. */
 /* Rail item: icon with its name underneath (like Cliq / Teams), 56 x 50. */
 .rail { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 56px; height: 50px; border-radius: 12px; color: var(--c-text2); transition: background .12s, color .12s; }
