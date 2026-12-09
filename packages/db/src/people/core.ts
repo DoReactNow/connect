@@ -227,6 +227,8 @@ export async function deactivateMember(db: Db, orgId: string, actor: Actor, user
   if (m.deactivatedAt) return m;
   if (m.role === "owner" && (await activeOwnerCount(db, orgId)) <= 1) throw new PeopleError("An organisation needs at least one active owner", 409);
   const [row] = await db.update(schema.members).set({ deactivatedAt: new Date(), deactivatedBy: actor.userId }).where(eq(schema.members.id, m.id)).returning();
+  // Sign them out wherever this org is open (web, phone, desktop); sessions in their other orgs stay.
+  await db.delete(schema.sessions).where(and(eq(schema.sessions.userId, userId), eq(schema.sessions.activeOrganizationId, orgId)));
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.deactivated", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null });
   return row!;
 }

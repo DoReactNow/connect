@@ -3,9 +3,9 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { expo } from "@better-auth/expo";
 import { emailOTP, organization, twoFactor } from "better-auth/plugins";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { sso } from "@better-auth/sso";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { normalizeIp, officeAllowsSignIn, officeLockFor } from "@connect/db/access";
 import { FREE_EMAIL_MESSAGE, isFreeEmail, logError } from "@connect/shared";
@@ -108,6 +108,27 @@ async function ssoRequiredFor(email: unknown): Promise<boolean> {
 
 const CODE_OR_PASSWORD = new Set(["/sign-in/email", "/sign-in/email-otp", "/email-otp/send-verification-otp", "/email-otp/request-password-reset", "/email-otp/reset-password"]);
 // Provider set-up goes only through Settings → Single sign-on (server code checks owner + verified domain first).
+/**
+ * The organization plugin's own endpoints skip Connect's rules (deactivated people, platform owner, seats, audit log,
+ * office lock). Connect does invites, roles and removals through its own actions, so from the web only these two
+ * stay open: switching org (checked below) and listing your orgs.
+ */
+const ORG_PATHS_ALLOWED = new Set(["/organization/set-active", "/organization/list"]);
+
+/** Switching org: by id only (or null), and only to an org where you're still an active member. */
+async function assertCanSwitchTo(ctx: Parameters<typeof getSessionFromCtx>[0]) {
+  const body = (ctx.body ?? {}) as { organizationId?: unknown; organizationSlug?: unknown };
+  if (body.organizationSlug !== undefined) throw new APIError("BAD_REQUEST", { message: "Choose the organisation by id" });
+  if (body.organizationId === null) return;
+  if (typeof body.organizationId !== "string") throw new APIError("BAD_REQUEST", { message: "Choose an organisation" });
+  const s = await getSessionFromCtx(ctx);
+  if (!s) throw new APIError("UNAUTHORIZED");
+  const m = await db.query.members.findFirst({
+    where: and(eq(schema.members.organizationId, body.organizationId), eq(schema.members.userId, s.user.id), isNull(schema.members.deactivatedAt)),
+    columns: { id: true },
+  });
+  if (!m) throw new APIError("FORBIDDEN", { message: "You’re not an active member of that organisation" });
+}
 const SSO_ADMIN_PATHS = ["/sso/register", "/sso/update-provider", "/sso/delete-provider", "/sso/request-domain-verification", "/sso/verify-domain"];
 
 export const auth = betterAuth({
@@ -185,6 +206,10 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       const path = ctx.path ?? "";
       if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in Connect → Settings → Single sign-on" });
+      if (ctx.request && path.startsWith("/organization/")) {
+        if (!ORG_PATHS_ALLOWED.has(path)) throw new APIError("FORBIDDEN", { message: "Not available" });
+        if (path === "/organization/set-active") await assertCanSwitchTo(ctx);
+      }
       if (CODE_OR_PASSWORD.has(path) && (await ssoRequiredFor((ctx.body as { email?: unknown } | undefined)?.email)))
         throw new APIError("FORBIDDEN", { message: "Your company signs in with single sign-on. Use “Continue with SSO”." });
       // Work emails only for new accounts: stop before sending a code to a free address with no account / invite
