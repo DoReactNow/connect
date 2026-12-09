@@ -259,12 +259,21 @@ export async function removeMember(db: Db, orgId: string, actor: Actor, userId: 
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.removed", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null, data: { email: u?.email, role: m.role } });
 }
 
-/** Admin: sign this person out everywhere (all devices, all orgs). */
+/** Is this person also a member (active or not) of another organisation? Then their account isn't only ours to manage. */
+export async function inOtherOrganisation(db: Db, userId: string, orgId: string) {
+  const other = await db.query.members.findFirst({ where: and(eq(schema.members.userId, userId), sql`${schema.members.organizationId} <> ${orgId}`), columns: { id: true } });
+  return Boolean(other);
+}
+
+/** Admin: sign this person out everywhere (all devices, all orgs) — or only out of this org if they also use another one. */
 export async function signOutEverywhere(db: Db, orgId: string, actor: Actor, userId: string) {
   await assertNotPlatformOwner(db, userId);
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
-  const gone = await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId)).returning({ id: schema.sessions.id });
+  const where = (await inOtherOrganisation(db, userId, orgId))
+    ? and(eq(schema.sessions.userId, userId), eq(schema.sessions.activeOrganizationId, orgId))
+    : eq(schema.sessions.userId, userId);
+  const gone = await db.delete(schema.sessions).where(where).returning({ id: schema.sessions.id });
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.signed_out", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null, data: { sessions: gone.length } });
   return gone.length;
 }
@@ -274,6 +283,9 @@ export async function resetTwoFactor(db: Db, orgId: string, actor: Actor, userId
   await assertNotPlatformOwner(db, userId);
   const m = await loadMember(db, orgId, userId);
   assertCanManage(actor, m);
+  // Two-step sign-in protects their whole account, so another organisation's admin mustn't be able to switch it off
+  if (await inOtherOrganisation(db, userId, orgId))
+    throw new PeopleError("They also use another organisation, so only they (or Connect support) can reset their two-step sign-in", 409);
   await db.delete(schema.twoFactors).where(eq(schema.twoFactors.userId, userId));
   await db.update(schema.users).set({ twoFactorEnabled: false }).where(eq(schema.users.id, userId));
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "security.2fa_reset", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null });

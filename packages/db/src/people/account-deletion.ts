@@ -96,8 +96,8 @@ export async function erasePersonalData(db: Db, userId: string, by: { orgId: str
     if (!m) throw new PeopleError("Not a member of this organisation", 404);
     if (!m.deactivatedAt) throw new PeopleError("Deactivate them first", 409);
     const asked = await deletionRequestedAt(db, userId);
-    const activeElsewhere = await db.query.members.findFirst({ where: and(eq(schema.members.userId, userId), isNull(schema.members.deactivatedAt)) });
-    if (!asked && activeElsewhere) throw new PeopleError("They still use another organisation — only they can delete their account", 409);
+    const elsewhere = await db.query.members.findFirst({ where: and(eq(schema.members.userId, userId), sql`${schema.members.organizationId} <> ${by.orgId}`) });
+    if (!asked && elsewhere) throw new PeopleError("They still belong to another organisation — only they can delete their account", 409);
   }
   const orgIds = (await db.select({ id: schema.members.organizationId }).from(schema.members).where(eq(schema.members.userId, userId))).map((r) => r.id);
   // Per-organisation personal data (row-level security: one organisation at a time)
@@ -162,8 +162,9 @@ export async function eraseOverdueDeletions(db: Db, now = new Date()) {
  */
 export async function deleteUser(db: Db, orgId: string, actor: { userId: string; role: string; ip?: string | null }, userId: string): Promise<"removed" | "deleted"> {
   const { deactivateMember, removeMember } = await import("./core");
+  // Any other membership counts, even a switched-off one: that organisation still decides about its own people
   const elsewhere = await db.query.members.findFirst({
-    where: and(eq(schema.members.userId, userId), isNull(schema.members.deactivatedAt), sql`${schema.members.organizationId} <> ${orgId}`),
+    where: and(eq(schema.members.userId, userId), sql`${schema.members.organizationId} <> ${orgId}`),
   });
   if (elsewhere) {
     await removeMember(db, orgId, actor, userId); // all the usual checks
