@@ -100,6 +100,8 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
   const scroller = useRef<HTMLDivElement>(null);
   // Worked out after the first scroll (opening at the first unread or a search result isn't "at the bottom")
   const atBottom = useRef(true);
+  // Opened at the first unread: hold the "New messages" line in view while the page is still filling in
+  const anchorDivider = useRef(false);
   // "Jump to newest" pill: shown when scrolled up; counts messages that arrived below meanwhile
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const [newBelow, setNewBelow] = useState(0);
@@ -258,10 +260,18 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     if (latestSeq <= (readSeqs[me.id] ?? 0)) return;
     if (readTimer.current) clearTimeout(readTimer.current);
     readTimer.current = setTimeout(() => {
+      // Still at the bottom? (a task card or picture that loaded meanwhile can push the newest out of view)
+      // Measure again rather than trust the flag, which was set before they loaded
+      const el = scroller.current;
+      if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      if (!atBottom.current || document.visibilityState !== "visible") {
+        setAwayFromBottom(!atBottom.current);
+        return;
+      }
       setReadSeqs((s) => ({ ...s, [me.id]: latestSeq }));
       markLocallyRead(info.id, latestSeq);
       void markReadAction(info.id, latestSeq);
-    }, 600);
+    }, anchorDivider.current ? 2000 : 600); // opened at "New messages": give the page time to fill in first
   }, [info.id, info.isMember, latestSeq, readSeqs, me.id, markLocallyRead]);
   useEffect(() => {
     maybeMarkRead();
@@ -299,22 +309,37 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     const el = scroller.current;
     if (!el) return;
     const divider = el.querySelector<HTMLElement>("[data-new-divider]");
+    anchorDivider.current = !focusId && Boolean(divider);
     if (focusId) document.getElementById(`m-${focusId}`)?.scrollIntoView({ block: "center" });
     else if (divider) el.scrollTop = Math.max(0, divider.offsetTop - 56);
     else el.scrollTop = el.scrollHeight;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     setAwayFromBottom(!atBottom.current);
+    // Until the person scrolls themselves, task cards / pictures loading later keep the "New messages" line in place
+    const stop = () => { anchorDivider.current = false; };
+    const opts = { passive: true } as const;
+    el.addEventListener("wheel", stop, opts);
+    el.addEventListener("touchstart", stop, opts);
+    el.addEventListener("pointerdown", stop, opts);
+    el.addEventListener("keydown", stop);
+    return () => {
+      el.removeEventListener("wheel", stop);
+      el.removeEventListener("touchstart", stop);
+      el.removeEventListener("pointerdown", stop);
+      el.removeEventListener("keydown", stop);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info.id]);
   const jumpToNewest = () => {
     const el = scroller.current;
     if (!el) return;
     setNewBelow(0);
+    anchorDivider.current = false;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && atBottom.current && !anchorDivider.current) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
   // Pictures and link previews finish loading after the first scroll and push the newest messages out of view.
   // While the person is at the bottom, stay at the bottom whenever the content grows.
@@ -322,11 +347,17 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
     const el = scroller.current;
     const inner = el?.firstElementChild?.parentElement === el ? el : null;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
-    let last = el.scrollHeight;
+    let last = 0; // the first callback (on observe) settles the position too: content may have grown before this ran
     const ro = new ResizeObserver(() => {
       const grew = el.scrollHeight > last;
       last = el.scrollHeight;
-      if (grew && atBottom.current) el.scrollTop = el.scrollHeight;
+      if (!grew) return;
+      const divider = anchorDivider.current ? el.querySelector<HTMLElement>("[data-new-divider]") : null;
+      if (divider) {
+        el.scrollTop = Math.max(0, divider.offsetTop - 56);
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        setAwayFromBottom(!atBottom.current);
+      } else if (atBottom.current) el.scrollTop = el.scrollHeight;
     });
     for (const child of Array.from(el.children)) ro.observe(child);
     const mo = new MutationObserver(() => { for (const child of Array.from(el.children)) ro.observe(child); });
@@ -488,7 +519,7 @@ export function ConversationView({ info, initial, pinned, focusId, openThreadId 
                   conversationId={info.id}
                   memberIds={info.memberIds}
                   placeholder={t("chat.conv.messagePlaceholder", { name: info.kind === "channel" || info.kind === "private" ? `#${info.name}` : title })}
-                  onOptimistic={(m) => { atBottom.current = true; setMessages((l) => [...l, m]); }}
+                  onOptimistic={(m) => { atBottom.current = true; anchorDivider.current = false; setMessages((l) => [...l, m]); }}
                   onSent={(m, clientId) => setMessages((l) => (m ? upsert(l.filter((x) => x.clientId !== clientId || !x.id.startsWith("pending-")), m) : l.filter((x) => x.clientId !== clientId)))}
                   autoFocus
                 />
