@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { newChatEffects, postCard } from "@connect/db/chat";
 import {
@@ -20,6 +20,7 @@ import {
   TaskError,
   updateTask,
   canSeeTask,
+  seesAll,
   visibleProjects,
 } from "@connect/db/tasks";
 import type { AutomationRule, ChangeRequestType, Recurrence, TaskPriority, TaskStatus, TemplateData } from "@connect/db/schema";
@@ -156,10 +157,61 @@ export interface TaskPatch {
   loggedMinutes?: number;
 }
 
+type TaskTx = Parameters<Parameters<typeof taskAction>[0]>[0]["tx"];
+type LoadedTask = Awaited<ReturnType<typeof loadVisible>>;
+
+/**
+ * Who may change what on a task (QA P1-7). Seeing a task (watcher, project member, team manager) isn't enough.
+ * - settings (review on/off, reviewer, due date, assignees, project, repeat): the creator, the reviewer, a project
+ *   admin / the project's creator, an org owner/admin, or a manager of one of the assignees' teams.
+ * - content (title, description, checklist, priority, labels, fields, time): the above plus the assignees.
+ * Status keeps its own rules in setStatus (assignees can move it, but "done" goes to review when review is on).
+ */
+async function taskEditRights(tx: TaskTx, ctx: TaskCtx, t: LoadedTask) {
+  const me = ctx.user.id;
+  const assignees = (await tx.select({ userId: schema.taskAssignees.userId }).from(schema.taskAssignees).where(eq(schema.taskAssignees.taskId, t.id))).map((r) => r.userId);
+  let projectAdmin = false;
+  if (t.projectId) {
+    const p = await tx.query.projects.findFirst({ where: eq(schema.projects.id, t.projectId), columns: { createdBy: true } });
+    const pm = await tx.query.projectMembers.findFirst({ where: and(eq(schema.projectMembers.projectId, t.projectId), eq(schema.projectMembers.userId, me)), columns: { role: true } });
+    projectAdmin = p?.createdBy === me || pm?.role === "admin";
+  }
+  let teamManager = ctx.viewer.role === "manager" && seesAll(ctx.viewer); // a manager in an org without teams sees and runs everything
+  if (!teamManager && ctx.viewer.managedTeamIds.length && assignees.length) {
+    const hit = await tx
+      .select({ userId: schema.teamMembers.userId })
+      .from(schema.teamMembers)
+      .where(and(inArray(schema.teamMembers.teamId, ctx.viewer.managedTeamIds), inArray(schema.teamMembers.userId, assignees)))
+      .limit(1);
+    teamManager = hit.length > 0;
+  }
+  const settings = ctx.isAdmin || projectAdmin || teamManager || t.creatorId === me || t.reviewerId === me;
+  return { settings, content: settings || assignees.includes(me), assignees };
+}
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
 export async function updateTaskAction(id: string, patch: TaskPatch) {
   return taskAction(async ({ tx, fx, ctx }) => {
     const t = await loadVisible(tx, ctx, id);
     const tz = patch.dueTz || t.dueTz || ctx.tz;
+    const rights = await taskEditRights(tx, ctx, t);
+    const dueAt = patch.due === undefined ? undefined : patch.due ? localToUtc(patch.due, tz) : null;
+    // Only fields that really change count (the drawer may send the whole form back)
+    const settingsChange =
+      (patch.projectId !== undefined && (patch.projectId || null) !== t.projectId) ||
+      (patch.reviewerId !== undefined && (patch.reviewerId || null) !== t.reviewerId) ||
+      (patch.requiresReview !== undefined && patch.requiresReview !== t.requiresReview) ||
+      (dueAt !== undefined && (dueAt?.getTime() ?? null) !== (t.dueAt?.getTime() ?? null)) ||
+      (patch.assigneeIds !== undefined && !sameSet([...new Set(patch.assigneeIds)], rights.assignees)) ||
+      (patch.recurrence !== undefined && JSON.stringify(patch.recurrence ?? null) !== JSON.stringify(t.recurrence ?? null));
+    if (settingsChange && !rights.settings) throw new TaskError("Only the task’s creator, reviewer or an admin can change its review, due date, people or project", 403);
+    if (!rights.content) throw new TaskError("Only the people on this task (or an admin) can edit it", 403);
+    // Moving into a project: only one this person can see
+    if (patch.projectId && patch.projectId !== t.projectId) {
+      const p = await tx.select({ id: schema.projects.id }).from(schema.projects).where(and(eq(schema.projects.id, patch.projectId), eq(schema.projects.organizationId, ctx.org.id), visibleProjects(ctx.viewer))).limit(1);
+      if (!p.length) throw new TaskError("Project not found", 404);
+    }
     await updateTask(tx, fx, t, actor(ctx), {
       title: patch.title,
       description: patch.description,
@@ -168,7 +220,7 @@ export async function updateTaskAction(id: string, patch: TaskPatch) {
       reviewerId: patch.reviewerId,
       requiresReview: patch.requiresReview,
       priority: patch.priority,
-      dueAt: patch.due === undefined ? undefined : patch.due ? localToUtc(patch.due, tz) : null,
+      dueAt,
       dueAllDay: patch.due === undefined ? undefined : Boolean(patch.due && patch.due.length === 10),
       dueTz: patch.due !== undefined || patch.dueTz !== undefined ? tz : undefined,
       startAt: patch.startDate === undefined ? undefined : patch.startDate ? localToUtc(patch.startDate, tz) : null,
@@ -224,7 +276,11 @@ export async function commentAction(id: string, body: string) {
   });
 }
 export async function checklistAction(id: string, op: { add?: string; toggle?: string; remove?: string }) {
-  return taskAction(async ({ tx, fx, ctx }) => checklistOp(tx, fx, await loadVisible(tx, ctx, id), actor(ctx), op));
+  return taskAction(async ({ tx, fx, ctx }) => {
+    const t = await loadVisible(tx, ctx, id);
+    if (!(await taskEditRights(tx, ctx, t)).content) throw new TaskError("Only the people on this task (or an admin) can edit it", 403);
+    return checklistOp(tx, fx, t, actor(ctx), op);
+  });
 }
 export async function blockedByAction(id: string, otherKey: string, on: boolean) {
   return taskAction(async ({ tx, fx, ctx }) => {
