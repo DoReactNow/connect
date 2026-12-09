@@ -4,7 +4,7 @@ import { authClient } from "./auth-client";
 
 /**
  * What the phone last loaded, kept on disk so screens open instantly and still show something offline (like Slack).
- * One JSON file per address under Documents/cache/<user-id>/<hash>.json, keyed by organisation + address (the same
+ * One JSON file per address under Caches/connect-cache/<user-id>/<hash>.json, keyed by organisation + address (the same
  * address means different data in another organisation). Reads are synchronous (memory first, then disk) so a screen
  * can show the saved copy on its very first frame; writes happen a moment later in the background. Kept under
  * ~10 MB: the oldest files are removed first. `clearCache()` wipes everything (sign-out).
@@ -39,11 +39,47 @@ function hash(s: string) {
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
-const root = () => new Directory(Paths.document, "cache");
+// In the phone's Caches folder (QA 2026-12-10): files in Documents go into iCloud / Android backups, and these hold
+// chats, leads and customer phone numbers. Caches is never backed up (Android's cache dir isn't either).
+const root = () => {
+  migrateOnce();
+  return new Directory(Paths.cache, "connect-cache");
+};
 function userDir(user: string, create: boolean) {
-  const d = new Directory(Paths.document, "cache", safe(user));
+  const d = new Directory(root(), safe(user));
   if (create && !d.exists) d.create({ intermediates: true, idempotent: true });
   return d;
+}
+
+/**
+ * Earlier versions kept the copy in Documents/cache: move what can't be fetched again (the send queue, "pin-" files)
+ * to the new place and delete the rest, once per launch.
+ */
+let migrated = false;
+function migrateOnce() {
+  if (migrated) return;
+  migrated = true;
+  try {
+    const old = new Directory(Paths.document, "cache");
+    if (!old.exists) return;
+    for (const d of old.list()) {
+      if (!(d instanceof Directory)) continue;
+      for (const f of d.list()) {
+        if (!(f instanceof File) || !f.name.startsWith("pin-")) continue;
+        try {
+          const to = new Directory(Paths.cache, "connect-cache", d.name);
+          if (!to.exists) to.create({ intermediates: true, idempotent: true });
+          const dest = new File(to, f.name);
+          if (!dest.exists) writeFile(dest, f.textSync());
+        } catch {
+          /* a queued message that can't be moved is dropped with the old folder */
+        }
+      }
+    }
+    old.delete();
+  } catch {
+    /* ignore: tried again next launch */
+  }
 }
 const fullKey = (scope: CacheScope, key: string) => `${scope.org}|${key}`;
 const idOf = (scope: CacheScope, key: string) => `${safe(scope.user)}/${hash(fullKey(scope, key))}`;
