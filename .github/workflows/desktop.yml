@@ -4,6 +4,10 @@ name: Desktop app (Windows + Linux)
 # on the run page for 30 days. Unsigned for now: Windows shows "Windows protected your PC" → More info → Run anyway.
 # Signing needs a Windows code-signing certificate (Amit) — add it as secrets and electron-builder picks it up.
 # Runs when the desktop app changes on main, or by hand: Actions → Desktop app (Windows) → Run workflow.
+# Microsoft Store package (docs/MICROSOFT_STORE.md): built too once the GitHub variables APPX_IDENTITY_NAME,
+# APPX_PUBLISHER and APPX_PUBLISHER_DISPLAY_NAME are set (Settings → Secrets and variables → Actions → Variables,
+# values from Partner Center → Product identity). It's a separate download ("Store-package-…") to upload to
+# Partner Center by hand, and never goes to the update server.
 on:
   push:
     branches: [main]
@@ -44,6 +48,24 @@ jobs:
             apps/desktop/release/latest.yml
           retention-days: 30
           if-no-files-found: error
+      # Unsigned on purpose: Microsoft signs it when it's uploaded to Partner Center. Skipped until the 3 variables exist.
+      - name: Build the Microsoft Store package (appx)
+        if: vars.APPX_IDENTITY_NAME != '' && vars.APPX_PUBLISHER != '' && vars.APPX_PUBLISHER_DISPLAY_NAME != ''
+        run: pnpm --filter @connect/desktop dist:appx
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          APPX_IDENTITY_NAME: ${{ vars.APPX_IDENTITY_NAME }}
+          APPX_PUBLISHER: ${{ vars.APPX_PUBLISHER }}
+          APPX_PUBLISHER_DISPLAY_NAME: ${{ vars.APPX_PUBLISHER_DISPLAY_NAME }}
+      # Not named "Connect-…": publish-updates below only takes Connect-* downloads, so the Store package never
+      # reaches the update feed.
+      - uses: actions/upload-artifact@v4
+        if: vars.APPX_IDENTITY_NAME != '' && vars.APPX_PUBLISHER != '' && vars.APPX_PUBLISHER_DISPLAY_NAME != ''
+        with:
+          name: Store-package-${{ github.sha }}
+          path: apps/desktop/release/*.appx
+          retention-days: 30
+          if-no-files-found: error
 
   linux:
     name: Build Linux package (deb)
@@ -73,20 +95,27 @@ jobs:
   # Put the new installers on the server so installed apps update themselves
   # (https://app.jdconnect.in/desktop/updates/latest.yml → web container → /opt/connect-app/desktop-updates).
   # Only from main, and only when the VPS secrets exist (same ones the website deploy uses).
+  # Manual approval (QA 2026-12-10 P2: every push to main used to update every PC): the job waits in the
+  # "desktop-release" environment until someone approves it on the run page. Amit creates it once: Settings →
+  # Environments → New environment "desktop-release" → Required reviewers → himself. (Until then GitHub creates it
+  # without reviewers and the job runs straight away, as before.)
   publish-updates:
     name: Publish to the update server
     needs: [windows, linux]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: desktop-release
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: updates
+          pattern: Connect-* # the .exe and .deb downloads only — never the Store package
           merge-multiple: true
       - name: List files
         run: ls -la updates
       - name: Copy to the VPS
-        uses: appleboy/scp-action@v0.1.7
+        # Pinned to the commit (not the tag): a moved tag can't change what runs with the VPS key
+        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
@@ -95,7 +124,7 @@ jobs:
           target: ${{ env.DEPLOY_PATH }}/desktop-updates
           strip_components: 1
       - name: Keep only the 3 newest Windows installers
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}

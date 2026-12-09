@@ -10,9 +10,12 @@ import { app, BrowserWindow, clipboard, ipcMain, Menu, Notification, powerMonito
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { senderAllowed, spellChoices } from "./policy";
 
 const STATIC = path.join(__dirname, "..", "static");
 const isMac = process.platform === "darwin";
+/** Installed from the Microsoft Store (an MSIX package): Windows sets process.windowsStore. */
+export const isStoreBuild = Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore);
 const toolPrefs = () => ({ preload: path.join(__dirname, "tools-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true });
 
 // ---------- settings (userData/settings.json) ----------
@@ -64,6 +67,33 @@ export function applySpellLanguages() {
       s.setSpellCheckerLanguages(pick.length ? pick : ["en-US"]);
     } catch {}
   }
+}
+
+/**
+ * Edit → Spelling languages (Windows / Linux). Built from the languages Electron can really check on this computer
+ * (QA P3: Hindi / English (India) were offered even where there's no dictionary, so ticking them did nothing):
+ * the office's usual ones first, every other one under "More languages".
+ */
+export function spellMenu(onChange: () => void): MenuItemConstructorOptions[] {
+  let names: Intl.DisplayNames | null = null;
+  try {
+    names = new Intl.DisplayNames(["en"], { type: "language" });
+  } catch {}
+  const { main, more } = spellChoices(session.defaultSession.availableSpellCheckerLanguages, SPELL_CHOICES, (c) => names?.of(c) ?? c);
+  const on = spellLanguages();
+  const item = (l: { code: string; label: string }): MenuItemConstructorOptions => ({
+    label: l.label,
+    type: "checkbox",
+    checked: on.includes(l.code),
+    click: (mi) => {
+      const cur = spellLanguages().filter((c) => c !== l.code);
+      setSpellLanguages(mi.checked ? [...cur, l.code] : cur.length ? cur : ["en-US"]);
+      onChange();
+    },
+  });
+  const items = main.map(item);
+  if (more.length) items.push({ type: "separator" }, { label: "More languages", submenu: more.map(item) });
+  return items.length ? items : [{ label: "No spelling dictionaries on this computer", enabled: false }];
 }
 
 // ---------- sessions (one per account; main.ts registers each) ----------
@@ -165,6 +195,27 @@ export function setOpenAtLogin(on: boolean) {
     return;
   }
   app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] }); // Windows passes --hidden; macOS reports wasOpenedAtLogin
+}
+
+/**
+ * The "Open at login" menu item (tray, and Edit menu on Windows / Linux).
+ * Microsoft Store copy (QA S6): a packaged app can't use the registry "Run" key that setLoginItemSettings writes, so
+ * the checkbox silently did nothing. The package declares a startup task instead (build/appx-startup.xml, off until
+ * the person turns it on), and Windows keeps the on / off switch in Settings → Apps → Startup — reading or changing
+ * it from here needs a native WinRT module, so the item opens that Settings page rather than show a tick that could
+ * be wrong.
+ */
+export function openAtLoginItem(onChange: () => void): MenuItemConstructorOptions {
+  if (isStoreBuild) return { label: "Open at login…", click: () => void shell.openExternal("ms-settings:startupapps") };
+  return {
+    label: "Open at login",
+    type: "checkbox",
+    checked: openAtLogin(),
+    click: (item) => {
+      setOpenAtLogin(item.checked);
+      onChange();
+    },
+  };
 }
 
 /** Started by the computer at login: stay in the tray instead of opening the window. */
@@ -333,23 +384,33 @@ export function setupDownloads(mainWindow: () => BrowserWindow | null, activePag
   downloadsReady = true;
   for (const s of sessions()) watchDownloads(s);
 
-  ipcMain.handle("connect:downloads-list", () => downloads);
-  ipcMain.on("connect:download-open", (_e, id: unknown) => {
+  // Only the Downloads window may list, open or cancel downloads (QA P2: any page could open a downloaded file).
+  // "Open the Downloads window" itself stays open to the Connect page (its "Downloaded" notice uses it).
+  const fromDlWin = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => senderAllowed(e.sender.id, [dlWin && !dlWin.isDestroyed() ? dlWin.webContents.id : null]);
+  ipcMain.handle("connect:downloads-list", (e) => (fromDlWin(e) ? downloads : []));
+  ipcMain.on("connect:download-open", (e, id: unknown) => {
+    if (!fromDlWin(e)) return;
     const d = downloads.find((x) => x.id === id);
     if (d && d.state === "completed" && fs.existsSync(d.path)) void shell.openPath(d.path);
   });
-  ipcMain.on("connect:download-show", (_e, id: unknown) => {
+  ipcMain.on("connect:download-show", (e, id: unknown) => {
+    if (!fromDlWin(e)) return;
     const d = downloads.find((x) => x.id === id);
     if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
     else void shell.openPath(app.getPath("downloads"));
   });
-  ipcMain.on("connect:download-cancel", (_e, id: unknown) => items.get(String(id))?.cancel());
-  ipcMain.on("connect:downloads-clear", () => {
+  ipcMain.on("connect:download-cancel", (e, id: unknown) => {
+    if (fromDlWin(e)) items.get(String(id))?.cancel();
+  });
+  ipcMain.on("connect:downloads-clear", (e) => {
+    if (!fromDlWin(e)) return;
     for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i]!.state !== "progressing") downloads.splice(i, 1);
     saveDownloads();
     pushDownloads();
   });
-  ipcMain.on("connect:downloads-folder", () => void shell.openPath(app.getPath("downloads")));
+  ipcMain.on("connect:downloads-folder", (e) => {
+    if (fromDlWin(e)) void shell.openPath(app.getPath("downloads"));
+  });
   ipcMain.on("connect:downloads-window", () => openDownloads());
 }
 

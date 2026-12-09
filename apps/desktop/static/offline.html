@@ -86,7 +86,9 @@
   status.href = `${origin}/api/health`;
   status.onclick = (e) => { if (desktop && desktop.openStatus) { e.preventDefault(); desktop.openStatus(); } };
   // Retry by itself with a growing wait (8 s, 16 s, … up to 2 min), and as soon as the network comes back.
-  let wait = 8, left = wait;
+  // Each failed retry loads this screen again: the app passes how long to wait this time (main.ts → offlineWait),
+  // so the wait keeps growing instead of starting at 8 s every time (QA 2026-12-10 P3).
+  let wait = Math.min(Math.max(Number(q.get("wait")) || 8, 1), 120), left = wait;
   const tick = () => {
     left -= 1;
     count.textContent = `Retrying in ${left}s`;
