@@ -13,6 +13,7 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
   const [meta, setMeta] = useState<TaskMeta | null>(null);
   const [title, setTitle] = useState(from ? from.text.replace(/\s+/g, " ").slice(0, 120) : "");
   const [description, setDescription] = useState(from ? from.text : "");
+  // "" until the task info loads, then my own id for "Me" (an empty value made an unassigned task — QA P0-13)
   const [assignee, setAssignee] = useState(assigneeId ?? from?.authorId ?? "");
   const [due, setDue] = useState("");
   const [allDay, setAllDay] = useState(true);
@@ -29,7 +30,10 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
   useEffect(() => {
     void loadTaskMeta().then((m) => {
       setMeta(m);
-      if (m) setTz(m.tz);
+      if (m) {
+        setTz(m.tz);
+        setAssignee((a) => a || m.me.id);
+      }
     });
   }, []);
   const applyTemplate = (id: string) => {
@@ -41,8 +45,9 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
     setReview(Boolean(t.requiresReview));
     setChecklist(t.checklist ?? []);
     if (t.dueInDays != null) {
+      // Today + N days on the calendar of the task's time zone (toISOString is UTC: a day early before 05:30 IST)
       const d = new Date(Date.now() + t.dueInDays * 86400000);
-      setDue(d.toISOString().slice(0, 10));
+      setDue(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d));
       setAllDay(true);
     }
   };
@@ -60,7 +65,7 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
           e.preventDefault();
           start(async () => {
             const r = await createTaskAction({
-              title, description, projectId: projectId || null, assigneeIds: assignee ? [assignee] : [], priority: priority as never,
+              title, description, projectId: projectId || null, assigneeIds: assignee && assignee !== "__none" ? [assignee] : meta && assignee !== "__none" ? [meta.me.id] : [], priority: priority as never,
               due: due ? (allDay ? due.slice(0, 10) : due) : null, dueTz: tz, requiresReview: review, checklist,
               fromMessageId: from?.messageId ?? null, postCard: post,
             });
@@ -84,8 +89,9 @@ export function CreateTaskModal({ onClose, from, onCreated, projectId: initialPr
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-[13px] font-semibold">{tr("tasks.assignee")}
             <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className={`${field} mt-1 h-9 text-[14px] font-normal`}>
-              <option value="">{tr("tasks.meOption")}</option>
-              {meta?.people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value={meta?.me.id ?? ""}>{tr("tasks.meOption")}</option>
+              <option value="__none">{tr("tasks.unassigned")}</option>
+              {meta?.people.filter((p) => p.id !== meta.me.id).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </label>
           <label className="text-[13px] font-semibold">{tr("tasks.project")}
