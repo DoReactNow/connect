@@ -8,3 +8,9 @@ allowBuilds:
   msgpackr-extract: true
   electron: true # apps/desktop: downloads the Electron runtime
   electron-winstaller: false # Squirrel installer, not used (NSIS)
+
+# Security fixes for packages that come in through other packages (QA 2026-12-10, pnpm audit)
+overrides:
+  engine.io: 6.6.13
+  ws@8: 8.23.1
+  cross-spawn@7: 7.1.1

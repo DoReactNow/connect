@@ -7,7 +7,7 @@ export function smtpConfigured(): boolean {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && pass && pass !== "replace-with-app-password");
 }
 
-let transport: nodemailer.Transporter | null = null;
+let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 function getTransport() {
   if (!transport) {
     const port = Number(process.env.SMTP_PORT ?? 465);
