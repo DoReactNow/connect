@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ROLE_LABELS, ROLES, type Role } from "@connect/db/roles";
+import { csvRow } from "@connect/shared/csv";
 import { Icon } from "@/components/icons";
 import { Modal } from "@/components/modal";
 import { Avatar, Eyebrow, PageHead, Pill, type Tone } from "@/components/settings-ui";
@@ -145,7 +146,7 @@ export function MembersAdmin({ orgName, tz, meId, myRole, teams, members, invite
 
   const exportCsv = () => {
     const rows = [["Name", "Email", "Role", "Teams", "Status", "Last active", "Joined", "Two-step sign-in", "Billed this month"], ...members.map((m) => [m.name, m.email, roleLabel(m.role), m.teams.join("; "), status(m).label, m.lastActiveAt ?? "", m.joinedAt, m.twoFactor ? "On" : "Off", m.billed ? "Yes" : "No"])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const csv = rows.map(csvRow).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = "members.csv";

@@ -3,13 +3,11 @@ import { audit, getDb, schema, withOrg } from "@connect/db";
 import { getLeadSettings, leadScopeWhere, maskLead } from "@connect/db/leads";
 import { rangeWindow, RANGES, type Range } from "@/lib/lead-stats";
 import { filterWhere, filtersFrom, requireLeads } from "@/lib/leads";
+import { csvCell } from "@connect/shared/csv";
 
 export const dynamic = "force-dynamic";
 
-const esc = (v: unknown) => {
-  const s = v == null ? "" : v instanceof Date ? v.toISOString() : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+const esc = csvCell; // leads come from public website forms: formulas are neutralised
 
 export async function GET(req: Request) {
   // Lead access: only people allowed to export (default admins + owners), only leads they can see; every export is in the audit log
