@@ -7,6 +7,8 @@
 set -e
 cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+# Store build: over-the-air updates come from the "production" channel (app.config.js; ota.sh with CHANNEL=production)
+export CONNECT_CHANNEL="${CONNECT_CHANNEL:-production}"
 TEAM="${TEAM:-YN5CZT6KW4}"
 V=$(node -p "require('./app.json').expo.version")
 B=$(node -p "require('./app.json').expo.ios.buildNumber")

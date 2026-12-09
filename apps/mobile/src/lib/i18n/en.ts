@@ -319,6 +319,7 @@ export const en = {
     lastReply: "Last reply {time}",
     pinned: "Pinned",
     longPressHint: "Long-press for options",
+    messageActions: "Message actions",
     editedA11y: "Edited. See edit history",
     editedTag: " · edited",
     bot: "{name} · BOT",

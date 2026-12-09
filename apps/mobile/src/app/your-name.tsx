@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { fullNameProblem, joinName } from "@connect/shared";
 import { Button, Field, Screen, T } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { endSession } from "@/lib/session";
 import { rpc } from "@/lib/rpc";
 
 /**
@@ -49,7 +50,7 @@ export default function YourName() {
             </View>
             {error ? <T tone="danger" accessibilityRole="alert">{error}</T> : null}
             <Button label={busy ? "Saving…" : "Continue"} busy={busy} onPress={() => void save()} />
-            <Button kind="secondary" label="Sign out" onPress={() => void authClient.signOut()} />
+            <Button kind="secondary" label="Sign out" onPress={() => void endSession()} />
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>

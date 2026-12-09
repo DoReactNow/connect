@@ -21,6 +21,8 @@ export type Outgoing = {
   body: string;
   attachmentIds: string[];
   quoteId: string | null;
+  /** Thread reply also posted to the channel ("Also send to #channel") */
+  alsoToChannel?: boolean;
   createdAt: string;
   state: "waiting" | "sending" | "failed";
   error?: string;
@@ -116,7 +118,7 @@ export async function flush() {
           attachmentIds: next.attachmentIds,
           clientId: next.clientId,
           quoteId: next.quoteId,
-          ...(next.threadRootId ? { threadRootId: next.threadRootId } : {}),
+          ...(next.threadRootId ? { threadRootId: next.threadRootId, alsoToChannel: !!next.alsoToChannel } : {}),
         });
         delivered(next.clientId);
         if (m && m.id) sentListeners.forEach((l) => l(m));

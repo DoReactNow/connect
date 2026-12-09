@@ -75,14 +75,23 @@ export default function LeadDetail() {
     }
   };
   // After a call, ask once to log it as the reply (stops the reply-limit timer).
+  // Only after a real trip to the calling app (the app went to the background and came back) — cancelling iPhone's
+  // "Call …?" question only makes the app inactive for a moment (QA 2026-12-10). Stops listening when the screen closes.
+  const callWatch = useRef<{ remove: () => void } | null>(null);
+  useEffect(() => () => callWatch.current?.remove(), []);
   const afterCall = () => {
     askedLog.current = false;
+    callWatch.current?.remove();
+    let wentAway = false;
     const sub = AppState.addEventListener("change", (st) => {
-      if (st !== "active" || askedLog.current) return;
+      if (st === "background") wentAway = true;
+      if (st !== "active" || !wentAway || askedLog.current) return;
       askedLog.current = true;
       sub.remove();
+      callWatch.current = null;
       Alert.alert(t("lead.logCallAsk"), t("lead.logCallBody"), [{ text: t("lead.notNow"), style: "cancel" }, { text: t("lead.logCall"), onPress: () => void act(() => rpc("lead.logReply", id, "call")) }]);
     });
+    callWatch.current = sub;
   };
   const lead = data?.lead;
   // Opening the lead marks it seen on the server: update the Leads tab badge

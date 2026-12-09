@@ -3,28 +3,29 @@ import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useNetworkState } from "expo-network";
-import { Alert, Animated, FlatList, Platform, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Alert, Animated, AppState, FlatList, Platform, Pressable, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Composer } from "@/components/chat/composer";
 import { DateDivider, MessageRow, NewDivider, TypingLine, dayLabel } from "@/components/chat/message";
 import { messageMenu } from "@/components/chat/message-actions";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Icon } from "@/components/icon";
-import { Btn, IconButton, PresenceDot } from "@/components/kit";
+import { Btn, IconButton, PILL_MAX_SCALE, PresenceDot } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
 import { showSheet } from "@/lib/sheet";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { cacheGet, cacheSet, useCacheScope } from "@/lib/cache";
 import { onJumpRequest } from "@/lib/open-url";
-import { delivered, discard, enqueue, isOfflineError, onQueuedSent, retry, useOutbox, type Outgoing } from "@/lib/outbox";
+import { delivered, enqueue, isOfflineError, onQueuedSent, useOutbox, type Outgoing } from "@/lib/outbox";
+import { QueuedRow, queuedMenu } from "@/components/chat/queued-row";
 import { useCan, useMe, usePeople } from "@/lib/me";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
 import { canAddMembersToConversation } from "@/lib/add-members";
 import { clearActiveNotificationTarget, dismissConversationPush, setActiveNotificationTarget } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
-import { KeyboardLift } from "@/components/keyboard-lift";
+import { KeyboardLift, useIosKeyboardShown } from "@/components/keyboard-lift";
 import { useT } from "@/lib/i18n";
 
 type Conv = { id: string; kind: string; name: string | null; member_ids: string[] | null };
@@ -33,6 +34,10 @@ type Item = { k: string; type: "date"; label: string } | { k: string; type: "new
 type Page = { messages: ChatMessagePayload[]; readSeqs?: Record<string, number>; memberCount?: number; memberIds?: string[]; joined?: boolean; myRole?: string | null; muted?: boolean; kind?: string; name?: string | null };
 /** A send with no answer after this long shows as "Waiting for connection…" (it still goes through if the answer comes). */
 const SEND_WAIT = 10_000;
+/** At least this many unread messages from others: the chat opens at the first of them, not at the newest. */
+const UNREAD_JUMP_MIN = 8;
+/** Scrolled up more than this from the newest message: show the "Jump to newest" pill. */
+const AWAY_FROM_NEWEST = 700;
 const sortSeq = (l: ChatMessagePayload[]) => [...new Map(l.map((x) => [x.id, x])).values()].sort((a, b) => a.seq - b.seq);
 
 /**
@@ -92,13 +97,20 @@ export default function Conversation() {
   const isChannel = info ? info.kind === "channel" || info.kind === "private" : (title ?? "").startsWith("#");
   const { typingIds, ping } = useTyping(id, uid);
 
+  // Is this chat the screen in front (not covered by a thread, profile, search…)? Set by useFocusEffect below.
+  const focused = useRef(false);
+  const readWaiting = useRef(false); // something arrived while covered / in the background: mark it read on return
   const markRead = useCallback((list: ChatMessagePayload[]) => {
     const seq = list.reduce((m, x) => Math.max(m, x.seq), 0);
-    if (seq > lastRead.current) {
-      lastRead.current = seq;
-      void rpc("chat.read", id, seq).catch(() => {});
-      void dismissConversationPush(id);
+    if (seq <= lastRead.current) return;
+    // Only while the person can actually see it (QA 2026-12-10 P1-16)
+    if (!focused.current || AppState.currentState !== "active") {
+      readWaiting.current = true;
+      return;
     }
+    lastRead.current = seq;
+    void rpc("chat.read", id, seq).catch(() => {});
+    void dismissConversationPush(id);
   }, [id]);
 
   const listRef = useRef<FlatList<Item>>(null);
@@ -129,6 +141,23 @@ export default function Conversation() {
     meta.current = { kind: r.kind, name: r.name, memberIds: r.memberIds, memberCount: r.memberCount, myRole: r.myRole };
   }, []);
   const [serverLoaded, setServerLoaded] = useState(false);
+  // Scroll to a row once the list has it: a linked message, or the "New messages" line (n-<id>)
+  const jumpTarget = useRef<string | null>(focusParam ?? null);
+  const jumpPos = useRef(0.7); // where the jumped-to row lands (0.7 = a third of the way down)
+  const [jumpTick, setJumpTick] = useState(0);
+  const unreadJumped = useRef(false);
+  // Who may delete this chat (channels and groups): from its Details, after the messages have loaded
+  const [delInfo, setDelInfo] = useState<{ canDelete: boolean; isDefault: boolean } | null>(null);
+  useEffect(() => {
+    if (!serverLoaded || !kind || kind === "dm") return;
+    let live = true;
+    void api<{ canDelete?: boolean; isDefault?: boolean }>(`/api/chat/conversations/${id}/info`)
+      .then((r) => live && setDelInfo({ canDelete: !!r.canDelete, isDefault: !!r.isDefault }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [id, serverLoaded, kind]);
   useEffect(() => {
     void api<Page>(`/api/chat/conversations/${id}/messages`).then((r) => {
       fromServer.current = true;
@@ -140,6 +169,19 @@ export default function Conversation() {
         setOpenedAtSeq(r.messages.reduce((n, x) => Math.max(n, x.seq), 0));
       }
       if (r.joined !== false) markRead(r.messages);
+      // Many unread messages: open at the first one ("New messages" near the top) instead of the newest; the
+      // "Jump to newest" pill takes you down. Only when the chat opens, not on later reloads.
+      if (!unreadJumped.current && !focusParam && !detached.current && uid && r.readSeqs?.[uid] != null) {
+        unreadJumped.current = true;
+        const from = r.readSeqs[uid]!;
+        const unread = r.messages.filter((x) => x.seq > from && x.authorId !== uid && x.kind !== "system");
+        if (unread.length >= UNREAD_JUMP_MIN) {
+          nearBottom.current = false;
+          jumpPos.current = 0.95; // upside-down list: near the top of the screen
+          jumpTarget.current = `n-${unread[0]!.id}`;
+          setJumpTick((n) => n + 1);
+        }
+      }
       void dismissConversationPush(id);
       setServerLoaded(true);
     }).catch((e: unknown) => setLoadError(e instanceof Error ? e.message : t("errors.checkConnection")));
@@ -158,14 +200,13 @@ export default function Conversation() {
   useEffect(() => {
     infoRef.current = info;
   });
-  const jumpTarget = useRef<string | null>(focusParam ?? null);
-  const [jumpTick, setJumpTick] = useState(0);
   const [highlight, setHighlight] = useState<string | null>(null);
   const showMessage = useCallback(
     async (msgId: string, seqHint: number | undefined, fresh: boolean) => {
       const inf = infoRef.current;
       const openThread = () => router.push({ pathname: "/thread/[id]", params: { id: msgId, ...(inf && (inf.kind === "channel" || inf.kind === "private") ? { channel: `# ${inf.name ?? "channel"}` } : {}) } });
       nearBottom.current = false;
+      jumpPos.current = 0.7;
       const loaded = msgsRef.current?.find((x) => x.id === msgId);
       if (loaded) {
         if (!seqHint && loaded.replyCount > 0) openThread();
@@ -211,18 +252,28 @@ export default function Conversation() {
     focusDone.current = true;
     void showMessage(focusParam, Number(focusSeq) || undefined, false);
   }, [focusParam, focusSeq, serverLoaded, loadError, showMessage]);
+  // Back in front (a thread or profile on top was closed, or the app returned): mark what arrived meanwhile as read
+  const readNow = useCallback(() => {
+    if (!readWaiting.current || !msgsRef.current) return;
+    readWaiting.current = false;
+    markRead(msgsRef.current);
+  }, [markRead]);
   // A link to this chat tapped while it's open (a notification, Search in this chat): scroll here instead of a new copy
-  const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
       focused.current = true;
       if (id) setActiveNotificationTarget({ conversationId: id });
+      readNow();
       return () => {
         focused.current = false;
         if (id) clearActiveNotificationTarget({ conversationId: id });
       };
-    }, [id]),
+    }, [id, readNow]),
   );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (st) => st === "active" && readNow());
+    return () => sub.remove();
+  }, [readNow]);
   useEffect(
     () =>
       onJumpRequest((j, o) => {
@@ -287,10 +338,12 @@ export default function Conversation() {
   const older = async () => {
     if (!msgs?.length || loadingOlder || done.current) return;
     setLoadingOlder(true);
-    const r = await api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages?before=${msgs[0]!.seq}`).catch(() => ({ messages: [] }));
-    if (!r.messages.length) done.current = true;
-    setMsgs((l) => [...r.messages, ...(l ?? [])]);
+    const r = await api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages?before=${msgs[0]!.seq}`).catch(() => null);
     setLoadingOlder(false);
+    // Failed (no signal): try again on the next scroll up — only an empty answer means there's nothing older (P1-17)
+    if (!r) return;
+    if (!r.messages.length) done.current = true;
+    setMsgs((l) => sortSeq([...r.messages, ...(l ?? [])]));
   };
   // Scrolled down to the end of a window around a linked message: the next newer page
   const loadingNewer = useRef(false);
@@ -306,6 +359,11 @@ export default function Conversation() {
   };
   /** "Jump to newest": back to the latest page. */
   const toNewest = () => {
+    if (!detached.current) {
+      // The newest page is loaded, just scrolled up (or opened at the first unread): scroll down
+      nearBottom.current = true;
+      return toBottom(true);
+    }
     setDetached(false);
     nearBottom.current = true;
     setAttempt((n) => n + 1);
@@ -319,11 +377,6 @@ export default function Conversation() {
   useEffect(() => {
     queued.forEach((o) => msgs?.some((x) => x.clientId === o.clientId) && delivered(o.clientId));
   }, [queued, msgs]);
-  const pendingMenu = (o: Outgoing) =>
-    showSheet(o.state === "failed" ? (o.error ? t("chat.notSentWhy", { error: o.error }) : t("chat.notSent")) : o.state === "sending" ? t("chat.sending") : t("chat.waiting"), [
-      ...(o.state === "sending" ? [] : [{ label: o.state === "failed" ? t("chat.retry") : t("chat.trySendingNow"), icon: "send" as const, onPress: () => retry(o.clientId) }]),
-      { label: t("chat.deleteMessage"), icon: "x", destructive: true, onPress: () => discard(o.clientId) },
-    ]);
 
   // Rows: date dividers between days, "New messages" before the first unread message from someone else.
   const items = useMemo(() => {
@@ -377,8 +430,8 @@ export default function Conversation() {
     scrollTries.current = 0;
     setTimeout(() => {
       // Upside-down list: 0.7 from the bottom = a third of the way down the screen
-      listRef.current?.scrollToIndex({ index, viewPosition: 0.7, animated: false });
-      setHighlight(target);
+      listRef.current?.scrollToIndex({ index, viewPosition: jumpPos.current, animated: false });
+      if (!target.startsWith("n-")) setHighlight(target); // the "New messages" line isn't a message to flash
       endJumpSoon();
     }, 60);
   }, [rows, jumpTick]);
@@ -387,13 +440,19 @@ export default function Conversation() {
     const timer = setTimeout(() => setHighlight(null), 2200);
     return () => clearTimeout(timer);
   }, [highlight]);
+  // Scrolled well up from the newest message: show "Jump to newest" (also after opening at the first unread)
+  const [away, setAway] = useState(false);
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    nearBottom.current = e.nativeEvent.contentOffset.y < 120;
+    const y = e.nativeEvent.contentOffset.y;
+    nearBottom.current = y < 120;
+    const far = y > AWAY_FROM_NEWEST;
+    if (far !== away) setAway(far);
   };
   const isAdmin = can("delete_any_message"); // Settings → Roles: delete other people's messages (2026-12-09)
   const send = async (body: string, attachmentIds: string[]) => {
     if (editing) {
-      await rpc("chat.edit", editing.id, body);
+      const edited = await rpc<ChatMessagePayload>("chat.edit", editing.id, body);
+      if (edited && edited.id) upsert(edited); // shows straight away, even before (or without) the live update
       setEditing(null);
       return;
     }
@@ -446,8 +505,12 @@ export default function Conversation() {
       { text: t("common.cancel"), style: "cancel" },
       { text: t("chat.leave"), style: "destructive", onPress: () => void rpc("chat.leave", id).then(() => router.back()).catch(fail) },
     ]);
-  // Delete for everyone (owners and admins here; channel admins and group starters can also do it on the website)
-  const canDelete = (kind === "channel" || kind === "private" || kind === "group") && (me?.role === "owner" || me?.role === "admin");
+  // Delete for everyone — the website's rule (QA 2026-12-10): organisation owners / admins, the channel's own admins,
+  // or whoever started a group; never default channels (#general…). The chat's Details answer says it exactly; until
+  // it arrives, the same rule from what this screen knows. The server checks again.
+  const canDelete =
+    (kind === "channel" || kind === "private" || kind === "group") &&
+    (delInfo ? delInfo.canDelete && !delInfo.isDefault : me?.role === "owner" || me?.role === "admin" || myRole === "admin");
   const del = () =>
     Alert.alert(t("chat.deleteTitle", { name: kind === "group" ? t("chat.thisGroup") : (title ?? t("common.thisChannel")).replace(/^# /, "#") }), t("chat.deleteBody"), [
       { text: t("common.cancel"), style: "cancel" },
@@ -513,7 +576,7 @@ export default function Conversation() {
             if (scrollTries.current++ > 4) return;
             listRef.current?.scrollToOffset({ offset: f.averageItemLength * f.index, animated: false });
             setTimeout(() => {
-              listRef.current?.scrollToIndex({ index: f.index, viewPosition: 0.7, animated: false });
+              listRef.current?.scrollToIndex({ index: f.index, viewPosition: jumpPos.current, animated: false });
               endJumpSoon();
             }, 120);
           }}
@@ -528,7 +591,7 @@ export default function Conversation() {
           renderItem={({ item }) => {
             if (item.type === "date") return <DateDivider label={item.label} />;
             if (item.type === "new") return <NewDivider />;
-            if (item.type === "pending") return <QueuedRow o={item.o} me={uid} name={people.name} onPress={() => pendingMenu(item.o)} />;
+            if (item.type === "pending") return <QueuedRow o={item.o} me={uid} name={people.name} onPress={() => queuedMenu(item.o)} />;
             const m = item.m;
             return (
               <Highlight on={highlight === m.id}>
@@ -550,7 +613,7 @@ export default function Conversation() {
             );
           }}
         />
-        {isDetached ? <NewestPill onPress={toNewest} /> : null}
+        {isDetached || away ? <NewestPill onPress={toNewest} /> : null}
         {loadError && !msgs ? null : joined ? (
           <Composer key={editing?.id ?? "new"} conversationId={id} placeholder={title ? t("chat.messageTo", { name: title.replace(/^# /, "#") }) : t("chat.message")} onSend={send} editing={editing} onCancelEdit={() => setEditing(null)} onTyping={ping}
             quote={quoting ? { author: quoting.authorId ? people.name(quoting.authorId) : t("common.bot"), text: mobileQuotePreview(quoting, people.name) } : null} onCancelQuote={() => setQuoting(null)} />
@@ -568,9 +631,10 @@ function JoinBar({ name, busy, onJoin }: { name: string; busy: boolean; onJoin: 
   const c = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  const kbShown = useIosKeyboardShown(); // iPhone keyboard up: no home-indicator padding under the box
   const label = name.replace(/^# /, "#");
   return (
-    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12), gap: 8 }}>
+    <View style={{ borderTopWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 16, paddingTop: 12, paddingBottom: kbShown ? 12 : Math.max(insets.bottom, 12), gap: 8 }}>
       <T size={13} tone="text2" style={{ textAlign: "center" }}>{t("chat.joinReading", { name: label })}</T>
       <Btn kind="p" height={46} size={16} label={t("chat.join", { name: label })} busy={busy} onPress={onJoin} />
     </View>
@@ -594,31 +658,6 @@ function Highlight({ on, children }: { on: boolean; children: React.ReactNode })
   );
 }
 
-/** A message waiting in the send queue: my bubble, dimmed, with "Waiting for connection…" or "Not sent". */
-function QueuedRow({ o, me, name, onPress }: { o: Outgoing; me: string | undefined; name: (id: string | null | undefined) => string; onPress: () => void }) {
-  const c = useTheme();
-  const t = useT();
-  const failed = o.state === "failed";
-  const m: ChatMessagePayload = {
-    id: o.clientId, conversationId: o.conversationId, seq: Number.MAX_SAFE_INTEGER, authorId: me ?? null, kind: "text",
-    body: o.body || (o.attachmentIds.length ? `📎 ${t("common.files", { count: o.attachmentIds.length })}` : ""),
-    threadRootId: o.threadRootId, replyCount: 0, lastReplyAt: null, editedAt: null, deletedAt: null, createdAt: o.createdAt, clientId: o.clientId,
-    data: null, reactions: [], attachments: [], pinned: false,
-  };
-  const label = failed ? t("chat.notSentTap") : o.state === "sending" ? t("chat.sending") : t("chat.waitingDots");
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}: ${o.body}`}>
-      <View style={{ opacity: failed ? 0.75 : 0.6 }}>
-        <MessageRow m={m} me={me} name={name} compact={false} presence={null} receipt={null} onLongPress={onPress} />
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4, paddingHorizontal: 14, paddingBottom: 6 }}>
-        <Icon name={failed ? "alert" : "clock"} size={13} color={failed ? c.danger : c.muted} strokeWidth={2} />
-        <T size={12} style={{ color: failed ? c.danger : c.muted }}>{label}</T>
-      </View>
-    </Pressable>
-  );
-}
-
 /** Reading older messages around a link: back to the newest. */
 function NewestPill({ onPress }: { onPress: () => void }) {
   const c = useTheme();
@@ -628,7 +667,7 @@ function NewestPill({ onPress }: { onPress: () => void }) {
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t("chat.jumpNewestA11y")}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: c.brand }}>
         <Icon name="down" size={15} color={c.onBrand} strokeWidth={2.2} />
-        <T size={13} weight="700" style={{ color: c.onBrand }}>{t("chat.jumpNewest")}</T>
+        <T size={13} weight="700" maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: c.onBrand }}>{t("chat.jumpNewest")}</T>
 
       </Pressable>
     </View>

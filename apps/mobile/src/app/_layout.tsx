@@ -13,7 +13,8 @@ import { authClient } from "@/lib/auth-client";
 import { AppearanceProvider, useAppearance } from "@/lib/appearance";
 import { AppLock } from "@/lib/lock";
 import { MeProvider, PAUSE_TEXT, useMe } from "@/lib/me";
-import { handlePushResponse, registerForPush } from "@/lib/push";
+import { handlePushResponse, registerForPush, watchPushToken } from "@/lib/push";
+import { sessionMaybeEnded } from "@/lib/session";
 import { rpc } from "@/lib/rpc";
 import { RealtimeProvider } from "@/lib/realtime";
 import { setLanguage } from "@/lib/i18n/core";
@@ -38,7 +39,11 @@ function SignedIn({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void registerForPush();
     const sub = Notifications.addNotificationResponseReceivedListener((r) => void handlePushResponse(r));
-    return () => sub.remove();
+    const stopWatching = watchPushToken(); // Apple / Google gave this phone a new token: register it again
+    return () => {
+      sub.remove();
+      stopWatching();
+    };
   }, []);
   useEffect(() => {
     if (last) void handlePushResponse(last); // opened from a notification while closed
@@ -86,7 +91,9 @@ function Root({ themeReady }: { themeReady: boolean }) {
         else if (s === "2fa-done") setNeeds2fa(false); // only the set-up screen clears this, so it can show backup codes first
         else if (s === "no-org") setNoOrg(true);
         else if (s === "org-ready") setNoOrg(false);
-        else if (s === "signed-out") void refetch();
+        // The server said 401: if the session really ended (expired, signed out from Devices, account deleted), end it
+        // here like Sign out does — stop notifications on this phone and clear what it saved (QA 2026-12-10 P0-11)
+        else if (s === "signed-out") void sessionMaybeEnded().then(() => refetch());
         else setBlocked(false);
       }),
     [refetch],

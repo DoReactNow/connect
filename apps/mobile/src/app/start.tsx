@@ -6,7 +6,7 @@ import { inviteIdFrom } from "@/components/account/invite-link";
 import { Button, Field, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api, orgReady } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
+import { endSession } from "@/lib/session";
 
 type Start = {
   email: string;
@@ -122,7 +122,7 @@ export default function GetStarted() {
             {data && !creating ? (
               <Pressable onPress={load} accessibilityRole="button"><T tone="brandText" weight="600" style={{ textAlign: "center" }}>Check again</T></Pressable>
             ) : null}
-            <Button kind="secondary" label="Use a different email" onPress={() => void authClient.signOut()} />
+            <Button kind="secondary" label="Use a different email" onPress={() => void endSession()} />
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>

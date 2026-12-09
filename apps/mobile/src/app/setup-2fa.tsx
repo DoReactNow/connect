@@ -4,7 +4,7 @@ import { hasUnsavedBackupCodes, TwoFactorPanel } from "@/components/two-factor";
 import { Button, Screen, T } from "@/components/ui";
 import { useEffect } from "react";
 import { api, twoFactorDone } from "@/lib/api";
-import { authClient } from "@/lib/auth-client";
+import { endSession } from "@/lib/session";
 
 /** Shown instead of the app when the organisation requires two-step sign-in and this person hasn't set it up. */
 export default function SetupTwoFactor() {
@@ -20,7 +20,7 @@ export default function SetupTwoFactor() {
           <T size={26} weight="700" style={{ marginTop: 16 }}>Set up two-step sign-in</T>
           <T tone="text2">Your organisation requires it to keep using Connect. It takes about a minute with an authenticator app.</T>
           <TwoFactorPanel onEnabled={twoFactorDone} />
-          <Button kind="secondary" label="Sign out" onPress={() => void authClient.signOut()} />
+          <Button kind="secondary" label="Sign out" onPress={() => void endSession()} />
         </ScrollView>
       </SafeAreaView>
     </Screen>

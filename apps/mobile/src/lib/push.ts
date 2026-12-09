@@ -4,9 +4,11 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { AndroidImportance } from "expo-notifications";
 import { router } from "expo-router";
-import { openChatAt } from "./open-url";
+import { openChatAt, openUrl } from "./open-url";
 import { AppState, Platform } from "react-native";
 import { api } from "./api";
+import { authClient } from "./auth-client";
+import { currentScope } from "./cache";
 import { badgesChanged } from "./badges";
 import { rpc } from "./rpc";
 import { t } from "./i18n/core";
@@ -59,7 +61,9 @@ async function registerCategories() {
   ]);
   await Notifications.setNotificationCategoryAsync("chat", [
     { identifier: "reply", buttonTitle: "Reply", textInput: { submitButtonTitle: "Send", placeholder: "Reply…" }, options: { opensAppToForeground: true } },
-    { identifier: "markread", buttonTitle: "Mark read", options: { opensAppToForeground: false } },
+    // Opens the app (QA 2026-12-10): with the app closed there's no background task to run "mark read" in, so a
+    // background button did nothing. Opening briefly runs it reliably (handlePushResponse below).
+    { identifier: "markread", buttonTitle: "Mark read", options: { opensAppToForeground: true } },
   ]);
   await Notifications.setNotificationCategoryAsync("task", [
     { identifier: "accept", buttonTitle: "Accept", options: { opensAppToForeground: true } },
@@ -91,10 +95,42 @@ export async function registerForPush(): Promise<PushHealth> {
   }
 }
 
-export async function unregisterPush() {
-  if (lastToken) await api("/api/m/devices", { method: "DELETE", body: JSON.stringify({ token: lastToken }) }).catch(() => {});
+/** This phone's Expo push token, without asking for permission (null when off, offline or slow). */
+async function tokenNow(): Promise<string | null> {
+  if (lastToken) return lastToken;
+  try {
+    if ((await Notifications.getPermissionsAsync()).status !== "granted" || !Device.isDevice) return null;
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+    if (!projectId) return null;
+    const got = Notifications.getExpoPushTokenAsync({ projectId }).then((x) => x.data);
+    return await Promise.race([got, new Promise<null>((ok) => setTimeout(() => ok(null), 3000))]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stop notifications on this phone (part of every sign-out — lib/session.ts). `server: false`: the session is already
+ * gone, so only this phone's copy is forgotten (the server drops the tokens of ended sessions itself).
+ */
+export async function unregisterPush(opts: { server?: boolean } = {}) {
+  const token = opts.server === false ? null : await tokenNow();
+  if (token) await api("/api/m/devices", { method: "DELETE", body: JSON.stringify({ token }) }).catch(() => {});
   lastToken = null;
   await Notifications.setBadgeCountAsync(0).catch(() => {}); // no number on the icon after signing out
+  await Notifications.dismissAllNotificationsAsync().catch(() => {}); // and no message previews left in the tray
+}
+
+/**
+ * The phone's push token changed (Apple / Google rotate them, e.g. after a restore): register the new one, or
+ * notifications silently stop. Call once while signed in; returns the unsubscribe.
+ */
+export function watchPushToken() {
+  const sub = Notifications.addPushTokenListener(() => {
+    lastToken = null;
+    void registerForPush();
+  });
+  return () => sub.remove();
 }
 
 /** The number on the app icon: unread direct messages + @mentions in all my organisations (same as the desktop dock). */
@@ -114,6 +150,24 @@ export function openPushUrl(url: string | null | undefined, action?: string) {
   if (task) return router.push(`/task/${task[1]}`);
   if (url.startsWith("/tasks")) return router.push("/tasks");
   if (url.startsWith("/leads")) return router.push("/leads");
+  // Anything else (/activity, /settings/…, "/" on a test notification): the matching screen, else Activity
+  openUrl(url);
+}
+
+/**
+ * A notification from another organisation (the server adds `orgId` to the push data): switch to it first, or the
+ * chat / task / lead opens as "not found" and a lock-screen reply goes to the wrong place. Without `orgId` (older
+ * servers) there's nothing to switch.
+ */
+async function switchOrgFor(orgId: string | undefined) {
+  if (!orgId) return;
+  let active = currentScope()?.org;
+  if (!active) {
+    const s = await authClient.getSession().catch(() => null);
+    active = (s?.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId ?? "";
+  }
+  if (active === orgId) return;
+  await authClient.organization.setActive({ organizationId: orgId });
 }
 
 // A tap can arrive twice (the live listener and "last response" on start-up): run each one once.
@@ -125,8 +179,9 @@ export async function handlePushResponse(r: Notifications.NotificationResponse) 
   const id = `${req.identifier}:${r.actionIdentifier}`;
   if (handled.has(id)) return;
   handled.add(id);
-  const data = (req.content.data ?? {}) as { url?: string; kind?: string };
+  const data = (req.content.data ?? {}) as { url?: string; kind?: string; orgId?: unknown };
   const url = data.url ?? "";
+  await switchOrgFor(typeof data.orgId === "string" ? data.orgId : undefined).catch(() => {});
   const conv = url.match(/^\/chat\/([0-9a-f-]{36})/i)?.[1];
   const msg = url.match(/[?&]m=([0-9a-f-]{36})/i)?.[1];
   try {

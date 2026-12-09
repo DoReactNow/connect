@@ -2,10 +2,10 @@ import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, Text, TextInput, View, type TextInputInstance } from "react-native";
-import { Avatar } from "@/components/kit";
+import { Avatar, IconButton } from "@/components/kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useIosKeyboardShown } from "@/components/keyboard-lift";
 import { Icon } from "@/components/icon";
-import { IconButton } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { useCan, useMe, usePeople } from "@/lib/me";
 import { showSheet } from "@/lib/sheet";
@@ -41,6 +41,9 @@ export function toTeamMentions(text: string, teams: { id: string; name: string }
 export const fromMentions = (text: string, name: (id: string) => string) =>
   text.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`);
 
+/** Formatting bar (website: bold, italic, strike, link, list, code): icon + label key. */
+const FORMATS = [["bold", "composer.bold"], ["italic", "composer.italic"], ["strike", "composer.strike"], ["link", "composer.addLink"], ["list", "composer.bullets"], ["code", "composer.code"]] as const;
+
 /**
  * Message box (design p6.py → mcomposer): round attach button, rounded field with an Emoji button, round Send button.
  * Attach opens the 5-tile sheet (design MAttach): Camera, Photos, File, Task, Mention. Files ≤ 2 MB.
@@ -53,19 +56,34 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
   const c = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  const kbShown = useIosKeyboardShown(); // iPhone keyboard up: no home-indicator padding under the box
   const people = usePeople();
   const { me } = useMe();
   const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const taskOk = allowTask && can("use_tasks");
   // Editing a message, or my unsent draft for this box (saved to the account: same on the website and desktop)
   const [text, setText] = useState(() => (editing ? fromMentions(editing.body, people.name) : fromMentions(getDraft(draftTarget(conversationId, threadRootId)), people.name)));
+  // Saved 1.5 s after the last key. A draft still waiting when the screen closes is saved then (QA 2026-12-10: Back
+  // right after typing lost it); after a send the draft is cleared at once (Back within 1.5 s brought it back).
+  const pendingDraft = useRef<string | null>(null);
   useEffect(() => {
     if (editing) return;
     const body = text.trim() ? toTeamMentions(toMentions(text.trim(), people.list), getTeams()) : "";
-    const timer = setTimeout(() => saveDraft(conversationId, threadRootId, body), 1500);
+    pendingDraft.current = body;
+    const timer = setTimeout(() => {
+      pendingDraft.current = null;
+      saveDraft(conversationId, threadRootId, body);
+    }, 1500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, editing, conversationId, threadRootId]);
+  useEffect(
+    () => () => {
+      if (pendingDraft.current !== null) saveDraft(conversationId, threadRootId, pendingDraft.current);
+      pendingDraft.current = null;
+    },
+    [conversationId, threadRootId],
+  );
   const [files, setFiles] = useState<Uploaded[]>([]);
   const [busy, setBusy] = useState(false);
   const { features } = useChatExtras();
@@ -161,6 +179,17 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
     if (Platform.OS === "ios" && Alert.prompt) Alert.prompt(t("composer.addLink"), t("composer.linkAddress"), put, "plain-text", "", "url");
     else wrapSel("https://", "");
   };
+  /** A formatting-bar button: keep the box focused, then apply it. */
+  const format = (kind: (typeof FORMATS)[number][0]) => {
+    onFocusBox();
+    input.current?.focus();
+    if (kind === "bold") wrapSel("**");
+    else if (kind === "italic") wrapSel("_");
+    else if (kind === "strike") wrapSel("~");
+    else if (kind === "link") addLink();
+    else if (kind === "list") bullets();
+    else code();
+  };
   const insert = (s: string) => {
     setText((x) => (x && !/\s$/.test(x) ? `${x} ${s}` : `${x}${s}`));
     setTimeout(() => input.current?.focus(), 80);
@@ -191,6 +220,10 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
       await onSend(body, files.map((f) => f.id));
       setText("");
       setFiles([]);
+      if (!editing) {
+        pendingDraft.current = null;
+        saveDraft(conversationId, threadRootId, ""); // sent: no draft left behind, even if Back is tapped right away
+      }
     } catch (e) {
       Alert.alert(t("composer.notSent"), e instanceof Error ? e.message : t("common.tryAgain"));
     } finally {
@@ -225,7 +258,7 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
     );
   };
   return (
-    <View style={{ borderTopWidth: top ? 0 : 1, borderColor: c.border, backgroundColor: c.surface, paddingBottom: Math.max(insets.bottom, 8) }}>
+    <View style={{ borderTopWidth: top ? 0 : 1, borderColor: c.border, backgroundColor: c.surface, paddingBottom: kbShown ? 8 : Math.max(insets.bottom, 8) }}>
       {top}
       {scheduledN > 0 && !editing ? (
         <Pressable accessibilityRole="button" onPress={() => go("/scheduled")} style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16, paddingTop: 8 }}>
@@ -276,8 +309,8 @@ export function Composer({ conversationId, threadRootId = null, placeholder, onS
       ) : null}
       {focused && candidates.length === 0 ? (
         <View accessibilityRole="toolbar" style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 12, paddingTop: 6 }}>
-          {([["bold", "composer.bold", () => wrapSel("**")], ["italic", "composer.italic", () => wrapSel("_")], ["strike", "composer.strike", () => wrapSel("~")], ["link", "composer.addLink", addLink], ["list", "composer.bullets", bullets], ["code", "composer.code", code]] as const).map(([icon, label, fn]) => (
-            <IconButton key={icon} icon={icon} label={t(label)} size={32} onPress={() => { onFocusBox(); input.current?.focus(); fn(); }} />
+          {FORMATS.map(([icon, label]) => (
+            <IconButton key={icon} icon={icon} label={t(label)} size={32} onPress={() => format(icon)} />
           ))}
         </View>
       ) : null}

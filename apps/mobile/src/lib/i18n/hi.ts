@@ -320,6 +320,7 @@ export const hi: typeof en = {
     lastReply: "आख़िरी जवाब {time}",
     pinned: "पिन किया",
     longPressHint: "विकल्पों के लिए देर तक दबाएँ",
+    messageActions: "संदेश के विकल्प",
     editedA11y: "एडिट किया गया। एडिट हिस्ट्री देखें",
     editedTag: " · एडिट किया",
     bot: "{name} · BOT",

@@ -7,16 +7,16 @@ import { useMe } from "@/lib/me";
 import { onPendingInvite, takePendingInvite } from "@/lib/pending-invite";
 
 /**
- * Accepts an invite link that opened the app (store build 2026-12-09), once the person is signed in — same as the
- * Start screen's "Accept invite" (POST /api/m/start). Already in another organisation: switch to the new one, like
+ * An invite link that opened the app (store build 2026-12-09): once the person is signed in, ask before joining
+ * (QA 2026-12-10 — a link shouldn't add you to an organisation by itself), then accept it the same way as the Start
+ * screen's "Accept invite" (POST /api/m/start). Already in another organisation: switch to the new one, like
  * You → Switch organisation. Plain English on purpose: this can run before the person's language is known.
  */
 export function InviteCatcher({ noOrg }: { noOrg: boolean }) {
   const { reload } = useMe();
   useEffect(() => {
-    const accept = async () => {
-      const id = takePendingInvite();
-      if (!id) return;
+    let asking = false;
+    const accept = async (id: string) => {
       try {
         const r = await api<{ ok: boolean; orgId: string }>("/api/m/start", { method: "POST", body: JSON.stringify({ invite: id }) });
         if (noOrg) return orgReady(); // the app opens in that organisation
@@ -28,8 +28,21 @@ export function InviteCatcher({ noOrg }: { noOrg: boolean }) {
         Alert.alert("Couldn't accept the invite", e instanceof Error ? e.message : "Try the link again, or ask the admin to invite you again.");
       }
     };
-    void accept();
-    return onPendingInvite(() => void accept());
+    const ask = async () => {
+      if (asking) return;
+      const id = takePendingInvite();
+      if (!id) return;
+      asking = true;
+      // The organisation's name, when the invite is for this email (else a general question)
+      const info = await api<{ invites?: { id: string; orgName: string }[] }>("/api/m/start").catch(() => null);
+      const org = info?.invites?.find((x) => x.id === id)?.orgName;
+      Alert.alert(org ? `Join ${org}?` : "Join this organisation?", "You opened an invite link. Join now? You can also do it later from the invite email.", [
+        { text: "Not now", style: "cancel", onPress: () => void (asking = false) },
+        { text: "Join", onPress: () => void accept(id).finally(() => (asking = false)) },
+      ], { cancelable: false });
+    };
+    void ask();
+    return onPendingInvite(() => void ask());
   }, [noOrg, reload]);
   return null;
 }

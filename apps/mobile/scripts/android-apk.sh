@@ -7,6 +7,8 @@
 set -e
 cd "$(dirname "$0")/.."
 export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
+# Google Play build (aab): updates from the "production" channel; a test APK stays on "preview" (app.config.js)
+if [ "$1" = "aab" ]; then export CONNECT_CHANNEL="${CONNECT_CHANNEL:-production}"; else export CONNECT_CHANNEL="${CONNECT_CHANNEL:-preview}"; fi
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle-connect}"  # own cache, so other projects' Gradle can't lock this build
