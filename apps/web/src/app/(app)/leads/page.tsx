@@ -142,7 +142,8 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       {/* List */}
       <section aria-label={t("leads.title")} className={`flex min-h-0 w-full flex-col overflow-hidden bg-surface md:rounded-2xl lg:w-[360px] lg:flex-none xl:w-[400px] md:border md:border-border ${lead ? "hidden lg:flex" : ""}`}>
         <div className="border-b border-border px-4 pt-4 pb-3">
-          <div className="flex items-center gap-2">
+          {/* Wraps instead of squeezing the tabs at ~1000-1100 px, where the list is 360 px wide */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <h1 className="text-[18px] leading-6 font-bold">{t("leads.title")}</h1>
             <span className="flex-1" />
             <LeadsTabs active="inbox" canManage={scope.level !== "own"} />
@@ -182,9 +183,9 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                 {r.unread && sp.id !== r.id && <span role="img" aria-label={t("leads.notOpened")} className="absolute top-1/2 left-[3px] h-2 w-2 -translate-y-1/2 rounded-full bg-brand" />}
                 <SiteBadge short={r.sourceShort} size={30} />
                 <span className="flex min-w-0 flex-1 flex-col gap-px">
-                  <span className="flex items-baseline gap-2">
-                    <strong className={`truncate text-[14px] ${r.unread ? "font-extrabold text-text" : ""}`}>{r.name || t("leads.customer")}</strong>
-                    {r.state && <span className="text-[12px] text-muted">{r.state}</span>}
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <strong className={`min-w-0 truncate text-[14px] ${r.unread ? "font-extrabold text-text" : ""}`} title={r.name || undefined}>{r.name || t("leads.customer")}</strong>
+                    {r.state && <span className="min-w-0 shrink-[2] truncate text-[12px] text-muted">{r.state}</span>}
                     {r.test && <span className="text-[11px] font-semibold text-muted">{t("leads.test")}</span>}
                     <span className="flex-1" />
                     <span className="tnum shrink-0 text-[12px] text-muted" title={fmtTime(r.receivedAt, TZ, true, clock, locale) + " IST"}>{fmtListTime(r.receivedAt, TZ, clock, locale)}</span>
@@ -192,7 +193,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || labelOf(t, "kind", KIND_LABEL, r.kind)}</span>
                   <span className="mt-[5px] flex items-center gap-2">
                     {r.assigneeId ? (
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-semibold text-text">
+                      <span className="inline-flex min-w-0 shrink items-center gap-1.5 text-[12px] font-semibold text-text">
                         {photos.get(r.assigneeId) ? <Photo src={photos.get(r.assigneeId)!} size={22} /> : <span className="inline-flex h-[22px] w-[22px] flex-none items-center justify-center rounded-full bg-tint text-[9px] font-bold text-brand-text">{initials(r.assignee)}</span>}
                         <span className="truncate">{r.assignee}</span>
                       </span>
@@ -200,8 +201,10 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                       <span className="whitespace-nowrap text-[12px] font-bold text-danger">{t("leads.unassigned")}</span>
                     )}
                     <span className="flex-1" />
+                    <span className="flex flex-none items-center gap-2">
                     <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />
                     <StatusPill s={r.status} />
+                    </span>
                   </span>
                 </span>
               </Link>
@@ -307,7 +310,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
 
             <div className="border-t border-border bg-well px-5 pt-3.5 pb-4">
               {canEdit ? (
-                <UpdateForm key={lead.id + lead.status} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
+                <UpdateForm key={lead.id} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
               ) : (
                 <p className="text-[13px] text-muted">{t("leads.onlyAssigned")}</p>
               )}

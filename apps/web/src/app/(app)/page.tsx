@@ -3,6 +3,7 @@ import { getDb, isFeatureOn, withOrg } from "@connect/db";
 import { permissionsOf } from "@connect/db/people";
 import { and, eq, gt, like } from "drizzle-orm";
 import { schema } from "@connect/db";
+import { calendarDaysBetween } from "@/components/chat/chat-time";
 import { channelsToCatchUp, dueToday, followedThreads, needsYou, unreadSince, weekOf, type InboxItem } from "@connect/db/home";
 import { viewerFor } from "@connect/db/tasks";
 import { Initials } from "@/components/home/avatar";
@@ -95,7 +96,8 @@ export default async function Home() {
   const dueLabel = (t: (typeof data.due)[number]) => {
     const due = t.dueAt ? new Date(t.dueAt) : null;
     const late = due && !t.completedAt && due < now;
-    const days = due ? Math.floor((now.getTime() - due.getTime()) / 86400000) : 0;
+    // Calendar days in my time zone, the same count the Tasks page shows (not 24-hour periods)
+    const days = due ? calendarDaysBetween(due, now, tz) : 0;
     return {
       late,
       text: t.completedAt ? tr("home.done") : late ? (days >= 1 ? tr("home.overdueDays", { count: days }) : tr("home.overdue")) : due && !t.dueAllDay ? fmtTime(due, clock, tz, L) : tr("home.today"),
@@ -128,7 +130,7 @@ export default async function Home() {
           {!guest && tasksOn && (
             <section className={cardCls} aria-labelledby="due-h">
               <header className={head}>
-                <H id="due-h">{t("home.tasksDueTodayTitle")}</H>
+                <H id="due-h">{openDue.some((x) => dueLabel(x).late) ? t("home.tasksDueTodayOverdueTitle") : t("home.tasksDueTodayTitle")}</H>
                 <Count n={openDue.length} />
                 <span className="flex-1" />
                 <Link href="/tasks" className="shrink-0 text-[13px] font-bold whitespace-nowrap text-brand-text">{t("home.openMyTasks")}</Link>

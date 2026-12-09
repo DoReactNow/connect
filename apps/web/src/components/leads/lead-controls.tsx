@@ -64,6 +64,12 @@ export function AssignControl({ leadId, current, members, canManage, asButton }:
 export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }: { leadId: string; status: string; followUpAt: string | null; canEdit: boolean; tz: string; siteName: string }) {
   const { pending, error, run } = useAction();
   const [s, setS] = useState(status);
+  // Someone else changed the status: follow it, but keep the note being typed (the form is no longer remounted — QA P1-10)
+  const [seenStatus, setSeenStatus] = useState(status);
+  if (status !== seenStatus) {
+    setSeenStatus(status);
+    setS(status);
+  }
   const [note, setNote] = useState("");
   const toLocalInput = (iso: string | null) => {
     if (!iso) return "";
@@ -104,7 +110,7 @@ export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }
       </div>
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border2 bg-surface py-1 pr-1 pl-3 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint">
         <label htmlFor="note" className="sr-only">{t("leads.note")}</label>
-        <input id="note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote("")); } }}
+        <input id="note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote("")); } }}
           placeholder={t("leads.notePh")}
           className="h-9 min-w-[200px] flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none" />
         <button type="button" onClick={() => setShowFu((x) => !x)} aria-expanded={showFu} className={`${btn.secondary} h-[34px] gap-1.5 whitespace-nowrap px-3 text-[13px] ${fu ? "text-brand-text" : ""}`}>

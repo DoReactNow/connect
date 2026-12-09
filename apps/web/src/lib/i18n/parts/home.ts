@@ -39,6 +39,7 @@ export const homeEn = {
   sendBack: "Send back",
   // Tasks due today
   tasksDueTodayTitle: "Tasks due today",
+  tasksDueTodayOverdueTitle: "Tasks due today & overdue",
   openMyTasks: "Open My Tasks",
   nothingDueToday: "Nothing due today.",
   overdueDays: "Overdue {count}d",
@@ -123,6 +124,7 @@ export const homeHi: Shape<typeof homeEn> = {
   whatNeedsChanging: "“{title}” में क्या बदलना है?",
   sendBack: "वापस भेजें",
   tasksDueTodayTitle: "आज के टास्क",
+  tasksDueTodayOverdueTitle: "आज के और देर वाले टास्क",
   openMyTasks: "मेरे टास्क खोलें",
   nothingDueToday: "आज कुछ ड्यू नहीं है।",
   overdueDays: "{count} दिन की देरी",
