@@ -1,30 +1,10 @@
 /** Link previews (title / description / image) fetched safely: public http(s) hosts only, small and quick. */
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { assertPublicUrl } from "@connect/shared/net";
 
 const MAX_BYTES = 512 * 1024;
 const TIMEOUT_MS = 5000;
 
-function privateV4(ip: string) {
-  const [a, b] = ip.split(".").map(Number) as [number, number];
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-}
-function privateIp(ip: string) {
-  if (isIP(ip) === 4) return privateV4(ip);
-  const v = ip.toLowerCase();
-  if (v.startsWith("::ffff:")) return privateV4(v.slice(7));
-  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb");
-}
-
-async function assertPublic(url: URL) {
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("scheme");
-  if (url.port && !["80", "443"].includes(url.port)) throw new Error("port");
-  if (url.username || url.password) throw new Error("credentials");
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) throw new Error("local host");
-  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new Error("private address");
-}
+const assertPublic = (url: URL) => assertPublicUrl(url, { ports: ["80", "443"] });
 
 const decode = (s: string) =>
   s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/\s+/g, " ").trim();

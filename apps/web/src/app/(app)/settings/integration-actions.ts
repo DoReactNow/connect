@@ -7,6 +7,7 @@ import { NO_PERMISSION } from "@/lib/permission-gates";
 import { newChatEffects, postBotMessage } from "@connect/db/chat";
 import { createApiKey, newSigningSecret, newWebhookToken, revokeApiKey, validWebhookUrl } from "@connect/db/integrations";
 import { sign } from "@connect/db/leads";
+import { assertPublicUrl, publicRequest } from "@connect/shared/net";
 import { OUTGOING_EVENTS, type OutgoingEvent } from "@connect/db/schema";
 import { runChatEffects } from "@/lib/effects";
 import { requireOrg } from "@/lib/session";
@@ -105,6 +106,9 @@ export async function createOutgoing(form: FormData): Promise<Result> {
   const conversationId = String(form.get("conversationId") ?? "") || null;
   if (!name) return { ok: false, error: "Give it a name" };
   if (!url) return { ok: false, error: "The URL must start with https:// (and not point at a private network)" };
+  // Early feedback only: the worker checks the address again on every send (DNS can change).
+  if (process.env.NODE_ENV === "production" && !(await assertPublicUrl(new URL(url)).then(() => true, () => false)))
+    return { ok: false, error: "The URL must be a public web address (not a private network)" };
   if (!events.length) return { ok: false, error: "Pick at least one event" };
   if (events.includes("message.posted") && !conversationId) return { ok: false, error: "Pick the channel for “New message in a channel”" };
   await withOrg(ctx.org.id, async (tx) => {
@@ -145,7 +149,14 @@ export async function pingOutgoing(id: string): Promise<Result> {
   const body = JSON.stringify({ id: `ping-${Date.now()}`, event: "ping", occurredAt: new Date().toISOString(), organizationId: ctx.org.id, data: { message: "Test from Connect" } });
   const ts = String(Math.floor(Date.now() / 1000));
   try {
-    const res = await fetch(h.url, { method: "POST", headers: { "content-type": "application/json", "user-agent": "Connect-Webhooks/1.0", "x-connect-event": "ping", "x-connect-timestamp": ts, "x-connect-signature": sign(h.secret, ts, body) }, body, signal: AbortSignal.timeout(10_000) });
+    // Same rules as real deliveries: public addresses only, redirects not followed
+    const res = await publicRequest(h.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "Connect-Webhooks/1.0", "x-connect-event": "ping", "x-connect-timestamp": ts, "x-connect-signature": sign(h.secret, ts, body) },
+      body,
+      timeoutMs: 10_000,
+      allowPrivate: process.env.NODE_ENV !== "production",
+    });
     return res.ok ? { ok: true, message: `Delivered — the receiver answered ${res.status}.` } : { ok: false, error: `The receiver answered ${res.status}.` };
   } catch (err) {
     return { ok: false, error: `Couldn't reach it: ${err instanceof Error ? err.message : "failed"}` };
