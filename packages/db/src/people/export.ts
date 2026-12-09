@@ -7,13 +7,15 @@
  *
  * What's in it: one JSON per channel / private channel / DM / group (members + every message, with a list of its
  * files and their download links), tasks.csv, leads.csv (only if Leads is on), members.csv, files.csv, README.txt.
- * DMs and group messages: an owner's export has all of them; an admin's (or a custom role with "Export all data")
- * only those they're in — other people's private conversations stay private.
+ * Private channels, DMs and groups: an owner's export has all of them; an admin's (or a custom role with "Export all
+ * data") only those they're in — other people's private conversations stay private. leads.csv follows the requester's
+ * Lead access (which leads, masked contact details).
  */
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { audit, isFeatureOn, schema, withOrg, type Db } from "../index";
 import { PeopleError } from "./core";
 import { can } from "./permissions";
+import { leadScopeOf, leadScopeWhere, maskLead } from "../leads/access";
 
 export const EXPORT_LINK_DAYS = 7;
 export const EXPORT_QUEUE = "exports"; // BullMQ queue (worker: apps/worker/src/export.ts)
@@ -96,7 +98,8 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
       .where(
         and(
           eq(schema.conversations.organizationId, orgId),
-          job.allDms ? undefined : sql`(${schema.conversations.kind} in ('channel', 'private') or exists (select 1 from conversation_members x where x.conversation_id = ${schema.conversations.id} and x.user_id = ${me}))`,
+          // Owners get everything; others get public channels plus the private channels / DMs / groups they're in
+          job.allDms ? undefined : sql`(${schema.conversations.kind} = 'channel' or exists (select 1 from conversation_members x where x.conversation_id = ${schema.conversations.id} and x.user_id = ${me}))`,
         ),
       )
       .orderBy(asc(schema.conversations.createdAt)),
@@ -201,6 +204,8 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
 
   // ---- leads (only when the module is on)
   if (await isFeatureOn(db, orgId, "leads")) {
+    // Same Lead access as the Leads page and its CSV export: only the leads they may see, contact details masked if set
+    const scope = await leadScopeOf(db, orgId, me);
     await emit(
       "leads.csv",
       (async function* () {
@@ -212,7 +217,7 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
               .select({ l: schema.leads, source: schema.leadSources.name })
               .from(schema.leads)
               .leftJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
-              .where(and(eq(schema.leads.organizationId, orgId), isNull(schema.leads.deletedAt), eq(schema.leads.test, false)))
+              .where(and(eq(schema.leads.organizationId, orgId), isNull(schema.leads.deletedAt), eq(schema.leads.test, false), leadScopeWhere(scope)))
               .orderBy(asc(schema.leads.receivedAt), asc(schema.leads.id))
               .limit(2000)
               .offset(offset),
@@ -222,7 +227,8 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
           let out = "";
           for (const { l, source } of rows) {
             counts.leads++;
-            out += csvRow([l.number, l.receivedAt, source ?? "", l.kind, l.status, l.name, l.phone, l.email, l.partType, l.vehicle, l.vin, l.zip, l.city, l.state, nameOf.get(l.assignedTo ?? "") ?? "", l.firstReplyAt, l.message]);
+            const c = maskLead(scope, { assignedTo: l.assignedTo, phone: l.phone, email: l.email });
+            out += csvRow([l.number, l.receivedAt, source ?? "", l.kind, l.status, l.name, c.phone, c.email, l.partType, l.vehicle, l.vin, l.zip, l.city, l.state, nameOf.get(l.assignedTo ?? "") ?? "", l.firstReplyAt, l.message]);
           }
           yield out;
           if (rows.length < 2000) break;
