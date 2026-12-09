@@ -1,7 +1,7 @@
 import { apiAuth } from "@/lib/access";
 import { eq } from "drizzle-orm";
 import { schema, withOrg } from "@connect/db";
-import { loadMessages, markConversationNotificationsRead, readableConversation } from "@connect/db/chat";
+import { loadChangedMessages, loadMessages, markConversationNotificationsRead, readableConversation } from "@connect/db/chat";
 import { notificationsRead } from "@/lib/effects";
 
 export const dynamic = "force-dynamic";
@@ -19,9 +19,18 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const url = new URL(req.url);
   const before = Number(url.searchParams.get("before")) || undefined;
   const after = Number(url.searchParams.get("after")) || undefined;
+  // ?changedSince=ISO time: messages edited or deleted since then (catch-up after being offline). Can be combined
+  // with ?after=: new messages page 50 at a time (ascending) — ask again with the last seq until fewer than 50 come.
+  const changedSince = url.searchParams.get("changedSince");
+  const since = changedSince ? new Date(changedSince) : null;
+  if (since && Number.isNaN(since.getTime())) return Response.json({ error: "changedSince must be an ISO date" }, { status: 400 });
   const data = await withOrg(orgId, async (tx) => {
     const r = await readableConversation(tx, id, s.user.id);
     if (!r) return null;
+    if (since) {
+      const changed = await loadChangedMessages(tx, id, since);
+      return after ? { messages: await loadMessages(tx, id, { afterSeq: after, limit: 50 }), changed } : { messages: [], changed };
+    }
     const messages = await loadMessages(tx, id, { beforeSeq: before, afterSeq: after, limit: 50 });
     if (before || after) return { messages };
     const seen = await markConversationNotificationsRead(tx, s.user.id, id);

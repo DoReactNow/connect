@@ -10,7 +10,7 @@ import { btn } from "@/components/ui";
 import { orgDirectory } from "@/lib/chat";
 import { Icon } from "@/components/icons";
 import { requireOrg } from "@/lib/session";
-import { userTimezone } from "@/lib/tasks";
+import { localToUtc, userTimezone } from "@/lib/tasks";
 import { SearchFilters } from "./filters";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { fmtTime as fmtClock } from "@/lib/time-format";
@@ -48,8 +48,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     const tz = await userTimezone(tx, user.id);
     const { start } = dayBounds(tz);
     const after =
-      sp.date === "today" ? start : sp.date === "7d" ? new Date(start.getTime() - 6 * 86400000) : sp.date === "30d" ? new Date(start.getTime() - 29 * 86400000) : dateOk(sp.after) ? new Date(`${sp.after}T00:00:00Z`) : undefined;
-    const before = dateOk(sp.before) ? new Date(new Date(`${sp.before}T00:00:00Z`).getTime() + 86400000) : undefined;
+      sp.date === "today" ? start : sp.date === "7d" ? new Date(start.getTime() - 6 * 86400000) : sp.date === "30d" ? new Date(start.getTime() - 29 * 86400000) : dateOk(sp.after) ? (localToUtc(`${sp.after}T00:00`, tz) ?? undefined) : undefined; // custom From/To: midnight in my time zone, not UTC
+    const dayAfter = (d: string) => new Date(new Date(`${d}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
+    const before = dateOk(sp.before) ? (localToUtc(`${dayAfter(sp.before!)}T00:00`, tz) ?? undefined) : undefined;
     const convs = await listMyConversations(tx, org.id, user.id);
     const people = await orgDirectory(tx, org.id, user.id, role);
     const res = await searchEverything(

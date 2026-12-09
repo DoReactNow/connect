@@ -52,13 +52,20 @@ export async function createRealtimeServer(opts: RealtimeServerOptions) {
     io.adapter(createAdapter(pub, sub));
   }
 
+  /**
+   * Refused handshake. Clients get `connect_error` with message "unauthorized" (unchanged) and
+   * `data: { code: "unauthorized", reason }` — reason "expired" / "missing" / "invalid": fetch a fresh token from
+   * /api/realtime/token and reconnect; if that answers 401, the person is signed out → sign-in page.
+   */
+  const unauthorized = (reason: "missing" | "expired" | "invalid") => Object.assign(new Error("unauthorized"), { data: { code: "unauthorized", reason } });
+
   // Only signed-in users: the client presents a 5-minute token from the web app (/api/realtime/token).
   io.use(async (socket, next) => {
     try {
       const token = socket.handshake.auth?.token;
-      if (typeof token !== "string") return next(new Error("unauthorized"));
+      if (typeof token !== "string" || !token) return next(unauthorized("missing"));
       const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
-      if (!payload.sub) return next(new Error("unauthorized"));
+      if (!payload.sub) return next(unauthorized("invalid"));
       socket.data.userId = payload.sub;
       socket.data.orgId = typeof payload.org === "string" ? payload.org : null;
       socket.data.device = isDeviceKind(payload.dev) ? payload.dev : ("web_desktop" satisfies DeviceKind);
@@ -66,8 +73,8 @@ export async function createRealtimeServer(opts: RealtimeServerOptions) {
       socket.data.invisible = payload.inv === true;
       socket.data.invisibleUntil = typeof payload.invUntil === "string" ? Date.parse(payload.invUntil) || null : null;
       next();
-    } catch {
-      next(new Error("unauthorized"));
+    } catch (err) {
+      next(unauthorized((err as { code?: string } | null)?.code === "ERR_JWT_EXPIRED" ? "expired" : "invalid"));
     }
   });
 

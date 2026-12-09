@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { createChannel, newChatEffects, openDirect, sendMessage } from "../src/chat/index";
+import { createChannel, editMessage, forwardMessage, loadChangedMessages, newChatEffects, openDirect, sendMessage } from "../src/chat/index";
 
 const db = getDb();
 const run = Date.now().toString(36);
@@ -59,6 +59,27 @@ test("quoteId works for text messages, attachment-only messages, and ignores del
   await withOrg(orgId, (tx) => tx.update(schema.messages).set({ deletedAt: new Date() }).where(eq(schema.messages.id, textMsg.id)));
   const delReply = await withOrg(orgId, (tx) => sendMessage(tx, newChatEffects(), { conversationId: ch.id, authorId: u2, body: "Late", quoteId: textMsg.id }));
   assert.equal(delReply.data?.quote, undefined);
+});
+
+test("editing a forward keeps the forwarded original (note may be emptied); edits/deletes come back in catch-up", async () => {
+  const ch = await withOrg(orgId, (tx) =>
+    createChannel(tx, newChatEffects(), { organizationId: orgId, createdBy: u1, creatorRole: "member", name: `fw-${run}`, kind: "channel", memberIds: [u2] }),
+  );
+  const orig = await withOrg(orgId, (tx) => sendMessage(tx, newChatEffects(), { conversationId: ch.id, authorId: u2, body: "Original text" }));
+  const since = new Date(Date.now() - 1000);
+  const [fw] = await withOrg(orgId, (tx) => forwardMessage(tx, newChatEffects(), { messageId: orig.id, userId: u1, conversationIds: [ch.id], note: "FYI" }));
+  assert.ok(fw?.data?.forwarded);
+  const edited = await withOrg(orgId, (tx) => editMessage(tx, newChatEffects(), fw!.id, u1, "FYI, see below"));
+  assert.deepEqual(edited.data?.forwarded, fw!.data!.forwarded);
+  const emptied = await withOrg(orgId, (tx) => editMessage(tx, newChatEffects(), fw!.id, u1, "   "));
+  assert.equal(emptied.body, "");
+  assert.ok(emptied.data?.forwarded);
+  // A plain message still can't be emptied
+  await assert.rejects(withOrg(orgId, (tx) => editMessage(tx, newChatEffects(), orig.id, u2, " ")));
+
+  const changed = await withOrg(orgId, (tx) => loadChangedMessages(tx, ch.id, since));
+  assert.deepEqual(changed.map((m) => m.id), [fw!.id]);
+  assert.equal((await withOrg(orgId, (tx) => loadChangedMessages(tx, ch.id, new Date(Date.now() + 60_000)))).length, 0);
 });
 
 test("quoteId works for card messages (tasks / polls) with readable fallback preview", async () => {
