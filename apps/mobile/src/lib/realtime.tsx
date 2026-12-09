@@ -2,7 +2,8 @@ import { RealtimeEvent, type PresenceState } from "@connect/shared";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { io, type Socket } from "socket.io-client";
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { authClient } from "./auth-client";
 import { API_URL } from "./config";
 import { useMe } from "./me";
 import { flush as flushOutbox } from "./outbox";
@@ -21,24 +22,48 @@ const OooCtx = createContext<Record<string, string>>({});
 const RT_URL = process.env.EXPO_PUBLIC_REALTIME_URL ?? (__DEV__ ? "http://localhost:4001" : API_URL);
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
-  const [s] = useState<Socket>(() =>
-    io(RT_URL, {
+  // Last token request's answer: 401 = the session ended (lib/session.ts handles that), so don't keep retrying
+  const [{ s, tokenStatus }] = useState(() => {
+    const status = { current: 0 };
+    const socket: Socket = io(RT_URL, {
       autoConnect: false,
       transports: ["websocket"],
       auth: (cb) =>
         void api<{ token: string }>("/api/realtime/token?client=mobile")
-          .then((r) => cb({ token: r.token }))
-          .catch(() => cb({})),
-    }),
-  );
+          .then((r) => {
+            status.current = 200;
+            cb({ token: r.token });
+          })
+          .catch((e: unknown) => {
+            status.current = e instanceof ApiError ? e.status : 0;
+            cb({});
+          }),
+    });
+    return { s: socket, tokenStatus: status };
+  });
   useEffect(() => {
     if (__DEV__) {
       s.on("connect", () => console.log("[realtime] connected"));
       s.on("connect_error", (e) => console.log("[realtime] connect error:", e.message));
     }
+    // The server turned the connection down (no token: a deploy, a timeout, the token request failed): socket.io gives
+    // up for good in that case ("Reconnecting…" forever, QA 2026-12-10), so try again with a growing pause.
+    let retryIn = 2000;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const onError = () => {
+      if (s.active || retryTimer) return; // socket.io is still retrying by itself
+      if (tokenStatus.current === 401) return; // signed out: the session-expired path takes over
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (!s.connected) s.connect();
+      }, retryIn);
+      retryIn = Math.min(retryIn * 2, 60_000);
+    };
+    s.on("connect_error", onError);
     // Back online after a drop (not the first connect): screens reload what they missed
     let connectedBefore = false;
     const onConnect = () => {
+      retryIn = 2000;
       s.emit(RealtimeEvent.PresenceSet, { state: AppState.currentState === "active" ? "online" : "idle" });
       if (connectedBefore) resynced();
       else void flushOutbox(); // messages queued offline in an earlier session go out once the app is connected
@@ -59,10 +84,23 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
     return () => {
       sub.remove();
+      if (retryTimer) clearTimeout(retryTimer);
       s.off("connect", onConnect);
+      s.off("connect_error", onError);
       s.disconnect();
     };
-  }, [s]);
+  }, [s, tokenStatus]);
+  // Switched organisation (You → Switch organisation, an invite, a notification from another organisation): the live
+  // connection belongs to the old one — reconnect with a fresh token for the new one (QA 2026-12-10 P1-18).
+  const { data: session } = authClient.useSession();
+  const orgId = (session?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId ?? null;
+  const connectedOrg = useRef(orgId);
+  useEffect(() => {
+    if (connectedOrg.current === orgId) return;
+    connectedOrg.current = orgId;
+    s.disconnect();
+    s.connect();
+  }, [orgId, s]);
   // Who's online (live, from the realtime server) + everyone's own status (Away / Do not disturb), like the website.
   const { me } = useMe();
   const [live, setLive] = useState<Record<string, PresenceState>>({});
