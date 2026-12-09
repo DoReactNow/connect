@@ -1,11 +1,14 @@
 "use client";
 
 import "./globals.css";
+import { useEffect } from "react";
 import { langNow, tNow } from "@/lib/i18n/client";
+import { reportClientError } from "@/lib/report-error";
 
 /** Last resort when the whole app (root layout) fails. Has to bring its own <html> and <body>. */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const t = tNow;
+  useEffect(() => reportClientError(error, { boundary: "global", digest: error.digest ?? null }), [error]);
   return (
     <html lang={langNow()}>
       <body className="font-sans text-[14px] leading-5 antialiased">

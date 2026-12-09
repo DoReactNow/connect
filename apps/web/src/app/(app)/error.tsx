@@ -5,12 +5,14 @@ import { useEffect } from "react";
 import { Icon } from "@/components/icons";
 import { btn } from "@/components/ui";
 import { useT } from "@/lib/i18n/client";
+import { reportClientError } from "@/lib/report-error";
 
 /** Something broke while showing a page inside the app. The rail and top bar stay; this replaces the page. */
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const t = useT();
   useEffect(() => {
     console.error(error);
+    reportClientError(error, { boundary: "app", digest: error.digest ?? null });
   }, [error]);
   return (
     <div className="flex min-h-[60vh] items-center justify-center py-10">
