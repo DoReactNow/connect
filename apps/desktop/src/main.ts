@@ -12,7 +12,8 @@
  *
  * Web app ⇄ shell bridge: preload.ts exposes window.connectDesktop (badge, notifications, title, tray context,
  * commands, pop-out pin / return, update). The page side lives in apps/web/src/components/desktop/*.
- * App URL: CONNECT_URL env (open:local = http://localhost:3000), otherwise https://app.jdconnect.in.
+ * App URL: https://app.jdconnect.in; when run from the source folder (not installed) CONNECT_URL env or --url=
+ * (open:local = http://localhost:3000). policy.ts holds the small testable rules (links, permissions, offline wait).
  */
 import { app, BrowserWindow, Menu, Notification, powerMonitor, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
 import { autoUpdater } from "electron-updater";
@@ -23,13 +24,13 @@ import { fileURLToPath } from "node:url";
 import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
 import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
+import { appUrlFrom, navigationFor, offlineWait, permissionAllowed } from "./policy";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
 import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden, writeSettings } from "./extras";
 
-const APP_URL = new URL(process.env.CONNECT_URL || argValue("--url") || "https://app.jdconnect.in");
+// CONNECT_URL / --url= only when running from the source folder; an installed copy always opens app.jdconnect.in
+const APP_URL = appUrlFrom(app.isPackaged, process.env, process.argv);
 const ORIGIN = APP_URL.origin;
-// Sign-in pages that must open inside the window (they redirect back to Connect)
-const AUTH_HOSTS = ["accounts.google.com", "login.microsoftonline.com", "login.live.com"];
 const STATIC = path.join(__dirname, "..", "static");
 /** Only the app's own screens (static/*.html) may load from file:// — never any other file on the computer. */
 function isOwnStatic(u: string) {
@@ -80,6 +81,10 @@ function accountOf(wc: WebContents): string | null {
   return a ? a.id : null;
 }
 const isAccountView = (wc: WebContents) => [...views.values()].some((l) => l.view.webContents === wc);
+/** A Connect page of one of the accounts (main view or pop-out), showing the Connect site — not a preview or a tool. */
+const isConnectPage = (wc: WebContents) => accountOf(wc) !== null && sameOrigin(wc.getURL());
+/** The offline screen (static/offline.html) inside an account's view. */
+const isOfflineScreen = (wc: WebContents) => isAccountView(wc) && isOwnStatic(wc.getURL());
 const labelOf = (id: string) => accountLabel(accounts, id);
 
 function saveAccounts() {
@@ -96,11 +101,6 @@ const logLines: string[] = [];
 function log(line: string) {
   logLines.push(`${new Date().toISOString()} ${line}`);
   if (logLines.length > 200) logLines.shift();
-}
-
-function argValue(name: string) {
-  const a = process.argv.find((x) => x.startsWith(`${name}=`));
-  return a ? a.slice(name.length + 1) : null;
 }
 
 // ---------- one running copy + connect:// links ----------
@@ -176,14 +176,6 @@ const sameOrigin = (url: string) => {
     return false;
   }
 };
-const isAuthHost = (url: string) => {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && AUTH_HOSTS.includes(u.hostname);
-  } catch {
-    return false;
-  }
-};
 function openExternal(url: string) {
   try {
     const u = new URL(url);
@@ -208,10 +200,20 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
     openExternal(url);
     return { action: "deny" };
   });
-  wc.on("will-navigate", (e, url) => {
-    if (sameOrigin(url) || isAuthHost(url) || isOwnStatic(url)) return;
+  // The same rules for links the page follows and for server redirects (QA P2: a redirect used to skip them).
+  // Connect + Microsoft sign-in stay in the window; Google sign-in gets a notice; anything else opens in the browser.
+  const guardNav = (e: Electron.Event, url: string) => {
+    const where = navigationFor(url, ORIGIN);
+    if (where === "stay") return;
     e.preventDefault();
-    openExternal(url);
+    if (where === "google") googleSignInNotice(wc);
+    else openExternal(url);
+  };
+  wc.on("will-navigate", (e) => {
+    if (!isOwnStatic(e.url)) guardNav(e, e.url);
+  });
+  wc.on("will-redirect", (e) => {
+    if (e.isMainFrame) guardNav(e, e.url);
   });
   wc.on("did-create-window", (child) => guardWindow(child, partition));
   // ⌘⇧O / Ctrl+Shift+O also works when the Windows menu bar is hidden by the custom title bar
@@ -220,8 +222,84 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
     e.preventDefault();
     popOut();
   });
-  wc.on("render-process-gone", (_e, d) => log(`page stopped: ${d.reason} (${d.exitCode})`));
+  wc.on("did-finish-load", () => {
+    if (sameOrigin(wc.getURL())) offlineTries.delete(wc); // back online: the offline screen starts at 8 s again
+  });
+  // A crashed page used to stay blank until Ctrl+R (QA P2). Load it again; if it keeps crashing (3 times in a
+  // minute), the main window shows the offline screen with Retry and a pop-out closes.
+  const crashes: number[] = [];
+  wc.on("render-process-gone", (_e, d) => {
+    log(`page stopped: ${d.reason} (${d.exitCode})`);
+    if (d.reason === "clean-exit" || wc.isDestroyed()) return;
+    const now = Date.now();
+    while (crashes.length && now - crashes[0]! > 60_000) crashes.shift();
+    crashes.push(now);
+    if (crashes.length < 3) return wc.reload();
+    if (isMainView) showOffline(wc, wc.getURL(), "crashed", "The page stopped working");
+    else BrowserWindow.fromWebContents(wc)?.close();
+  });
+  // A frozen page: ask whether to wait or reload (the box goes away by itself if the page recovers).
+  let hang: AbortController | null = null;
+  wc.on("unresponsive", () => {
+    if (hang) return;
+    log("page not responding");
+    hang = new AbortController();
+    const owner = isMainView ? win : BrowserWindow.fromWebContents(wc);
+    const opts: Electron.MessageBoxOptions = {
+      type: "warning",
+      buttons: ["Reload", "Wait"],
+      defaultId: 1,
+      cancelId: 1,
+      message: "Connect isn’t responding",
+      detail: "The page is busy. Wait a moment, or reload it (a message you were typing may be lost).",
+      signal: hang.signal,
+    };
+    void (owner && !owner.isDestroyed() ? dialog.showMessageBox(owner, opts) : dialog.showMessageBox(opts))
+      .then((r) => {
+        // A frozen page can't reload itself: stop it; render-process-gone above loads it again
+        if (r.response === 0 && !wc.isDestroyed()) wc.forcefullyCrashRenderer();
+      })
+      .catch(() => {})
+      .finally(() => (hang = null));
+  });
+  wc.on("responsive", () => hang?.abort());
   attachContextMenu(wc);
+}
+
+/**
+ * Google refuses to sign anyone in inside an app window ("disallowed_useragent", QA S10), so the Google page never
+ * loads here. Coming back from the browser into the app needs a hand-off on the website (not built yet), so for now:
+ * email code / password here, or Connect in the browser with Google.
+ */
+let googleNoticeOpen = false;
+function googleSignInNotice(wc: WebContents) {
+  if (googleNoticeOpen) return;
+  googleNoticeOpen = true;
+  const owner = BrowserWindow.fromWebContents(wc) ?? win;
+  const opts: Electron.MessageBoxOptions = {
+    type: "info",
+    buttons: ["Use my email instead", "Open Connect in my browser"],
+    defaultId: 0,
+    cancelId: 0,
+    message: "Google sign-in doesn’t work inside the Connect app",
+    detail: "Google only allows it in a web browser. Here, sign in with your work email: you’ll get a code (or use your password). Or open Connect in your browser and continue with Google there.",
+  };
+  void (owner && !owner.isDestroyed() ? dialog.showMessageBox(owner, opts) : dialog.showMessageBox(opts))
+    .then((r) => {
+      if (r.response === 1) openExternal(new URL("/sign-in", ORIGIN).toString());
+      else if (!wc.isDestroyed() && !sameOrigin(wc.getURL())) void wc.loadURL(new URL("/sign-in", ORIGIN).toString());
+    })
+    .catch(() => {})
+    .finally(() => (googleNoticeOpen = false));
+}
+
+/** Failed tries in a row per page, so the offline screen waits longer each time (policy.ts → offlineWait). */
+const offlineTries = new WeakMap<WebContents, number>();
+/** The offline screen (static/offline.html) in a page; Retry loads `url` again (connect:retry: only Connect's own pages). */
+function showOffline(wc: WebContents, url: string, code: string, desc: string) {
+  const attempt = offlineTries.get(wc) ?? 0;
+  offlineTries.set(wc, attempt + 1);
+  void wc.loadFile(path.join(STATIC, "offline.html"), { query: { url: url || ORIGIN, code, desc, version: app.getVersion(), wait: String(offlineWait(attempt)) } });
 }
 
 /** A separate window showing a Connect page (pop-out). */
@@ -406,7 +484,7 @@ function addAccountView(a: Account, startPath: string, onFirstPaint?: () => void
   wc.on("did-fail-load", (_e, code, desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* aborted */ || url.startsWith("file:")) return;
     log(`could not load ${url}: ${desc} (${code})${multi() ? ` [${labelOf(a.id)}]` : ""}`);
-    void wc.loadFile(path.join(STATIC, "offline.html"), { query: { url, code: String(code), desc, version: app.getVersion() } });
+    showOffline(wc, url, String(code), desc);
     onFirstPaint?.();
   });
   // Windows: pages without Connect's title bar (sign-in, offline screen) still get a strip to drag the window by.
@@ -424,11 +502,13 @@ const setupSessions = new WeakSet<Session>();
 function setupSession(s: Session) {
   if (setupSessions.has(s)) return;
   setupSessions.add(s);
-  // Permissions the web app may ask for. No camera / microphone (no calls in Connect).
-  s.setPermissionRequestHandler((wc, permission, cb) => {
-    const ok = sameOrigin(wc.getURL()) && ["notifications", "clipboard-sanitized-write", "fullscreen"].includes(permission);
-    cb(ok);
+  // Permissions the web app may ask for (policy.ts → ALLOWED_PERMISSIONS; no camera / microphone, no calls in
+  // Connect) — only for the Connect site itself: the page AND the frame asking (QA P2: a frame from another site
+  // inside a Connect page used to get them too). The check handler answers "do I have it?" with the same rules.
+  s.setPermissionRequestHandler((wc, permission, cb, details) => {
+    cb(sameOrigin(wc.getURL()) && permissionAllowed(permission, details.requestingUrl, ORIGIN));
   });
+  s.setPermissionCheckHandler((_wc, permission, requestingOrigin) => permissionAllowed(permission, requestingOrigin, ORIGIN));
   const ua = session.defaultSession.getUserAgent();
   s.setUserAgent(ua.includes("ConnectDesktop/") ? ua : `${ua} ConnectDesktop/${app.getVersion()}`);
   registerSession(s);
@@ -993,7 +1073,8 @@ ipcMain.on("connect:context", (e, raw: unknown) => {
   if (acc === activeId && pendingStatus && l.ctx) setStatus(pendingStatus);
 });
 
-ipcMain.on("connect:pause-until", (_e, ts: unknown) => {
+ipcMain.on("connect:pause-until", (e, ts: unknown) => {
+  if (!isConnectPage(e.sender)) return;
   if (ts === null) pausedUntil = null;
   else if (typeof ts === "number" && ts > Date.now() && ts < Date.now() + 14 * 86400_000) pausedUntil = ts;
   setBadge(unread);
@@ -1201,7 +1282,9 @@ function setupUpdates() {
   powerMonitor.on("resume", check); // laptop opened again after sleep
 }
 
-ipcMain.on("connect:restart-to-update", restartToUpdate);
+ipcMain.on("connect:restart-to-update", (e) => {
+  if (isConnectPage(e.sender)) restartToUpdate();
+});
 
 // ---------- start ----------
 
@@ -1247,9 +1330,12 @@ ipcMain.on("connect:retry", (e, url: unknown) => {
   void e.sender.loadURL(typeof url === "string" && sameOrigin(url) ? url : new URL("/", ORIGIN).toString());
 });
 // Offline screen → "Check status": the server's health page in the normal browser
-ipcMain.on("connect:open-status", () => void shell.openExternal(new URL("/api/health", ORIGIN).toString()));
+ipcMain.on("connect:open-status", (e) => {
+  if (isOfflineScreen(e.sender)) void shell.openExternal(new URL("/api/health", ORIGIN).toString());
+});
 // Offline screen → "Share logs": save what went wrong to a text file the person can send to support
-ipcMain.handle("connect:save-log", async (_e, text: unknown) => {
+ipcMain.handle("connect:save-log", async (e, text: unknown) => {
+  if (!isOfflineScreen(e.sender)) return false; // only the offline screen asks (QA P2: any page could open the dialog)
   const body = [
     `Connect ${app.getVersion()} (desktop) · ${process.platform} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`,
     `App: ${ORIGIN}`,
