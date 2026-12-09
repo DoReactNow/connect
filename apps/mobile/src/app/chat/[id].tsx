@@ -17,7 +17,8 @@ import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { cacheGet, cacheSet, useCacheScope } from "@/lib/cache";
 import { onJumpRequest } from "@/lib/open-url";
-import { delivered, discard, enqueue, isOfflineError, onQueuedSent, retry, useOutbox, type Outgoing } from "@/lib/outbox";
+import { delivered, enqueue, isOfflineError, onQueuedSent, useOutbox, type Outgoing } from "@/lib/outbox";
+import { QueuedRow, queuedMenu } from "@/components/chat/queued-row";
 import { useCan, useMe, usePeople } from "@/lib/me";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
@@ -376,11 +377,6 @@ export default function Conversation() {
   useEffect(() => {
     queued.forEach((o) => msgs?.some((x) => x.clientId === o.clientId) && delivered(o.clientId));
   }, [queued, msgs]);
-  const pendingMenu = (o: Outgoing) =>
-    showSheet(o.state === "failed" ? (o.error ? t("chat.notSentWhy", { error: o.error }) : t("chat.notSent")) : o.state === "sending" ? t("chat.sending") : t("chat.waiting"), [
-      ...(o.state === "sending" ? [] : [{ label: o.state === "failed" ? t("chat.retry") : t("chat.trySendingNow"), icon: "send" as const, onPress: () => retry(o.clientId) }]),
-      { label: t("chat.deleteMessage"), icon: "x", destructive: true, onPress: () => discard(o.clientId) },
-    ]);
 
   // Rows: date dividers between days, "New messages" before the first unread message from someone else.
   const items = useMemo(() => {
@@ -595,7 +591,7 @@ export default function Conversation() {
           renderItem={({ item }) => {
             if (item.type === "date") return <DateDivider label={item.label} />;
             if (item.type === "new") return <NewDivider />;
-            if (item.type === "pending") return <QueuedRow o={item.o} me={uid} name={people.name} onPress={() => pendingMenu(item.o)} />;
+            if (item.type === "pending") return <QueuedRow o={item.o} me={uid} name={people.name} onPress={() => queuedMenu(item.o)} />;
             const m = item.m;
             return (
               <Highlight on={highlight === m.id}>
@@ -659,31 +655,6 @@ function Highlight({ on, children }: { on: boolean; children: React.ReactNode })
       <Animated.View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: c.tint, opacity: a }} />
       {children}
     </View>
-  );
-}
-
-/** A message waiting in the send queue: my bubble, dimmed, with "Waiting for connection…" or "Not sent". */
-function QueuedRow({ o, me, name, onPress }: { o: Outgoing; me: string | undefined; name: (id: string | null | undefined) => string; onPress: () => void }) {
-  const c = useTheme();
-  const t = useT();
-  const failed = o.state === "failed";
-  const m: ChatMessagePayload = {
-    id: o.clientId, conversationId: o.conversationId, seq: Number.MAX_SAFE_INTEGER, authorId: me ?? null, kind: "text",
-    body: o.body || (o.attachmentIds.length ? `📎 ${t("common.files", { count: o.attachmentIds.length })}` : ""),
-    threadRootId: o.threadRootId, replyCount: 0, lastReplyAt: null, editedAt: null, deletedAt: null, createdAt: o.createdAt, clientId: o.clientId,
-    data: null, reactions: [], attachments: [], pinned: false,
-  };
-  const label = failed ? t("chat.notSentTap") : o.state === "sending" ? t("chat.sending") : t("chat.waitingDots");
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}: ${o.body}`}>
-      <View style={{ opacity: failed ? 0.75 : 0.6 }}>
-        <MessageRow m={m} me={me} name={name} compact={false} presence={null} receipt={null} onLongPress={onPress} />
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 4, paddingHorizontal: 14, paddingBottom: 6 }}>
-        <Icon name={failed ? "alert" : "clock"} size={13} color={failed ? c.danger : c.muted} strokeWidth={2} />
-        <T size={12} style={{ color: failed ? c.danger : c.muted }}>{label}</T>
-      </View>
-    </Pressable>
   );
 }
 
