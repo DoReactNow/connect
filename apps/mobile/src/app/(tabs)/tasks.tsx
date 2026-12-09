@@ -18,6 +18,7 @@ import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
+import { useDebounced } from "@/lib/debounce";
 import { useT } from "@/lib/i18n";
 
 export type { TaskRow };
@@ -54,13 +55,24 @@ export default function Tasks() {
   }, [q]);
   const path = `/api/tasks?scope=${scope}&doneDays=7${dq ? `&q=${encodeURIComponent(dq)}` : ""}`;
   const { data, loading, refreshing, reload: load, refresh, error } = useApi<{ tasks: TaskRow[] }>(path, { cache: !dq });
-  // Open-task counts beside the views (like the website's Tasks menu)
-  const nMy = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=my");
-  const nAssigned = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=assigned_by_me");
-  const nReview = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=review");
+  // Open-task counts beside the views (like the website's Tasks menu). Same addresses as the lists themselves, so
+  // the list on screen and its count are one request (shared + cached), and the count of the view on screen comes
+  // from the list already loaded.
+  const nMy = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=my&doneDays=7");
+  const nAssigned = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=assigned_by_me&doneDays=7");
+  const nReview = useApi<{ tasks: TaskRow[] }>("/api/tasks?scope=review&doneDays=7");
+  const counters = { my: nMy, assigned_by_me: nAssigned, review: nReview } as const;
   const [now, setNow] = useState(() => Date.now());
-  const reload = () => Promise.all([load(), nMy.refresh(), nAssigned.refresh(), nReview.refresh()]).then(() => setNow(Date.now()));
-  useRealtime(RealtimeEvent.TaskChanged, () => void Promise.all([refresh(), nMy.refresh(), nAssigned.refresh(), nReview.refresh()]).then(() => setNow(Date.now())));
+  const others = () => (Object.keys(counters) as Scope[]).filter((s) => s !== scope).map((s) => counters[s].refresh());
+  const reload = () => Promise.all([load(), ...others()]).then(() => setNow(Date.now()));
+  // A task changed somewhere in the organisation (QA 2026-12-10: this reloaded 4 full lists every time): one
+  // reload of the list on screen shortly after a burst of changes; the other two counts catch up a little later.
+  const soonList = useDebounced(() => refresh().then(() => setNow(Date.now())), 800);
+  const soonCounts = useDebounced(() => Promise.all(others()), 15_000);
+  useRealtime(RealtimeEvent.TaskChanged, () => {
+    soonList();
+    soonCounts();
+  });
 
   const tasks = useMemo(
     () =>
@@ -133,7 +145,9 @@ export default function Tasks() {
   };
 
   const subtitle = [projectName, priorityName, group !== "due" ? tr("taskViews.groupBy") + ": " + groupName(group) : null].filter(Boolean).join(" · ") || undefined;
-  const count = (x: { data: { tasks: TaskRow[] } | null }) => x.data?.tasks.length ?? 0;
+  // Open (not completed) tasks in a view; the view on screen counts from its own list (fresh after each change)
+  const open = (l: TaskRow[] | undefined) => (l ?? []).filter((x) => !x.completedAt).length;
+  const count = (s: Scope) => (s === scope && !dq && data ? open(data.tasks) : open(counters[s].data?.tasks));
   const empty =
     loading && !data ? (
       <ListSkeleton rows={5} avatar={22} label={tr("tasks.loading")} />
@@ -195,9 +209,9 @@ export default function Tasks() {
         {/* Views (website Tasks menu): counts of open tasks; Projects opens the projects list */}
         <View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel={tr("taskViews.views")} contentContainerStyle={{ gap: 8, paddingHorizontal: Spacing.four, paddingTop: Spacing.three, paddingBottom: Spacing.three }}>
-            <Chip label={tr("taskViews.my")} icon="inbox" count={count(nMy)} on={scope === "my"} onPress={() => switchScope("my")} />
-            <Chip label={tr("taskViews.assignedByMe")} icon="send" count={count(nAssigned)} on={scope === "assigned_by_me"} onPress={() => switchScope("assigned_by_me")} />
-            <Chip label={tr("taskViews.toReview")} icon="checks" count={count(nReview)} on={scope === "review"} onPress={() => switchScope("review")} />
+            <Chip label={tr("taskViews.my")} icon="inbox" count={count("my")} on={scope === "my"} onPress={() => switchScope("my")} />
+            <Chip label={tr("taskViews.assignedByMe")} icon="send" count={count("assigned_by_me")} on={scope === "assigned_by_me"} onPress={() => switchScope("assigned_by_me")} />
+            <Chip label={tr("taskViews.toReview")} icon="checks" count={count("review")} on={scope === "review"} onPress={() => switchScope("review")} />
             <Chip label={tr("taskViews.projects")} icon="list" on={false} onPress={() => router.push("/projects")} />
           </ScrollView>
         </View>
