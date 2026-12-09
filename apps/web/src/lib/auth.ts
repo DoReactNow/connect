@@ -8,6 +8,7 @@ import { sso } from "@better-auth/sso";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { audit, getDb, schema } from "@connect/db";
 import { normalizeIp, officeAllowsSignIn, officeLockFor } from "@connect/db/access";
+import { dropOrphanPushDevices } from "@connect/db/people";
 import { FREE_EMAIL_MESSAGE, isFreeEmail, logError } from "@connect/shared";
 import { passwordResetCodeEmail, sendMail, signInCodeEmail } from "./mail";
 import { ac, roles } from "./permissions";
@@ -171,6 +172,9 @@ export const auth = betterAuth({
   emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 8, maxPasswordLength: 128, revokeSessionsOnPasswordReset: true },
   account: { accountLinking: { enabled: true, trustedProviders: async () => ["google", "email-otp", ...(await ssoProviderIds())] } },
   socialProviders: socialProviders(),
+  // Client IP for rate limits and "where you're signed in": Traefik sets X-Real-IP to the real address (replacing any
+  // client value). The default (x-forwarded-for) could make the whole office one shared bucket, or be spoofed.
+  advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
   rateLimit: {
     enabled: true,
     window: 60,
@@ -271,6 +275,13 @@ export const auth = betterAuth({
             ipAddress: session.ipAddress ?? null,
             data: { userAgent: session.userAgent ?? null },
           }).catch((err) => logError("web", "audit failed", err));
+        },
+      },
+      // Sign-out, "sign out other devices", password reset, expiry: the phone registered with that session stops
+      // getting pushes (its mobile_devices row cascades with the session; older rows without one are cleaned here).
+      delete: {
+        after: async (session) => {
+          await dropOrphanPushDevices(db, session.userId).catch((err) => logError("web", "push device cleanup failed", err));
         },
       },
     },

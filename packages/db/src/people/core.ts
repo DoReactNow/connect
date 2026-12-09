@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { audit, schema, withOrg, type Db } from "../index";
+import { audit, schema, withOrg, type Db, type Tx } from "../index";
 import { can, isRole, type Role } from "../roles";
 import { createChannel, ensureDefaultChannels, newChatEffects } from "../chat/index";
 import { EMAIL_RE } from "./csv";
@@ -229,6 +229,7 @@ export async function deactivateMember(db: Db, orgId: string, actor: Actor, user
   const [row] = await db.update(schema.members).set({ deactivatedAt: new Date(), deactivatedBy: actor.userId }).where(eq(schema.members.id, m.id)).returning();
   // Sign them out wherever this org is open (web, phone, desktop); sessions in their other orgs stay.
   await db.delete(schema.sessions).where(and(eq(schema.sessions.userId, userId), eq(schema.sessions.activeOrganizationId, orgId)));
+  await dropOrphanPushDevices(db, userId); // phones on those sessions went with them
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.deactivated", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null });
   return row!;
 }
@@ -265,6 +266,23 @@ export async function inOtherOrganisation(db: Db, userId: string, orgId: string)
   return Boolean(other);
 }
 
+/**
+ * After sessions are deleted: phones registered with one of them already went with it (mobile_devices.session_id
+ * cascades). Phones registered before that link existed (session_id null) go once the person has no live sign-in
+ * left — they'd otherwise keep showing message / lead previews on the lock screen (P0-11).
+ */
+export async function dropOrphanPushDevices(db: Db | Tx, userId: string) {
+  await db
+    .delete(schema.mobileDevices)
+    .where(
+      and(
+        eq(schema.mobileDevices.userId, userId),
+        isNull(schema.mobileDevices.sessionId),
+        sql`not exists (select 1 from sessions s where s.user_id = ${userId} and s.expires_at > now())`,
+      ),
+    );
+}
+
 /** Admin: sign this person out everywhere (all devices, all orgs) — or only out of this org if they also use another one. */
 export async function signOutEverywhere(db: Db, orgId: string, actor: Actor, userId: string) {
   await assertNotPlatformOwner(db, userId);
@@ -274,6 +292,7 @@ export async function signOutEverywhere(db: Db, orgId: string, actor: Actor, use
     ? and(eq(schema.sessions.userId, userId), eq(schema.sessions.activeOrganizationId, orgId))
     : eq(schema.sessions.userId, userId);
   const gone = await db.delete(schema.sessions).where(where).returning({ id: schema.sessions.id });
+  await dropOrphanPushDevices(db, userId); // phones on those sessions went with them
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "member.signed_out", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null, data: { sessions: gone.length } });
   return gone.length;
 }

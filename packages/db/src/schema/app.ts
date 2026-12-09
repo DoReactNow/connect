@@ -2,7 +2,7 @@
  * Connect's own tables. Rule: every row that belongs to a company carries organization_id.
  */
 import { boolean, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import { organizations, users } from "./auth";
+import { organizations, sessions, users } from "./auth";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const orgId = () =>
@@ -97,6 +97,10 @@ export const mobileDevices = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     token: text("token").notNull(), // ExponentPushToken[…]
+    // The sign-in this phone registered with. Signing out from Devices, session expiry/timeout or account deletion
+    // removes the session → this row goes too, so the phone stops getting lock-screen previews (P0-11).
+    // Null only for phones registered before 2026-12-10 (cleaned up when the person has no sign-in left).
+    sessionId: text("session_id").references(() => sessions.id, { onDelete: "cascade" }),
     platform: text("platform").notNull(), // "ios" | "android"
     deviceName: text("device_name"),
     appVersion: text("app_version"),
@@ -105,6 +109,6 @@ export const mobileDevices = pgTable(
     lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
     lastError: text("last_error"),
   },
-  (t) => [uniqueIndex("mobile_devices_token_uniq").on(t.token), index("mobile_devices_user_idx").on(t.userId)],
+  (t) => [uniqueIndex("mobile_devices_token_uniq").on(t.token), index("mobile_devices_user_idx").on(t.userId), index("mobile_devices_session_idx").on(t.sessionId)],
 );
 
