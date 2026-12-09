@@ -116,12 +116,32 @@ export async function availableRotation(db: DbLike, source: LeadSource, settings
 
 /** Next person in the rotation after the source's cursor (skipping `exclude`). */
 export async function pickNext(db: DbLike, source: LeadSource, settings: LeadSettings, exclude?: string | null, now = new Date()) {
+  // Re-read the cursor with a row lock: two leads arriving together (or intake + the worker's reassign) would
+  // otherwise both read the same cursor and give the same person two leads in a row. Callers run inside a
+  // transaction, so the lock holds until that lead is saved.
+  const [fresh] = await db
+    .select({ rrLastUserId: schema.leadSources.rrLastUserId })
+    .from(schema.leadSources)
+    .where(eq(schema.leadSources.id, source.id))
+    .for("update");
+  const cursor = fresh ? fresh.rrLastUserId : source.rrLastUserId;
   const pool = (await availableRotation(db, source, settings, now)).filter((u) => u !== exclude);
   if (!pool.length) return null;
-  const after = source.rrLastUserId ? pool.findIndex((u) => u > source.rrLastUserId!) : 0;
+  const after = cursor ? pool.findIndex((u) => u > cursor) : 0;
   const next = pool[after === -1 ? 0 : after]!;
   await db.update(schema.leadSources).set({ rrLastUserId: next }).where(eq(schema.leadSources.id, source.id));
   return next;
+}
+
+/** "11:45 PM IST" / "1:15 PM EST". India spelled out as IST because Intl only gives "GMT+5:30" for it. */
+export function replyByTime(at: Date, timeZone: string) {
+  const ist = (d: Date) => `${d.toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST`;
+  if (timeZone === "Asia/Kolkata" || timeZone === "Asia/Calcutta") return ist(at);
+  try {
+    return at.toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  } catch {
+    return ist(at); // unknown zone name
+  }
 }
 
 /** Assign (or unassign with null). Notifies the new assignee. */
@@ -146,6 +166,8 @@ export async function assignLead(
   });
   if (userId && userId !== actor.userId) {
     const due = updated!.timed && !updated!.firstReplyAt && updated!.replyDueAt;
+    // "reply by" in the org's lead time zone (Settings → Leads), not always IST
+    const tz = due ? (await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, lead.organizationId), columns: { timezone: true } }))?.timezone : null;
     fx.notifications.push(
       await createNotification(db, {
         organizationId: lead.organizationId,
@@ -153,7 +175,7 @@ export async function assignLead(
         kind: "lead.assigned",
         priority: "high",
         title: `Lead assigned to you · ${leadLabel(lead)}`,
-        body: `${leadSummary(lead)}${due ? ` — reply by ${new Date(due).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST` : ""}`,
+        body: `${leadSummary(lead)}${due ? ` — reply by ${replyByTime(new Date(due), tz || "Asia/Kolkata")}` : ""}`,
         url: leadUrl(lead),
       }),
     );
