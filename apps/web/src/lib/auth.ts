@@ -249,7 +249,14 @@ export const auth = betterAuth({
     },
     session: {
       create: {
-        before: async (session) => {
+        before: async (session, ctx) => {
+          // "Require SSO" also covers Google / Microsoft: a leaver switched off in the company's identity provider
+          // mustn't get back in with a Google account on the same email. (SSO itself returns on /sso/callback/…)
+          const path = ctx?.path ?? "";
+          if (path === "/sign-in/social" || path.startsWith("/callback/")) {
+            const u = await db.query.users.findFirst({ where: eq(schema.users.id, session.userId), columns: { email: true } });
+            if (u && (await ssoRequiredFor(u.email))) throw new APIError("FORBIDDEN", { message: "Your company signs in with single sign-on. Use “Continue with SSO”." });
+          }
           const s = session as typeof session & { activeOrganizationId?: string | null };
           if (s.activeOrganizationId) return;
           // Not in an organisation yet → the app sends them to /start ("Join JD Fusion" / create one)
