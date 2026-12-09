@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import { hasPermission } from "@connect/db/people";
 import {
@@ -165,7 +165,11 @@ async function updateConversation(conversationId: string, input: { name?: string
     if (patch.topic !== undefined) await systemMessage(tx, fx, updated!, ctx.user.id, { event: "topic", topic: patch.topic });
     if (patch.archivedAt !== undefined) await systemMessage(tx, fx, updated!, ctx.user.id, { event: patch.archivedAt ? "archived" : "unarchived" });
     if (patch.isDefault) {
-      const everyone = await tx.select({ userId: schema.members.userId }).from(schema.members).where(eq(schema.members.organizationId, ctx.org.id));
+      // Same people as ensureDefaultChannels: not guests, clients or switched-off people (R2-6)
+      const everyone = await tx
+        .select({ userId: schema.members.userId })
+        .from(schema.members)
+        .where(and(eq(schema.members.organizationId, ctx.org.id), isNull(schema.members.deactivatedAt), ne(schema.members.role, "guest"), eq(schema.members.external, false)));
       await tx
         .insert(schema.conversationMembers)
         .values(everyone.map((m) => ({ organizationId: ctx.org.id, conversationId: conv.id, userId: m.userId, lastReadSeq: updated!.lastSeq })))
