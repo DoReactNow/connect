@@ -17,7 +17,7 @@ export interface ExpoPushMessage {
   to: string;
   title: string;
   body?: string;
-  data: { id: string; kind: string; url: string | null };
+  data: { id: string; kind: string; url: string | null; orgId: string | null };
   sound: string;
   priority: "high" | "default";
   channelId: string;
@@ -60,6 +60,7 @@ async function pushToPhones(
   userId: string,
   p: NotificationPayload,
   devices: (typeof schema.mobileDevices.$inferSelect)[],
+  orgId: string | null,
 ) {
   if (!devices.length) return 0;
   const lead = p.kind.startsWith("lead.");
@@ -68,7 +69,8 @@ async function pushToPhones(
     to: d.token,
     title: p.title,
     body: p.body ?? undefined,
-    data: { id: p.id, kind: p.kind, url: p.url },
+    // orgId: the phone switches to this organisation before opening the link or replying
+    data: { id: p.id, kind: p.kind, url: p.url, orgId },
     sound: "default",
     priority: p.priority === "high" || lead ? "high" : "default",
     channelId: lead ? "leads" : "default",
@@ -173,7 +175,7 @@ export async function deliverNotification(deps: DeliverDeps, notificationId: str
   }
 
   // 3. Phone app (Expo push → APNs / FCM): sent only when no laptop/desktop device is online.
-  const phones = decision.sendMobilePush ? await pushToPhones(deps, n.userId, payload, phonesList) : 0;
+  const phones = decision.sendMobilePush ? await pushToPhones(deps, n.userId, payload, phonesList, n.organizationId ?? null) : 0;
   return { pushed, phones, quiet, route: decision.reason };
 }
 

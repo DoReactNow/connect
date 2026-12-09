@@ -148,6 +148,7 @@ export const auth = betterAuth({
   trustedOrigins: [
     ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
     "connect://",
+    "in.jdconnect.app://", // phone build 1.1.0+ returns from Google / Microsoft here (a scheme only Connect uses)
     ...(process.env.NODE_ENV === "development" ? ["exp://", "exp://**"] : []),
   ],
   telemetry: { enabled: false },
