@@ -1,0 +1,7 @@
+        <!-- Microsoft Store package only (electron-builder.yml → appx.customExtensionsPath; QA S6). "Open at login" for
+             the Store copy: off until the person turns it on in Settings → Apps → Startup (Connect's tray item opens
+             that page). electron-builder's own addAutoLaunchExtension would switch it on for everyone. Keep the
+             TaskId: Windows remembers each person's choice under it. -->
+        <desktop:Extension Category="windows.startupTask" Executable="app\Connect.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="ConnectStartup" Enabled="false" DisplayName="JD Connect" />
+        </desktop:Extension>

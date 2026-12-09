@@ -13,6 +13,8 @@ import path from "node:path";
 
 const STATIC = path.join(__dirname, "..", "static");
 const isMac = process.platform === "darwin";
+/** Installed from the Microsoft Store (an MSIX package): Windows sets process.windowsStore. */
+export const isStoreBuild = Boolean((process as NodeJS.Process & { windowsStore?: boolean }).windowsStore);
 const toolPrefs = () => ({ preload: path.join(__dirname, "tools-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true });
 
 // ---------- settings (userData/settings.json) ----------
@@ -165,6 +167,27 @@ export function setOpenAtLogin(on: boolean) {
     return;
   }
   app.setLoginItemSettings({ openAtLogin: on, args: ["--hidden"] }); // Windows passes --hidden; macOS reports wasOpenedAtLogin
+}
+
+/**
+ * The "Open at login" menu item (tray, and Edit menu on Windows / Linux).
+ * Microsoft Store copy (QA S6): a packaged app can't use the registry "Run" key that setLoginItemSettings writes, so
+ * the checkbox silently did nothing. The package declares a startup task instead (build/appx-startup.xml, off until
+ * the person turns it on), and Windows keeps the on / off switch in Settings → Apps → Startup — reading or changing
+ * it from here needs a native WinRT module, so the item opens that Settings page rather than show a tick that could
+ * be wrong.
+ */
+export function openAtLoginItem(onChange: () => void): MenuItemConstructorOptions {
+  if (isStoreBuild) return { label: "Open at login…", click: () => void shell.openExternal("ms-settings:startupapps") };
+  return {
+    label: "Open at login",
+    type: "checkbox",
+    checked: openAtLogin(),
+    click: (item) => {
+      setOpenAtLogin(item.checked);
+      onChange();
+    },
+  };
 }
 
 /** Started by the computer at login: stay in the tray instead of opening the window. */

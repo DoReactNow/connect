@@ -46,8 +46,30 @@ mac:
   # Notarising: set APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER and uncomment:
   # notarize: true
 win:
+  # nsis = the .exe (updates itself from the VPS). The Microsoft Store package (appx, below) is built separately by
+  # `pnpm dist:appx` (scripts/dist-appx.cjs), because it needs the three Partner Center values; keeping it out of
+  # this list means `dist:win` builds exactly the same .exe as before.
   target: [nsis]
   # Signing: Azure Trusted Signing or an EV/OV certificate — see docs/PHASE6.md
+  # Future signed .exe: the updater refuses an update not signed by this name. Leave commented while the .exe is
+  # unsigned — set, it makes every unsigned update fail the check.
+  # publisherName: ["TESTORITHM PRIVATE LIMITED"]
+# Microsoft Store package (MSIX / appx), docs/MICROSOFT_STORE.md. Unsigned: Microsoft signs it when it's uploaded.
+# identityName / publisher / publisherDisplayName are NOT here: scripts/dist-appx.cjs reads them from the environment
+# (APPX_IDENTITY_NAME, APPX_PUBLISHER, APPX_PUBLISHER_DISPLAY_NAME = GitHub variables, from Partner Center →
+# Product identity). The Store copy updates through the Store; main.ts switches its own updater off there.
+appx:
+  displayName: JD Connect # the Store / Start menu name (same as the phone apps); the app itself still says "Connect"
+  applicationId: Connect
+  backgroundColor: "#5B4FE9" # tokens brand
+  languages: [en-IN, en-US]
+  # Tile images: build/appx/ (made from build/icon.png). connect:// comes from `protocols` above.
+  # Startup task for "Open at login", off by default (see the file).
+  addAutoLaunchExtension: false
+  customExtensionsPath: build/appx-startup.xml
+  minVersion: 10.0.17763.0 # Windows 10 1809, like Electron itself
+  maxVersionTested: 10.0.22621.0
+  artifactName: Connect-Store-${version}-${arch}.${ext}
 linux:
   # deb: installs on Ubuntu / Debian / Mint (add AppImage here for other Linux). executableName: Linux needs a plain name.
   target: [deb]
@@ -63,6 +85,7 @@ nsis:
   guid: d055344f-2719-515c-b01b-fad5c5078c43 # = the install ID derived from the old appId; keep, or Windows installs a second copy
   oneClick: true
   perMachine: false
+  include: build/installer.nsh # uninstall: removes connect:// and "Open at login" registry entries (QA S9)
   artifactName: Connect-Setup-${version}.${ext}
 # Auto-update feed. Placeholder: a static folder served from the VPS (Amit to confirm the host).
 publish:

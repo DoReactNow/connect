@@ -24,7 +24,7 @@ import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, 
 import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
-import { applySpellLanguages, attachContextMenu, closeFind, onDownloadStart, openAtLogin, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden, writeSettings } from "./extras";
+import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden, writeSettings } from "./extras";
 
 const APP_URL = new URL(process.env.CONNECT_URL || argValue("--url") || "https://app.jdconnect.in");
 const ORIGIN = APP_URL.origin;
@@ -109,9 +109,26 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
-if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
-else app.setAsDefaultProtocolClient(PROTOCOL);
-if (isWin) app.setAppUserModelId("in.jdconnect.app.desktop"); // = appId in electron-builder.yml (not Zulip's "in.jdconnect.desktop"); needed for notification buttons
+// Microsoft Store copy (MSIX): connect:// comes from the package manifest (electron-builder.yml → protocols), and
+// writing it into the registry as well would point the link at the package's private install folder (QA S9).
+if (!isStoreBuild) {
+  if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
+  else app.setAsDefaultProtocolClient(PROTOCOL);
+}
+// Notifications on Windows (QA S3). The Store copy gets its app ID from the package — setting our own there would
+// break its toasts. The .exe copy: our app ID (= appId in electron-builder.yml, not Zulip's "in.jdconnect.desktop";
+// needed for notification buttons) and a FIXED toast activator ID: without it Electron makes up a new one every run,
+// so clicking a toast in the Action Center after Connect restarted did nothing. Never change this GUID (the
+// uninstaller removes it: build/installer.nsh).
+const TOAST_ACTIVATOR_CLSID = "{CD6F36A1-A634-4824-B2A0-25FC5F761893}";
+if (isWin && !isStoreBuild) {
+  app.setAppUserModelId("in.jdconnect.app.desktop");
+  try {
+    app.setToastActivatorCLSID(TOAST_ACTIVATOR_CLSID);
+  } catch (err) {
+    log(`toast activator: ${(err as Error).message}`);
+  }
+}
 
 /** Open a Connect path in an account (default: the one on screen), switching to it first. */
 function openPath(p: string, accountId?: string) {
@@ -353,6 +370,12 @@ function createWindow() {
       e.preventDefault(); // keep running in the tray / dock so notifications still arrive
       w.hide();
     }
+  });
+  // Windows is shutting down / restarting / signing out (QA S8): let the window close so Windows isn't told
+  // "Connect is preventing shutdown", and quit properly so a downloaded update installs (autoInstallOnAppQuit).
+  w.on("session-end", () => {
+    quitting = true;
+    app.quit();
   });
   w.on("focus", () => {
     w.flashFrame(false);
@@ -732,8 +755,9 @@ function refreshTray() {
       })),
     },
     { label: "Downloads", click: openDownloads },
-    { label: "Open at login", type: "checkbox", checked: openAtLogin(), click: (item) => { setOpenAtLogin(item.checked); refreshTray(); createMenu(); } },
-    ...(updateReady ? [{ type: "separator" as const }, { label: `Restart to update (Connect ${updateReady})`, click: restartToUpdate }] : []),
+    openAtLoginItem(() => { refreshTray(); createMenu(); }),
+    // Store copy: Microsoft updates it, so there's never a "Restart to update" (QA S1)
+    ...(updateReady && !isStoreBuild ? [{ type: "separator" as const }, { label: `Restart to update (Connect ${updateReady})`, click: restartToUpdate }] : []),
     { type: "separator" },
     { label: "Quit Connect", accelerator: isMac ? "Cmd+Q" : "Alt+F4", click: () => { quitting = true; app.quit(); } },
   ];
@@ -1104,7 +1128,7 @@ function createMenu() {
               })),
             }]
           : []),
-        ...(!isMac ? [{ type: "separator" as const }, { label: "Open at login", type: "checkbox" as const, checked: openAtLogin(), click: (item: Electron.MenuItem) => { setOpenAtLogin(item.checked); refreshTray(); } }] : []),
+        ...(!isMac ? [{ type: "separator" as const }, openAtLoginItem(() => { refreshTray(); createMenu(); })] : []),
       ],
     },
     {
@@ -1143,13 +1167,16 @@ function createMenu() {
 // ---------- auto-update ----------
 
 function restartToUpdate() {
-  if (!updateReady) return;
+  if (!updateReady || isStoreBuild) return;
   quitting = true;
   // Windows: install quietly (no installer window) and open Connect again straight after
   autoUpdater.quitAndInstall(true, true);
 }
 
 function setupUpdates() {
+  // Microsoft Store copy: the Store installs updates itself and rejects apps that update themselves; our feed would
+  // also put a second (.exe) copy next to the Store one (QA S1).
+  if (isStoreBuild) return;
   if (!app.isPackaged || process.env.CONNECT_NO_UPDATE === "1") return;
   // Test builds ("dir" target) have no update feed file; installers (dmg/zip/nsis) do.
   if (!fs.existsSync(path.join(process.resourcesPath, "app-update.yml"))) return;
@@ -1194,6 +1221,11 @@ app.whenReady().then(() => {
   applySpellLanguages();
   setupIdle(); // auto-away from the computer's idle time / screen lock
   setupDownloads(() => win, activePage);
+  // macOS / Linux shutdown or restart: same as Windows' session-end above
+  powerMonitor.on("shutdown", () => {
+    quitting = true;
+    app.quit();
+  });
   setInterval(() => {
     if (pausedUntil !== null && !paused()) {
       pausedUntil = null; // pause ran out
