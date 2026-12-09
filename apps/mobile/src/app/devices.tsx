@@ -7,6 +7,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { fmtDateTime } from "@/lib/dates";
 import { useT } from "@/lib/i18n";
 import { rpc } from "@/lib/rpc";
+import { endSession } from "@/lib/session";
 import { useApi } from "@/lib/use-api";
 import { agoText } from "@/components/account/ago";
 
@@ -40,6 +41,12 @@ export default function Devices() {
       { text: t("common.cancel"), style: "cancel" },
       { text: t("account.signOut"), style: "destructive", onPress: () => run(s.id, () => rpc("me.signOutSession", s.id)) },
     ]);
+  // This phone: the same sign-out as You → Sign out (stops notifications here first, then clears the saved copy)
+  const signOutHere = () =>
+    Alert.alert(t("you.signOutAsk"), t("you.signOutBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      { text: t("account.signOut"), style: "destructive", onPress: () => void endSession() },
+    ]);
   const signOutOthers = () =>
     Alert.alert(t("account.signOutOthersAsk"), t("account.signOutOthersBody"), [
       { text: t("common.cancel"), style: "cancel" },
@@ -62,7 +69,7 @@ export default function Devices() {
                 <T size={13} tone="text2">{[s.ip ? t("account.ip", { ip: s.ip }) : null, t("account.active", { when: agoText(s.lastActive) })].filter(Boolean).join(" · ")}</T>
                 <T size={12} tone="muted">{t("account.signedInOn", { date: fmtDateTime(s.createdAt, { day: "numeric", month: "short" }) })}</T>
               </View>
-              {!s.current ? <Btn label={t("account.signOut")} kind="s" height={34} size={13} busy={busy === s.id} disabled={!!busy} onPress={() => signOut(s)} /> : null}
+              <Btn label={t("account.signOut")} kind="s" height={34} size={13} busy={busy === s.id} disabled={!!busy} onPress={() => (s.current ? signOutHere() : signOut(s))} />
             </View>
           ))}
         </View>

@@ -9,11 +9,11 @@ import { useTheme } from "@/hooks/use-theme";
 import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useCan, useMe } from "@/lib/me";
-import { registerForPush, setAppBadge, unregisterPush, type PushHealth } from "@/lib/push";
+import { registerForPush, unregisterPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { fmtTime, setTimePrefs } from "@/lib/dates";
-import { clearCache } from "@/lib/cache";
+import { endSession } from "@/lib/session";
 import { getAppearancePrefs, setAppearancePrefs } from "@/lib/appearance-prefs";
 import { LANG_NAME, LANGS, useT } from "@/lib/i18n";
 
@@ -133,7 +133,7 @@ export default function You() {
   const signOut = () =>
     Alert.alert(t("you.signOutAsk"), t("you.signOutBody"), [
       { text: t("common.cancel"), style: "cancel" },
-      { text: t("you.signOut"), style: "destructive", onPress: () => void unregisterPush().then(() => authClient.signOut()).then(() => clearCache()) },
+      { text: t("you.signOut"), style: "destructive", onPress: () => void endSession() },
     ]);
   // Delete my account (App Store / Google Play rule): signs out everywhere now; an admin removes the personal data
   const deleteAccount = () =>
@@ -146,11 +146,17 @@ export default function You() {
           text: t("you.deleteMine"),
           style: "destructive",
           onPress: () =>
-            void rpc("me.deleteAccount")
-              .then(() => setAppBadge(0))
-              .then(() => authClient.signOut())
-              .then(() => clearCache())
-              .catch((e: unknown) => Alert.alert(t("you.couldntDelete"), e instanceof Error ? e.message : t("common.tryAgain"))),
+            void (async () => {
+              // Stop this phone's notifications while the session still works (deleting ends it), then delete
+              await unregisterPush();
+              try {
+                await rpc("me.deleteAccount");
+              } catch (e) {
+                void registerForPush().then(setHealth); // not deleted: keep getting notifications
+                return Alert.alert(t("you.couldntDelete"), e instanceof Error ? e.message : t("common.tryAgain"));
+              }
+              await endSession({ server: false });
+            })(),
         },
       ],
     );
