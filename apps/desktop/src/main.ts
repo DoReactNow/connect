@@ -24,9 +24,9 @@ import { fileURLToPath } from "node:url";
 import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
 import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
-import { appUrlFrom, navigationFor, offlineWait, permissionAllowed } from "./policy";
+import { appUrlFrom, navigationFor, offlineWait, permissionAllowed, windowStateToSave, type WindowState } from "./policy";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
-import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setSpellLanguages, setupDownloads, setupIdle, SPELL_CHOICES, spellLanguages, startedHidden, writeSettings } from "./extras";
+import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setupDownloads, setupIdle, spellMenu, startedHidden, writeSettings } from "./extras";
 
 // CONNECT_URL / --url= only when running from the source folder; an installed copy always opens app.jdconnect.in
 const APP_URL = appUrlFrom(app.isPackaged, process.env, process.argv);
@@ -159,9 +159,10 @@ app.on("open-url", (e, link) => {
 // ---------- window ----------
 
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
-function loadBounds(): Electron.Rectangle | undefined {
+/** Size, place and maximised state from last time (policy.ts → windowStateToSave). */
+function loadBounds(): WindowState | undefined {
   try {
-    const b = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as Electron.Rectangle;
+    const b = JSON.parse(fs.readFileSync(stateFile(), "utf8")) as WindowState;
     const visible = screen.getAllDisplays().some((d) => b.x >= d.bounds.x - 50 && b.y >= d.bounds.y - 50 && b.x < d.bounds.x + d.bounds.width && b.y < d.bounds.y + d.bounds.height);
     return visible ? b : undefined;
   } catch {
@@ -434,15 +435,18 @@ function createWindow() {
   void w.webContents.loadFile(path.join(STATIC, "accounts.html"));
   const hidden = startedHidden() && !pendingPath; // opened by the computer at login: stay in the tray / menu bar
   let shown = false;
+  reopenMaximized = Boolean(b?.maximized);
   const firstShow = () => {
     if (shown || hidden || w.isDestroyed()) return;
     shown = true;
+    showMaximizedIfWas();
     w.show();
   };
   setTimeout(firstShow, 4000); // slow network: show the window anyway
   w.on("close", (e) => {
     try {
-      fs.writeFileSync(stateFile(), JSON.stringify(w.getBounds()));
+      // The normal (not maximised) size and place, plus "was maximised" (QA P3: it always came back un-maximised)
+      fs.writeFileSync(stateFile(), JSON.stringify(windowStateToSave(w.getNormalBounds(), w.isMaximized())));
     } catch {}
     if (!quitting) {
       e.preventDefault(); // keep running in the tray / dock so notifications still arrive
@@ -678,8 +682,17 @@ ipcMain.on("connect:rename-save", (e, name: unknown) => {
   renameWin.close();
 });
 
+/** Maximised last time: maximise when the window first appears (it may start hidden in the tray). */
+let reopenMaximized = false;
+function showMaximizedIfWas() {
+  if (!reopenMaximized || !win || win.isDestroyed()) return;
+  reopenMaximized = false;
+  win.maximize();
+}
+
 function showWindow() {
   if (!win) createWindow();
+  showMaximizedIfWas();
   if (win!.isMinimized()) win!.restore();
   win!.show();
   win!.focus();
@@ -1033,7 +1046,7 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
     if (!sent && url) openPath(url, acc);
   });
   note.show();
-  if (!isMac) win.flashFrame(true);
+  if (!isMac && !win.isFocused()) win.flashFrame(true); // only to get attention, not while you're using Connect (QA P3)
 });
 
 ipcMain.on("connect:title", (e, t: unknown) => {
@@ -1195,19 +1208,7 @@ function createMenu() {
         },
         // Spellcheck languages (Windows / Linux; a Mac uses its own System Settings → Keyboard → Spelling)
         ...(!isMac
-          ? [{
-              label: "Spelling languages",
-              submenu: SPELL_CHOICES.map((l) => ({
-                label: l.label,
-                type: "checkbox" as const,
-                checked: spellLanguages().includes(l.code),
-                click: (item: Electron.MenuItem) => {
-                  const cur = spellLanguages().filter((c) => c !== l.code);
-                  setSpellLanguages(item.checked ? [...cur, l.code] : cur.length ? cur : ["en-US"]);
-                  createMenu();
-                },
-              })),
-            }]
+          ? [{ label: "Spelling languages", submenu: spellMenu(createMenu) }]
           : []),
         ...(!isMac ? [{ type: "separator" as const }, openAtLoginItem(() => { refreshTray(); createMenu(); })] : []),
       ],

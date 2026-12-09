@@ -69,6 +69,33 @@ export function applySpellLanguages() {
   }
 }
 
+/**
+ * Edit → Spelling languages (Windows / Linux). Built from the languages Electron can really check on this computer
+ * (QA P3: Hindi / English (India) were offered even where there's no dictionary, so ticking them did nothing):
+ * the office's usual ones first, every other one under "More languages".
+ */
+export function spellMenu(onChange: () => void): MenuItemConstructorOptions[] {
+  let names: Intl.DisplayNames | null = null;
+  try {
+    names = new Intl.DisplayNames(["en"], { type: "language" });
+  } catch {}
+  const { main, more } = spellChoices(session.defaultSession.availableSpellCheckerLanguages, SPELL_CHOICES, (c) => names?.of(c) ?? c);
+  const on = spellLanguages();
+  const item = (l: { code: string; label: string }): MenuItemConstructorOptions => ({
+    label: l.label,
+    type: "checkbox",
+    checked: on.includes(l.code),
+    click: (mi) => {
+      const cur = spellLanguages().filter((c) => c !== l.code);
+      setSpellLanguages(mi.checked ? [...cur, l.code] : cur.length ? cur : ["en-US"]);
+      onChange();
+    },
+  });
+  const items = main.map(item);
+  if (more.length) items.push({ type: "separator" }, { label: "More languages", submenu: more.map(item) });
+  return items.length ? items : [{ label: "No spelling dictionaries on this computer", enabled: false }];
+}
+
 // ---------- sessions (one per account; main.ts registers each) ----------
 
 const extraSessions = new Set<Session>();
