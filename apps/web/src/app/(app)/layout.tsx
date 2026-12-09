@@ -18,6 +18,7 @@ import { UserMenu } from "@/components/user-menu";
 import { navAccess } from "@/lib/permission-gates";
 import { requireOrg } from "@/lib/session";
 import { getTimePrefs } from "@/lib/time-prefs";
+import { getUserTz } from "./settings/user-tz";
 import { I18nProvider } from "@/lib/i18n/client";
 import { getLang, getT } from "@/lib/i18n/server";
 
@@ -59,7 +60,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // My own status as I see it (expired → Available; Invisible stays Invisible; out of office while it runs)
   const status = await withOrg(org.id, (tx) => myStatus(tx, org.id, user.id));
   const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
-  const timePrefs = await getTimePrefs(user.id);
+  // Time zone too: chat times are drawn on the server and again in the browser — both in the person's own zone
+  const timePrefs = { ...(await getTimePrefs(user.id)), tz: await getUserTz(user.id) };
   const badges = await railBadges(org.id, user.id, leadsOn, leadScope).catch(() => ({ tasks: 0, leads: 0 }));
   // Settings → Roles decides which areas show: Tasks ("Use tasks"), Team ("See the manager dashboards"), Apps ("Manage integrations")
   const nav = navAccess(await permissionsOf(getDb(), org.id, user.id));

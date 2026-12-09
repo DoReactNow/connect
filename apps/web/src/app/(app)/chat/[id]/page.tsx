@@ -29,7 +29,12 @@ export default async function ConversationPage({ params, searchParams }: { param
         if (root && root.seq < r.conv.lastSeq - 40) beforeSeq = root.seq + 25;
       }
     }
-    const initial = await loadMessages(tx, r.conv.id, { beforeSeq, limit: 50 });
+    // Many unread: load enough to reach my first unread message, so the chat opens at the "New messages" line
+    // (up to 200; beyond that it opens at the oldest of those 200 and "Load earlier" fetches the rest)
+    const myRead = Number(members.find((x) => x.userId === user.id)?.lastReadSeq ?? 0);
+    const unread = myRead ? Number(r.conv.lastSeq) - myRead : 0;
+    const limit = beforeSeq ? 50 : Math.min(200, Math.max(50, unread + 10));
+    const initial = await loadMessages(tx, r.conv.id, { beforeSeq, limit });
     const pinRows = await tx.select({ messageId: schema.pins.messageId }).from(schema.pins).where(eq(schema.pins.conversationId, r.conv.id)).orderBy(desc(schema.pins.createdAt)).limit(50);
     const pinned = pinRows.length ? await toPayloads(tx, await tx.select().from(schema.messages).where(inArray(schema.messages.id, pinRows.map((p) => p.messageId)))) : [];
     const seen = await markConversationNotificationsRead(tx, user.id, r.conv.id);

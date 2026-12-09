@@ -168,7 +168,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
                       <div className="mb-2 flex items-center gap-1.5 text-[12px] text-text2">
                         <Icon name="hash" size={13} strokeWidth={2} className="text-muted" />
                         <span className="font-semibold text-text">{convName(m.conversationId).replace(/^#/, "")}</span> <span className="text-muted">· {fmtDay(new Date(m.createdAt))}</span>
-                        <Link href={`/chat/${m.conversationId}?m=${m.threadRootId ?? m.id}`} className="ml-auto inline-flex items-center gap-1 shrink-0 font-bold whitespace-nowrap text-brand-text">{t("search.jumpToMessage")}<Icon name="right" size={13} /></Link>
+                        <Link href={`/chat/${m.conversationId}?m=${m.id}`} className="ml-auto inline-flex items-center gap-1 shrink-0 font-bold whitespace-nowrap text-brand-text">{t("search.jumpToMessage")}<Icon name="right" size={13} /></Link>
                       </div>
                       {context.get(m.id) && (
                         <div className="mb-2 flex gap-2.5 text-[13px] text-text2 opacity-70">
