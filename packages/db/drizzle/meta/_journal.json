@@ -232,6 +232,13 @@
       "when": 1796858262313,
       "tag": "0032_mobile_device_session",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796860391716,
+      "tag": "0033_client_errors",
+      "breakpoints": true
     }
   ]
 }

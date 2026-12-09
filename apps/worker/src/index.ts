@@ -13,6 +13,7 @@ import { issueDueInvoices } from "@connect/db/billing";
 import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { eraseOverdueDeletions } from "@connect/db/people";
+import { installServerErrorReporting, pruneClientErrors } from "@connect/db/client-errors";
 import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
@@ -32,6 +33,7 @@ import {
 
 // Background jobs. Phase 0: deliver notifications. Later: 15-minute lead timer, reminders, email digests.
 installCrashLogging("worker");
+installServerErrorReporting("worker"); // logError → also stored for /platform/errors
 
 const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) {
@@ -307,6 +309,7 @@ const integrationsWorker = new Worker(
       // "Delete my account" requests no admin finished within 30 days
       const n = await eraseOverdueDeletions(db);
       if (n) console.log(JSON.stringify({ level: "info", service: "worker", message: "personal data erased after 30 days", count: n }));
+      await pruneClientErrors(db); // error reports (/platform/errors) are kept 30 days
     }
     return null;
   },
