@@ -11,6 +11,8 @@ import { fabBottomOffset, fabListClearance } from "@/lib/fab-layout";
 import { useT } from "@/lib/i18n";
 import { t } from "@/lib/i18n/core";
 
+/** Largest text in fixed-height pills, chips, badges and buttons: bigger phone text sizes would be clipped (QA 2026-12-10). */
+export const PILL_MAX_SCALE = 1.3;
 export const initials = (n?: string | null) => (n || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
 /** busy = Busy or Do not disturb (the label tells them apart); invisible = yourself only (others see offline). */
@@ -77,7 +79,7 @@ export function CountBadge({ n, tone = "brand" }: { n: number; tone?: "brand" | 
   if (!n) return null;
   return (
     <View style={{ minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: "center", justifyContent: "center", backgroundColor: tone === "danger" ? c.danger : tone === "muted" ? c.muted : c.brand }}>
-      <Text style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>{n > 99 ? "99+" : n}</Text>
+      <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "700" }}>{n > 99 ? "99+" : n}</Text>
     </View>
   );
 }
@@ -89,8 +91,8 @@ export function Chip({ label, on, onPress, count, icon }: { label: string; on: b
     <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={count ? `${label}, ${count}` : label} onPress={onPress} hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
       style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: on ? c.tint : "transparent", borderWidth: on ? 0 : 1, borderColor: c.border }}>
       {icon ? <Icon name={icon} size={15} color={on ? c.brandText : c.text2} strokeWidth={2} /> : null}
-      <Text style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }} numberOfLines={1}>{label}</Text>
-      {count ? <Text style={{ color: on ? c.brandText : c.muted, fontSize: 12, fontWeight: "600" }}>{count}</Text> : null}
+      <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: on ? c.brandText : c.text2, fontWeight: "600", fontSize: 14 }} numberOfLines={1}>{label}</Text>
+      {count ? <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: on ? c.brandText : c.muted, fontSize: 12, fontWeight: "600" }}>{count}</Text> : null}
     </Pressable>
   );
 }
@@ -125,7 +127,7 @@ export function Pill({ label, tone = "neutral", icon, size = 12, align = "flex-s
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, height: size + 12, paddingHorizontal: 9, borderRadius: 999, backgroundColor: bg, alignSelf: align }}>
       {icon ? <Icon name={icon} size={size} color={fg} strokeWidth={2} /> : null}
-      <Text style={{ color: fg, fontSize: size, fontWeight: "600" }} numberOfLines={1}>{label}</Text>
+      <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: fg, fontSize: size, fontWeight: "600" }} numberOfLines={1}>{label}</Text>
     </View>
   );
 }
@@ -162,7 +164,7 @@ export function ProjectChip({ name, color }: { name: string; color?: string | nu
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 22, paddingHorizontal: 8, borderRadius: 6, backgroundColor: c.hover, flexShrink: 1 }}>
       <View style={{ width: 8, height: 8, borderRadius: 3, backgroundColor: color ?? c.brand }} />
-      <Text style={{ color: c.text2, fontSize: 12, fontWeight: "600", flexShrink: 1 }} numberOfLines={1}>{name}</Text>
+      <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: c.text2, fontSize: 12, fontWeight: "600", flexShrink: 1 }} numberOfLines={1}>{name}</Text>
     </View>
   );
 }
@@ -192,7 +194,7 @@ export function Btn({ label, onPress, kind = "s", icon, height = 40, size = 14, 
       {/* Busy: the label stays (invisible) so the button keeps its width; the spinner sits on top */}
       {icon ? <View style={{ opacity: busy ? 0 : 1 }}><Icon name={icon} size={size + 3} color={fg} strokeWidth={2} /></View> : null}
       {/* Longer labels (Hindi) shrink a little to fit, then end with "…" */}
-      <Text style={{ color: fg, fontWeight: "700", fontSize: size, opacity: busy ? 0 : 1, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
+      <Text maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: fg, fontWeight: "700", fontSize: size, opacity: busy ? 0 : 1, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{label}</Text>
 
       {busy ? <View pointerEvents="none" style={{ position: "absolute", left: 0, right: 0, top: 0, bottom: 0, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color={fg} /></View> : null}
     </Pressable>

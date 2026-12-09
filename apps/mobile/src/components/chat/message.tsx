@@ -2,7 +2,7 @@ import { fmtDuration, GIPHY_MEDIA_RE, isVoiceAttachment, type ChatMessagePayload
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { memo, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, type AccessibilityActionEvent } from "react-native";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { Icon } from "@/components/icon";
@@ -172,6 +172,15 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const swipeRef = useRef<SwipeableMethods>(null);
   if (m.kind === "system") return <Text style={{ color: c.text2, fontSize: 13, textAlign: "center", paddingVertical: 8, paddingHorizontal: 16 }}>{plainBody(m.body, name)}</Text>;
   const handleLongPress = () => { if (!m.deletedAt) onLongPress(m); };
+  // VoiceOver / TalkBack: the long-press menu as a named action (rotor "Actions" / TalkBack actions menu)
+  const a11yActions = m.deletedAt
+    ? {}
+    : {
+        accessibilityActions: [{ name: "longpress", label: t("chat.messageActions") }],
+        onAccessibilityAction: (e: AccessibilityActionEvent) => {
+          if (e.nativeEvent.actionName === "longpress") handleLongPress();
+        },
+      };
   const own = !!me && m.authorId === me;
   const card = m.kind === "card" && m.data?.type === "task" ? (m.data as { key?: string; taskId?: string; title?: string }) : null;
   const poll = m.kind === "card" && m.data?.type === "poll";
@@ -262,7 +271,7 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   ) : null;
 
   const row = own ? (
-    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ paddingHorizontal: 14, paddingTop: compact ? 2 : 8, paddingBottom: 2, paddingLeft: 56, opacity: pressed ? 0.85 : 1 })}>
+    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} {...a11yActions} style={({ pressed }) => ({ paddingHorizontal: 14, paddingTop: compact ? 2 : 8, paddingBottom: 2, paddingLeft: 56, opacity: pressed ? 0.85 : 1 })}>
       {pin}
       {content}
       {reactions}
@@ -283,7 +292,7 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
       )}
     </Pressable>
   ) : (
-    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
+    <Pressable onLongPress={handleLongPress} delayLongPress={300} accessibilityHint={t("chat.longPressHint")} {...a11yActions} style={({ pressed }) => ({ flexDirection: "row", gap: 10, paddingLeft: 12, paddingRight: 40, paddingTop: compact ? 2 : 8, paddingBottom: 2, opacity: pressed ? 0.85 : 1 })}>
       {compact ? <View style={{ width: 36 }} /> : m.authorId ? (
         <Pressable accessibilityRole="button" accessibilityLabel={tr("profile.view")} accessibilityHint={author} hitSlop={4} onPress={openAuthor} onLongPress={handleLongPress} delayLongPress={300}>
           <Avatar id={m.authorId} name={name(m.authorId)} size={36} presence={presence} ring={c.well} />

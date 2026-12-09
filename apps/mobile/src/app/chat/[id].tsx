@@ -10,7 +10,7 @@ import { messageMenu } from "@/components/chat/message-actions";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Icon } from "@/components/icon";
-import { Btn, IconButton, PresenceDot } from "@/components/kit";
+import { Btn, IconButton, PILL_MAX_SCALE, PresenceDot } from "@/components/kit";
 import { Empty, Screen, T } from "@/components/ui";
 import { showSheet } from "@/lib/sheet";
 import { useTheme } from "@/hooks/use-theme";
@@ -667,7 +667,7 @@ function NewestPill({ onPress }: { onPress: () => void }) {
       <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t("chat.jumpNewestA11y")}
         style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: c.brand }}>
         <Icon name="down" size={15} color={c.onBrand} strokeWidth={2.2} />
-        <T size={13} weight="700" style={{ color: c.onBrand }}>{t("chat.jumpNewest")}</T>
+        <T size={13} weight="700" maxFontSizeMultiplier={PILL_MAX_SCALE} style={{ color: c.onBrand }}>{t("chat.jumpNewest")}</T>
 
       </Pressable>
     </View>
