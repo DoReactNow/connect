@@ -34,7 +34,8 @@ export async function POST(req: Request) {
       status: 401,
       headers: { ...headers, "www-authenticate": 'Bearer realm="Connect", error="invalid_token"' },
     });
-  const rl = await rateLimit(`api:${key.id}`, API_LIMIT_PER_MIN, 60);
+  // One unit now (so floods of bad requests are limited too); the rest of a batch is charged once it's parsed.
+  let rl = await rateLimit(`api:${key.id}`, API_LIMIT_PER_MIN, 60);
   if (!rl.ok) return Response.json(rpcError(null, -32002, "Too many requests — slow down and retry."), { status: 429, headers: { ...headers, "retry-after": String(rl.retryAfter) } });
 
   let body: unknown;
@@ -48,6 +49,11 @@ export async function POST(req: Request) {
   const batch = Array.isArray(body);
   const msgs = (batch ? body : [body]) as Rpc[];
   if (!msgs.length || msgs.length > 20) return Response.json(rpcError(null, -32600, "Send 1–20 requests"), { status: 400, headers });
+  // A batch counts one request per message, same as sending them one by one
+  if (msgs.length > 1) {
+    rl = await rateLimit(`api:${key.id}`, API_LIMIT_PER_MIN, 60, msgs.length - 1);
+    if (!rl.ok) return Response.json(rpcError(null, -32002, "Too many requests — slow down and retry."), { status: 429, headers: { ...headers, "retry-after": String(rl.retryAfter) } });
+  }
 
   const out: unknown[] = [];
   for (const m of msgs) {
