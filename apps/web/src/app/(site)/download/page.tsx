@@ -12,13 +12,15 @@ export const revalidate = 300; // latest.yml is read again at most every 5 minut
 
 export const metadata = siteMeta({
   title: "Download JD Connect for Windows",
-  description: "Download the JD Connect desktop app for Windows 10 and 11 (64-bit). It updates itself. Mac, iPhone and Android apps are coming soon.",
+  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. It updates itself. Mac, iPhone and Android apps are coming soon.",
   path: "/download",
 });
 
 export default async function DownloadPage() {
   const release = await latestWindowsRelease();
   const size = formatSize(release?.size ?? null);
+  const store = APPS.microsoftStore;
+  const installerHref = release ? release.href : `${DESKTOP_UPDATES_PATH}/`;
   return (
     <>
       <section aria-labelledby="dl-title" className="relative overflow-hidden">
@@ -29,25 +31,37 @@ export default async function DownloadPage() {
             <h1 id="dl-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Download JD Connect for Windows</h1>
             <p className="mt-5 max-w-[560px] text-[18px] leading-7 text-text2">Chat, tasks and leads in their own window, with a badge for unread messages and updates that install themselves.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
-              {release ? (
-                <a href={release.href} download className={`${cta.primary} h-12 px-6 text-[16px]`}>
-                  <Icon name="download" size={18} /> Download for Windows
-                </a>
+              {store.live && store.href ? (
+                <>
+                  <a href={store.href} target="_blank" rel="noopener noreferrer" className={`${cta.primary} h-12 px-6 text-[16px]`}>
+                    <Icon name="download" size={18} /> Get it from Microsoft Store
+                  </a>
+                  <a href={installerHref} download={release ? true : undefined} className={`${cta.secondary} h-12 px-6 text-[16px]`}>
+                    Download the installer (.exe)
+                  </a>
+                </>
               ) : (
-                <a href={`${DESKTOP_UPDATES_PATH}/`} className={`${cta.primary} h-12 px-6 text-[16px]`}>
-                  <Icon name="download" size={18} /> Download for Windows
-                </a>
+                <>
+                  <a href={installerHref} download={release ? true : undefined} className={`${cta.primary} h-12 px-6 text-[16px]`}>
+                    <Icon name="download" size={18} /> Download for Windows
+                  </a>
+                  <Link href="/sign-in" className={`${cta.secondary} h-12 px-6 text-[16px]`}>Use it in the browser</Link>
+                </>
               )}
-              <Link href="/sign-in" className={`${cta.secondary} h-12 px-6 text-[16px]`}>Use it in the browser</Link>
             </div>
             <p className="mt-4 text-[13.5px] text-muted">
               {release ? <>Version {release.version}{size ? ` · ${size}` : ""} · Windows 10 and 11, 64-bit</> : <>Windows 10 and 11, 64-bit. The newest installer is in the update folder.</>}
             </p>
+            {store.live && (
+              <p className="mt-2 max-w-[560px] text-[13.5px] leading-6 text-muted">
+                Both are the same app. Install only one of them: the Microsoft Store is the easiest, and Windows won&apos;t warn you. Or <Link href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">use it in the browser</span></Link>.
+              </p>
+            )}
           </div>
 
           {/* The SmartScreen note, set like the Windows dialog */}
           <div className="rounded-[18px] border border-border bg-surface p-6 shadow-[0_24px_60px_-24px_rgba(20,24,36,.25)]" aria-labelledby="smartscreen-title">
-            <h2 id="smartscreen-title" className="text-[17px] font-bold">If Windows says “Windows protected your PC”</h2>
+            <h2 id="smartscreen-title" className="text-[17px] font-bold">{store.live ? "Using the installer? If Windows says “Windows protected your PC”" : "If Windows says “Windows protected your PC”"}</h2>
             <p className="mt-2 text-[14.5px] leading-6 text-text2">The direct download isn&apos;t signed with a Microsoft certificate yet, so Windows may stop it the first time. It is safe to continue:</p>
             <div aria-hidden className="mt-5 rounded-lg bg-info p-5 text-on-brand">
               <div className="text-[18px] font-semibold">Windows protected your PC</div>
@@ -62,7 +76,7 @@ export default async function DownloadPage() {
               <li className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">1</span>Click <b>More info</b>.</li>
               <li className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">2</span>Check the app is <b>JD Connect</b>, then click <b>Run anyway</b>.</li>
             </ol>
-            <p className="mt-4 text-[13px] text-muted">The Microsoft Store version, coming soon, won&apos;t show this message.</p>
+            <p className="mt-4 text-[13px] text-muted">{store.live ? "The Microsoft Store version doesn’t show this message." : "The Microsoft Store version, coming soon, won’t show this message."}</p>
           </div>
         </div>
       </section>
@@ -86,7 +100,11 @@ export default async function DownloadPage() {
           </div>
           <div>
             <h2 className="text-[28px] font-extrabold tracking-[-.02em]">Microsoft Store</h2>
-            <p className="mt-4 text-[15px] leading-7 text-text2">JD Connect is on its way to the Microsoft Store, where Windows installs and updates it for you. {APPS.microsoftStore.live && APPS.microsoftStore.href ? <a href={APPS.microsoftStore.href} className="font-semibold text-brand-text"><span className="site-link">Get it from Microsoft</span></a> : "Until then, use the download above."}</p>
+            {store.live && store.href ? (
+              <p className="mt-4 text-[15px] leading-7 text-text2">JD Connect is on the Microsoft Store, where Windows installs and updates it for you, with no warning when you install. <a href={store.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-text"><span className="site-link">Get it from Microsoft</span></a>. Already using the downloaded installer version? Uninstall it first (Settings → Apps), then install from the Store and sign in again.</p>
+            ) : (
+              <p className="mt-4 text-[15px] leading-7 text-text2">JD Connect is on its way to the Microsoft Store, where Windows installs and updates it for you. Until then, use the download above.</p>
+            )}
           </div>
         </div>
       </section>

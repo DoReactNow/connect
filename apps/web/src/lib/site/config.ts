@@ -13,7 +13,7 @@ export type AppLink = { name: string; detail: string; live: boolean; href: strin
 
 export const APPS = {
   windows: { name: "Windows", detail: "Windows 10 and 11, 64-bit", live: true, href: "/download" },
-  microsoftStore: { name: "Microsoft Store", detail: "Windows 10 and 11", live: false, href: null },
+  microsoftStore: { name: "Microsoft Store", detail: "Windows 10 and 11", live: true, href: "https://apps.microsoft.com/detail/9P1LG3KTDL80" },
   web: { name: "Web", detail: "Chrome, Edge, Safari or Firefox", live: true, href: "/sign-in" },
   mac: { name: "Mac", detail: "macOS", live: false, href: null },
   iphone: { name: "iPhone", detail: "App Store", live: false, href: null },

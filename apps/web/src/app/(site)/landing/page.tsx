@@ -54,7 +54,7 @@ export default function LandingPage() {
               <Link href="/sign-up" className={cta.primary}>Get started</Link>
               <Link href="/sign-in" className={cta.secondary}>Sign in</Link>
             </div>
-            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows app and web today; iPhone and Android coming soon.</p>
+            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows app (on the Microsoft Store) and web today; iPhone and Android coming soon.</p>
           </div>
           <div className="mt-14" data-enter>
             <div><ChatWindow /></div>
@@ -173,7 +173,7 @@ export default function LandingPage() {
       {/* Apps */}
       <section aria-labelledby="apps-title" className="py-20 sm:py-28">
         <div className="site-wrap">
-          <SectionHead id="apps-title" eyebrow="Apps" title="On the computer today, on phones soon" lead="The Windows app updates itself. Any modern browser works too." />
+          <SectionHead id="apps-title" eyebrow="Apps" title="On the computer today, on phones soon" lead="Get the Windows app from the Microsoft Store; it updates itself. Any modern browser works too." />
           <div className="mt-12"><AppCards /></div>
         </div>
       </section>
