@@ -35,7 +35,10 @@ of the unsigned `Connect-Setup-0.3.5.exe` goes away. No code-signing certificate
      packaged Store app.
    - Build it on GitHub's Windows machine (`.github/workflows/desktop.yml`, same job as the `.exe`). Microsoft
      signs it during upload, so no certificate is needed.
-4. **Amit + Claude: the listing.**
+4. **Amit + Claude: the listing.** *Done 2026-12-10: all six sections Complete, package Validated. Public audience,
+   not discoverable (direct link only), free. Reviewer login: `store.review@testorithm.com` in the "App Review" organisation,
+   made on the server with `docker exec … connect-app-web node db/review-account.js` (password chosen by Amit, only in
+   Partner Center → Additional Testing Info). Remove after approval with `--remove`.*
    - **Text:** reuse `docs/STORE_LISTING.md`.
    - **Screenshots:** at least 1366×768.
    - **Privacy policy:** `https://app.jdconnect.in/privacy`.
