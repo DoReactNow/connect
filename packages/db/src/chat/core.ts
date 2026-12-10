@@ -300,7 +300,7 @@ export async function leaveConversation(tx: Tx, fx: ChatEffects, conversationId:
   const { conv } = await requireMember(tx, conversationId, userId);
   if (conv.kind === "dm") throw new ChatError("You can't leave a direct message");
   if (conv.isDefault) throw new ChatError("Everyone stays in default channels");
-  if ((conv.kind === "channel" || conv.kind === "private") && (await isPlatformOwnerUser(tx, userId))) throw new ChatError("As Connect’s platform owner you stay in every channel");
+  if ((conv.kind === "channel" || conv.kind === "private") && (await isPlatformOwnerUser(tx, userId))) throw new ChatError("As JD Connect’s platform owner you stay in every channel");
   const before = await memberIdsOf(tx, conv.id);
   await tx.delete(schema.conversationMembers).where(and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)));
   await systemMessage(tx, fx, conv, userId, { event: "left" }, before);

@@ -54,7 +54,7 @@ export async function seedReviewOrg(db: Db, reviewer: { email: string; name: str
       const general = await createChannel(tx, fx, { organizationId: REVIEW_ORG.id, createdBy: me, creatorRole: "owner", name: "general", kind: "channel", topic: "Company-wide announcements", isDefault: true });
       const sales = await createChannel(tx, fx, { organizationId: REVIEW_ORG.id, createdBy: me, creatorRole: "owner", name: "sales", kind: "channel", topic: "New enquiries and quotes", isDefault: true });
       for (const id of [me, sam!, ana!, lee!]) await ensureDefaultChannels(tx, REVIEW_ORG.id, id);
-      await sendMessage(tx, fx, { conversationId: general.id, authorId: sam!, body: "Welcome to Connect 👋 Chat, tasks and leads are all here." });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: sam!, body: "Welcome to JD Connect 👋 Chat, tasks and leads are all here." });
       const m = await sendMessage(tx, fx, { conversationId: general.id, authorId: ana!, body: "Team lunch on **Friday at 1 PM** — reply here if you're in." });
       await sendMessage(tx, fx, { conversationId: general.id, authorId: lee!, body: "I'm in!", threadRootId: m.id });
       await toggleReaction(tx, fx, m.id, sam!, "🎉");

@@ -95,7 +95,7 @@ export const chatEn = {
     deleteBody: "Its chats go back to Channels and Direct messages.",
   },
   setup: {
-    title: "Set up Connect",
+    title: "Set up JD Connect",
     progress: "{done} of {total} done",
     progressAria: "Setup progress",
     dismiss: "Dismiss setup checklist",
@@ -442,7 +442,7 @@ export const chatHi: Shape<typeof chatEn> = {
     deleteBody: "इसकी चैट वापस चैनल और डायरेक्ट मैसेज में चली जाएँगी।",
   },
   setup: {
-    title: "Connect सेट अप करें",
+    title: "JD Connect सेट अप करें",
     progress: "{total} में से {done} पूरे",
     progressAria: "सेटअप की प्रगति",
     dismiss: "सेटअप चेकलिस्ट हटाएँ",

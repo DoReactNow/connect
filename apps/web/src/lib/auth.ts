@@ -70,7 +70,7 @@ async function firstOrgOf(userId: string): Promise<string | null> {
  * rely on that provider's own 2-step check. People without a password can turn it on too (allowPasswordless).
  */
 function twoStep() {
-  const tf = twoFactor({ issuer: "Connect", allowPasswordless: true });
+  const tf = twoFactor({ issuer: "JD Connect", allowPasswordless: true });
   const hook = tf.hooks.after[0]!;
   const base = hook.matcher;
   hook.matcher = (ctx) => base(ctx) || ctx.path === "/sign-in/email-otp";
@@ -141,7 +141,7 @@ async function assertCanSwitchTo(ctx: Parameters<typeof getSessionFromCtx>[0]) {
 const SSO_ADMIN_PATHS = ["/sso/register", "/sso/update-provider", "/sso/delete-provider", "/sso/request-domain-verification", "/sso/verify-domain"];
 
 export const auth = betterAuth({
-  appName: "Connect",
+  appName: "JD Connect",
   baseURL: process.env.BETTER_AUTH_URL,
   secret: process.env.BETTER_AUTH_SECRET,
   // Web origin + the phone app's scheme (Phase 4). Expo's exp:// dev links only in development.
@@ -218,7 +218,7 @@ export const auth = betterAuth({
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       const path = ctx.path ?? "";
-      if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in Connect → Settings → Single sign-on" });
+      if (ctx.request && SSO_ADMIN_PATHS.some((p) => path.startsWith(p))) throw new APIError("FORBIDDEN", { message: "Set up single sign-on in JD Connect → Settings → Single sign-on" });
       if (ctx.request && path.startsWith("/organization/")) {
         if (!ORG_PATHS_ALLOWED.has(path)) throw new APIError("FORBIDDEN", { message: "Not available" });
         if (path === "/organization/set-active") await assertCanSwitchTo(ctx);
@@ -238,7 +238,7 @@ export const auth = betterAuth({
           if (lock.locked)
             for (const orgId of lock.lockOrgIds)
               await audit(db, { organizationId: orgId, action: "access.office_lock_blocked", ipAddress: ip, data: { what: "sign_in", email } }).catch(() => {});
-          throw new APIError("FORBIDDEN", { message: "On this office network only your company’s Connect accounts can sign in. Use your work email." });
+          throw new APIError("FORBIDDEN", { message: "On this office network only your company’s JD Connect accounts can sign in. Use your work email." });
         }
       }
     }),

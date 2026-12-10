@@ -5,7 +5,7 @@ import { CLIENT_ERROR_SOURCES } from "@connect/shared/client-errors";
 import { requirePlatformAdmin } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Errors · Connect platform", robots: { index: false, follow: false } };
+export const metadata = { title: "Errors · JD Connect platform", robots: { index: false, follow: false } };
 
 const PERIODS = { "24h": { label: "Last 24 hours", hours: 24 }, "7d": { label: "7 days", hours: 24 * 7 }, "30d": { label: "30 days", hours: 24 * 30 } } as const;
 type Period = keyof typeof PERIODS;

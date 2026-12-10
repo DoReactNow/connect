@@ -250,7 +250,7 @@ export const messageEn = {
     tapToChange: " · tap again to change",
   },
   voice: {
-    micBlocked: "Allow the microphone for Connect in your browser to record voice messages.",
+    micBlocked: "Allow the microphone for JD Connect in your browser to record voice messages.",
     micFailed: "Couldn’t start the microphone.",
     tooBig: "That recording is over 2 MB — record a shorter one.",
     networkError: "Network error — try again",
@@ -517,7 +517,7 @@ export const messageHi: Shape<typeof messageEn> = {
     tapToChange: " · बदलने के लिए फिर दबाएँ",
   },
   voice: {
-    micBlocked: "वॉइस मैसेज रिकॉर्ड करने के लिए ब्राउज़र में Connect को माइक्रोफ़ोन की अनुमति दें।",
+    micBlocked: "वॉइस मैसेज रिकॉर्ड करने के लिए ब्राउज़र में JD Connect को माइक्रोफ़ोन की अनुमति दें।",
     micFailed: "माइक्रोफ़ोन चालू नहीं हो पाया।",
     tooBig: "यह रिकॉर्डिंग 2 MB से बड़ी है — छोटी रिकॉर्ड करें।",
     networkError: "नेटवर्क की गड़बड़ी — फिर कोशिश करें",

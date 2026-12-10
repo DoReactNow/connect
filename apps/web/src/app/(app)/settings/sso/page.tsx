@@ -35,7 +35,7 @@ export default async function SsoPage() {
         {domains.filter((d) => !used.has(d.domain)).length ? (
           <AddProvider domains={domains.map((d) => d.domain).filter((d) => !used.has(d))} redirectUri={spDetails(`sso-${org.slug}`).oidcRedirectUri} acsUrl={spDetails(`sso-${org.slug}`).samlAcsUrl} entityId={spDetails(`sso-${org.slug}`).samlEntityId} />
         ) : (
-          <p className="mt-2 text-[13px] text-text2">{domains.length ? "Every one of your domains already has single sign-on." : "Your organisation has no verified email domain yet. Ask Connect support to add your company domain (for example yourcompany.com) first."}</p>
+          <p className="mt-2 text-[13px] text-text2">{domains.length ? "Every one of your domains already has single sign-on." : "Your organisation has no verified email domain yet. Ask JD Connect support to add your company domain (for example yourcompany.com) first."}</p>
         )}
       </Section>
     </div>

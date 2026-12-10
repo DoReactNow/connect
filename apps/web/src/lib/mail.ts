@@ -33,29 +33,29 @@ export async function sendMail(msg: { to: string; subject: string; text: string;
 }
 
 export function signInCodeEmail(code: string) {
-  const text = `Your Connect sign-in code is ${code}\n\nEnter it on the sign-in screen. It expires in 10 minutes.\n\nIf you didn't try to sign in, you can ignore this email — nobody can get in without this code.\n\nConnect · ${appUrl("")}`;
+  const text = `Your JD Connect sign-in code is ${code}\n\nEnter it on the sign-in screen. It expires in 10 minutes.\n\nIf you didn't try to sign in, you can ignore this email — nobody can get in without this code.\n\nJD Connect · ${appUrl("")}`;
   const html = renderEmail({
     preheader: `${code} is your sign-in code. It expires in 10 minutes.`,
     heading: "Your sign-in code",
-    intro: "Enter this code on the Connect sign-in screen to continue.",
+    intro: "Enter this code on the JD Connect sign-in screen to continue.",
     code,
     note: "It expires in 10 minutes. If you didn’t try to sign in, you can ignore this email — nobody can get in without this code.",
-    reason: "You’re getting this because someone asked to sign in to Connect with this email address.",
+    reason: "You’re getting this because someone asked to sign in to JD Connect with this email address.",
   }, appUrl(""));
-  return { subject: `${code} is your Connect sign-in code`, text, html, devNote: `CODE: ${code}` };
+  return { subject: `${code} is your JD Connect sign-in code`, text, html, devNote: `CODE: ${code}` };
 }
 
 export function passwordResetCodeEmail(code: string) {
-  const text = `Your Connect password code is ${code}\n\nEnter it with your new password. It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.\n\nConnect · ${appUrl("")}`;
+  const text = `Your JD Connect password code is ${code}\n\nEnter it with your new password. It expires in 10 minutes. If you didn't ask for it, you can ignore this email — your password stays the same.\n\nJD Connect · ${appUrl("")}`;
   const html = renderEmail({
-    preheader: `${code} — use it to set your Connect password.`,
+    preheader: `${code} — use it to set your JD Connect password.`,
     heading: "Set your password",
     intro: "Enter this code together with your new password.",
     code,
     note: "It expires in 10 minutes. If you didn’t ask for it, you can ignore this email — your password stays the same.",
-    reason: "You’re getting this because someone asked to set a password for this email address on Connect.",
+    reason: "You’re getting this because someone asked to set a password for this email address on JD Connect.",
   }, appUrl(""));
-  return { subject: `${code} is your Connect password code`, text, html, devNote: `CODE: ${code}` };
+  return { subject: `${code} is your JD Connect password code`, text, html, devNote: `CODE: ${code}` };
 }
 
 const esc = escapeHtml;
@@ -68,15 +68,15 @@ export function appUrl(path: string) {
 /** Invite to an organisation (Phase 6). The link is /invite/<id>; they sign in with an email code to accept. */
 export function inviteEmail(p: { orgName: string; inviter: string; role: string; url: string; expiresAt: Date }) {
   const until = p.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-  const text = `${p.inviter} invited you to join ${p.orgName} on Connect as ${p.role}.\n\nAccept the invite: ${p.url}\n\nThe link works until ${until}. You'll sign in with a code we email you — no password needed.`;
+  const text = `${p.inviter} invited you to join ${p.orgName} on JD Connect as ${p.role}.\n\nAccept the invite: ${p.url}\n\nThe link works until ${until}. You'll sign in with a code we email you — no password needed.`;
   const html = renderEmail({
-    preheader: `${p.inviter} invited you to ${p.orgName} on Connect.`,
-    heading: `Join ${p.orgName} on Connect`,
+    preheader: `${p.inviter} invited you to ${p.orgName} on JD Connect.`,
+    heading: `Join ${p.orgName} on JD Connect`,
     intro: `<strong>${esc(p.inviter)}</strong> invited you to join <strong>${esc(p.orgName)}</strong> as ${esc(p.role)} — team chat, tasks and leads in one place.`,
     button: { label: "Accept invite", url: p.url },
     note: `The invite works until ${until}. You’ll sign in with a code we email you — no password needed.`,
-    reason: "You’re getting this because someone invited this email address to Connect.",
+    reason: "You’re getting this because someone invited this email address to JD Connect.",
   }, appUrl(""));
-  return { subject: `${p.inviter} invited you to ${p.orgName} on Connect`, text, html, devNote: `INVITE LINK: ${p.url}` };
+  return { subject: `${p.inviter} invited you to ${p.orgName} on JD Connect`, text, html, devNote: `INVITE LINK: ${p.url}` };
 }
 

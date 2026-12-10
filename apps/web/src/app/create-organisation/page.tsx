@@ -8,7 +8,7 @@ import { I18nProvider } from "@/lib/i18n/client";
 import { getLang } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Create organisation · Connect" };
+export const metadata = { title: "Create organisation · JD Connect" };
 
 /** Self-serve: any signed-in person can create an organisation (OrgWizard 1–4). */
 export default async function CreateOrganisationPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {

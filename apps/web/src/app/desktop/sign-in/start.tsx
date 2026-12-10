@@ -52,7 +52,7 @@ export function DesktopStart({ provider, done, retry, signedInAs, failed }: { pr
       if (res.ok && data?.url) return void (window.location.href = data.url);
       setError(res.status === 404 || /provider/i.test(data?.message ?? "") ? "Single sign-on isn’t set up for that email’s company." : (data?.message ?? "Couldn’t start single sign-on."));
     } catch {
-      setError("Couldn’t reach Connect — check your connection.");
+      setError("Couldn’t reach JD Connect — check your connection.");
     }
     setBusy(false);
   }

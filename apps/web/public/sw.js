@@ -4,8 +4,8 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
 self.addEventListener("push", (event) => {
   let p = {};
-  try { p = event.data ? event.data.json() : {}; } catch { p = { title: "Connect", body: event.data && event.data.text() }; }
-  const title = p.title || "Connect";
+  try { p = event.data ? event.data.json() : {}; } catch { p = { title: "JD Connect", body: event.data && event.data.text() }; }
+  const title = p.title || "JD Connect";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       // Connect is open and in front: the page shows its own pop-up, so skip the system one (except lead alerts).

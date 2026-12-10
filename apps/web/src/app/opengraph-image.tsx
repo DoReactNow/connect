@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 /** Share picture for the public pages (1200 × 630). Brand colours from packages/tokens/tokens.json. */
-export const alt = "Connect: team chat, tasks and website leads";
+export const alt = "JD Connect: team chat, tasks and website leads";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -20,7 +20,7 @@ export default function OpengraphImage() {
             <path d="M21.5 10.2A8 8 0 1 0 21.5 21.8" fill="none" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" />
             <circle cx="22.2" cy="16" r="2.2" fill="#FFB38A" />
           </svg>
-          <div style={{ fontSize: 44, fontWeight: 800, color: TEXT }}>Connect</div>
+          <div style={{ fontSize: 44, fontWeight: 800, color: TEXT }}>JD Connect</div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           <div style={{ fontSize: 68, fontWeight: 800, color: TEXT, lineHeight: 1.08, letterSpacing: -1.5 }}>Team chat, tasks and website leads in one app</div>

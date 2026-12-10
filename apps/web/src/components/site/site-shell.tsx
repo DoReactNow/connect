@@ -18,7 +18,7 @@ function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-[color-mix(in_srgb,var(--c-bg)_86%,transparent)] backdrop-blur-md">
       <div className="site-wrap flex h-16 items-center gap-6">
-        <Link href="/" aria-label="Connect home" className="mr-auto rounded-md"><Logo size={30} /></Link>
+        <Link href="/" aria-label="JD Connect home" className="mr-auto rounded-md"><Logo size={30} /></Link>
         <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
           {NAV.map((n) => (
             <Link key={n.href} href={n.href} className="rounded-md px-3 py-2 text-[14px] font-semibold text-text2 transition-colors hover:bg-hover hover:text-text">{n.label}</Link>
@@ -76,7 +76,7 @@ function SiteFooter() {
         ))}
       </div>
       <div className="site-wrap flex flex-wrap justify-between gap-2 border-t border-border py-6 text-[13px] text-muted">
-        <span>Connect · app.jdconnect.in</span>
+        <span>JD Connect · app.jdconnect.in</span>
         <Link href="/sign-in" className="hover:text-text"><span className="site-link">Sign in to your workspace</span></Link>
       </div>
     </footer>

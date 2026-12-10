@@ -5,7 +5,7 @@ import { DeleteAccount } from "@/components/delete-account";
 import { auth } from "@/lib/auth";
 import { legal } from "../legal";
 
-export const metadata: Metadata = { title: "Delete your account · Connect" };
+export const metadata: Metadata = { title: "Delete your account · JD Connect" };
 export const dynamic = "force-dynamic";
 
 /** Public page for the App Store / Google Play "delete account" link. */
@@ -13,7 +13,7 @@ export default async function DeleteAccountPage() {
   const s = await auth.api.getSession({ headers: await headers() }).catch(() => null);
   return (
     <>
-      <h1>Delete your Connect account</h1>
+      <h1>Delete your JD Connect account</h1>
       <p>You can delete your account from the app (You → Delete my account), from the website (Settings → My profile), or here.</p>
       <h2>What happens</h2>
       <ul>

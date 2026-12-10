@@ -11,7 +11,7 @@ import { SignOutButton } from "../../no-organisation/sign-out";
 import { JoinButton } from "./join-button";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Join · Connect", robots: { index: false } };
+export const metadata = { title: "Join · JD Connect", robots: { index: false } };
 
 /** /join/<token> — an organisation's shareable invite link (Settings → Members → Invite link). Sign in with an email code, then join as Member. */
 export default async function JoinPage({ params }: { params: Promise<{ token: string }> }) {
@@ -58,7 +58,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
       <div className="w-[440px] max-w-full rounded-[20px] border border-border bg-surface p-9">
         <Logo size={36} />
         <h1 className="mt-7 mb-1.5 text-[22px] font-bold">{link ? `Join ${link.orgName}` : "Invite link"}</h1>
-        {link && <p className="mb-4 text-[13px] text-text2">You’ve been invited to {link.orgName} on Connect as Member.</p>}
+        {link && <p className="mb-4 text-[13px] text-text2">You’ve been invited to {link.orgName} on JD Connect as Member.</p>}
         {body}
       </div>
     </div>

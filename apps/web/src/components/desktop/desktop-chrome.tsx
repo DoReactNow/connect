@@ -131,7 +131,7 @@ export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; 
   }, [platform, popout, fullscreen]);
 
   useEffect(() => {
-    if (platform) desktop()?.setTitle?.(`Connect — ${title}`);
+    if (platform) desktop()?.setTitle?.(`JD Connect — ${title}`);
   }, [platform, title]);
 
   // Windows: minimise / maximise / close in the theme's colours (follows light / dark)
@@ -247,7 +247,7 @@ export function DesktopChrome({ meId, org }: { meId: string; org: { id: string; 
         <div className="connect-drag fixed inset-x-0 top-0 z-[60] grid h-9 grid-cols-[1fr_auto_1fr] items-center border-b border-border bg-surface select-none">
           <div className="flex min-w-0 items-center gap-2 pl-3.5">
             <Logo size={16} withName={false} />
-            <span className="text-[12px] font-semibold">Connect</span>
+            <span className="text-[12px] font-semibold">JD Connect</span>
             <span className="truncate text-[12px] text-text2">— {title}</span>
           </div>
           <button type="button" onClick={openPalette}

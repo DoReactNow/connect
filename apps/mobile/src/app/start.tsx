@@ -93,10 +93,10 @@ export default function GetStarted() {
             ))}
             {!creating && data && !data.domainOrg && !data.orgs.length && !data.invites.length ? (
               <View style={card}>
-                <T weight="600">Set up Connect for your team</T>
+                <T weight="600">Set up JD Connect for your team</T>
                 <T tone="text2" size={14}>
                   {data.canCreate
-                    ? "Create your company’s space here (about a minute). Joining a team that already uses Connect? Ask its admin to invite you."
+                    ? "Create your company’s space here (about a minute). Joining a team that already uses JD Connect? Ask its admin to invite you."
                     : "Ask your company’s admin to invite you."}
                 </T>
                 {data.canCreate ? <Button kind="secondary" label="Create an organisation" onPress={() => { setError(null); setCreating(true); }} /> : null}

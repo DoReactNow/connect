@@ -75,8 +75,8 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h1 className="text-[24px] leading-[30px] font-bold">How Connect is doing</h1>
-        <p className="mt-0.5 text-[13px] text-text2">Every company on Connect. Counts and names only — message text, files and lead details are never shown here.</p>
+        <h1 className="text-[24px] leading-[30px] font-bold">How JD Connect is doing</h1>
+        <p className="mt-0.5 text-[13px] text-text2">Every company on JD Connect. Counts and names only — message text, files and lead details are never shown here.</p>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -140,7 +140,7 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-[12px] text-text2">Active = 30%+ of people used Connect this week. Quiet = fewer. At risk = nobody for 14+ days. New = under a week old.</p>
+          <p className="mt-3 text-[12px] text-text2">Active = 30%+ of people used JD Connect this week. Quiet = fewer. At risk = nobody for 14+ days. New = under a week old.</p>
         </section>
       </div>
 

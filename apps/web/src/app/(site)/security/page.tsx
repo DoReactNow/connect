@@ -4,8 +4,8 @@ import { cta } from "@/components/site/site-shell";
 import { siteMeta } from "@/lib/site/meta";
 
 export const metadata = siteMeta({
-  title: "Security at Connect: how your company's data is protected",
-  description: "HTTPS everywhere, two-step sign-in, single sign-on, office network lock, roles, an audit log, full export and account deletion. Connect runs on a private server.",
+  title: "Security at JD Connect: how your company's data is protected",
+  description: "HTTPS everywhere, two-step sign-in, single sign-on, office network lock, roles, an audit log, full export and account deletion. JD Connect runs on a private server.",
   path: "/security",
 });
 
@@ -18,7 +18,7 @@ const GROUPS: { id: string; title: string; lead: string; items: Item[] }[] = [
     items: [
       { icon: "mail", name: "Work email, code or password", text: "Sign in with an email code or a password. Passwords are stored only as a one-way hash. New accounts need a work email address." },
       { icon: "lock", name: "Two-step sign-in", text: "Anyone can add a code from an authenticator app. Admins can make it required for the whole company." },
-      { icon: "zap", name: "Single sign-on", text: "Connect works with your identity provider over SAML or OIDC, and with Google and Microsoft accounts." },
+      { icon: "zap", name: "Single sign-on", text: "JD Connect works with your identity provider over SAML or OIDC, and with Google and Microsoft accounts." },
       { icon: "clock", name: "Sessions you control", text: "Set how long an idle session lasts, see each signed-in device and sign people out of all of them at once." },
     ],
   },
@@ -41,7 +41,7 @@ const GROUPS: { id: string; title: string; lead: string; items: Item[] }[] = [
       { icon: "list", name: "Audit log", text: "Sign-ins, invites, role and access changes, exports and other admin actions are recorded with who and when." },
       { icon: "download", name: "Full export", text: "Owners can download everything as a ZIP: channels and messages, tasks, leads and members as spreadsheets." },
       { icon: "x", name: "Delete an account", text: <>Anyone can ask for their account to be deleted from inside the app or on the <Link href="/delete-account" className="font-semibold text-brand-text"><span className="site-link">delete account</span></Link> page.</> },
-      { icon: "alert", name: "No advertising", text: "Your data is used to run Connect. No ads, no selling or renting of data, no tracking across other apps or websites." },
+      { icon: "alert", name: "No advertising", text: "Your data is used to run JD Connect. No ads, no selling or renting of data, no tracking across other apps or websites." },
     ],
   },
   {
@@ -50,7 +50,7 @@ const GROUPS: { id: string; title: string; lead: string; items: Item[] }[] = [
     lead: "A private server, encrypted connections and one company's data kept apart from another's.",
     items: [
       { icon: "globe", name: "HTTPS everywhere", text: "Every page, file and app connection uses HTTPS, on the web, the Windows app and the phone apps." },
-      { icon: "monitor", name: "A private server", text: "Connect runs on its own private server, not on shared hosting." },
+      { icon: "monitor", name: "A private server", text: "JD Connect runs on its own private server, not on shared hosting." },
       { icon: "checks", name: "Companies kept apart", text: "Each company's rows are separated in the database itself (row-level security), not only by the app." },
       { icon: "phone", name: "Phone app lock", text: "The phone app can ask for Face ID or a fingerprint before it opens." },
     ],
@@ -65,7 +65,7 @@ export default function SecurityPage() {
         <div className="site-wrap relative pb-16 pt-14 sm:pt-20">
           <div data-enter className="max-w-[760px]">
             <p className="text-[13px] font-bold uppercase tracking-[.08em] text-brand-text">Security</p>
-            <h1 id="sec-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">How Connect protects your company&apos;s data</h1>
+            <h1 id="sec-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">How JD Connect protects your company&apos;s data</h1>
             <p className="mt-5 max-w-[620px] text-[18px] leading-7 text-text2">Every connection uses HTTPS, every company&apos;s data is kept apart in the database, and admins decide who can sign in, from where and what they see.</p>
             <nav aria-label="On this page" className="mt-8 flex flex-wrap gap-2">
               {GROUPS.map((g) => (

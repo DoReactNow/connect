@@ -90,8 +90,8 @@ export default function SignIn() {
       <SafeAreaView style={{ flex: 1 }}>
         <KeyboardLift>
           <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: Spacing.five, gap: Spacing.four }} keyboardShouldPersistTaps="handled">
-            <Image source={require("@/../assets/images/icon.png")} style={{ width: 56, height: 56, borderRadius: 16 }} accessibilityLabel="Connect" />
-            <T size={28} weight="700">{mode === "reset" ? "Forgot or set your password" : "Sign in to Connect"}</T>
+            <Image source={require("@/../assets/images/icon.png")} style={{ width: 56, height: 56, borderRadius: 16 }} accessibilityLabel="JD Connect" />
+            <T size={28} weight="700">{mode === "reset" ? "Forgot or set your password" : "Sign in to JD Connect"}</T>
 
             {mode === "password" && (
               <>
@@ -102,7 +102,7 @@ export default function SignIn() {
                 <Button kind="secondary" label="Email me a code instead" onPress={() => go("code")} />
                 {providers.google ? <Button kind="secondary" label="Continue with Google" onPress={() => void social("google")} disabled={busy} /> : null}
                 {providers.microsoft ? <Button kind="secondary" label="Continue with Microsoft" onPress={() => void social("microsoft")} disabled={busy} /> : null}
-                <T tone="text2" style={{ textAlign: "center" }}>New to Connect? Tap “Email me a code” and use your work email — we’ll set up your account.</T>
+                <T tone="text2" style={{ textAlign: "center" }}>New to JD Connect? Tap “Email me a code” and use your work email — we’ll set up your account.</T>
               </>
             )}
             {mode === "code" && (

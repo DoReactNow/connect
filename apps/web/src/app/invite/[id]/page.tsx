@@ -10,7 +10,7 @@ import { AcceptButton } from "./accept-button";
 import { expireIfIdle } from "@/lib/session-timeout";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Invitation · Connect", robots: { index: false } };
+export const metadata = { title: "Invitation · JD Connect", robots: { index: false } };
 
 /** /invite/<id> — the link in the invite email. Works signed in or out (sign in with an email code, then accept). */
 export default async function InvitePage({ params }: { params: Promise<{ id: string }> }) {
@@ -29,7 +29,7 @@ export default async function InvitePage({ params }: { params: Promise<{ id: str
   else if (inv.status === "accepted") body = (
     <>
       <p className="text-[13px] text-text2">This invite was already used.</p>
-      <Link href="/" className={`${btn.primary} mt-6 h-11 w-full text-sm`}>Open Connect</Link>
+      <Link href="/" className={`${btn.primary} mt-6 h-11 w-full text-sm`}>Open JD Connect</Link>
     </>
   );
   else if (!s) body = (
@@ -55,7 +55,7 @@ export default async function InvitePage({ params }: { params: Promise<{ id: str
         {inv ? (
           <>
             <h1 className="mt-7 mb-1.5 text-[22px] font-bold">Join {inv.orgName}</h1>
-            <p className="mb-4 text-[13px] text-text2">{inv.inviter ? `${inv.inviter} invited you` : "You’ve been invited"} to {inv.orgName} on Connect as {role}.</p>
+            <p className="mb-4 text-[13px] text-text2">{inv.inviter ? `${inv.inviter} invited you` : "You’ve been invited"} to {inv.orgName} on JD Connect as {role}.</p>
           </>
         ) : (
           <h1 className="mt-7 mb-1.5 text-[22px] font-bold">Invitation</h1>

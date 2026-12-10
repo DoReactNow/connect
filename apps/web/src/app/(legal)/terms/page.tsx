@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { legal } from "../legal";
 
-export const metadata: Metadata = { title: "Terms · Connect" };
+export const metadata: Metadata = { title: "Terms · JD Connect" };
 
 /** Terms of Service — DRAFT, to be reviewed by a lawyer before Connect is sold to other organisations. */
 export default function Terms() {
@@ -13,8 +13,8 @@ export default function Terms() {
       </p>
       <h1>Terms of Service</h1>
       <p>
-        Last updated {legal.updated}. Connect (app.jdconnect.in and the Connect apps for desktop, iPhone and Android) is provided by {legal.entity} (“we”). These terms
-        are between us and the organisation that uses Connect (“your organisation”, the customer). By signing in you agree to them on your organisation’s behalf
+        Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for desktop, iPhone and Android) is provided by {legal.entity} (“we”). These terms
+        are between us and the organisation that uses JD Connect (“your organisation”, the customer). By signing in you agree to them on your organisation’s behalf
         or as one of its users.
       </p>
 
@@ -26,19 +26,19 @@ export default function Terms() {
       </ul>
 
       <h2>2. Acceptable use</h2>
-      <p>Use Connect for lawful work. Don’t:</p>
+      <p>Use JD Connect for lawful work. Don’t:</p>
       <ul>
         <li>send spam, malware, or content that is illegal, abusive, or infringes someone else’s rights;</li>
         <li>try to get into other organisations’ data, test our security without written permission, or overload the service;</li>
-        <li>copy, resell, or build a competing product from Connect itself.</li>
+        <li>copy, resell, or build a competing product from JD Connect itself.</li>
       </ul>
       <p>We may pause an account or organisation that breaks these rules, and we’ll tell the organisation’s owners why unless the law stops us.</p>
 
       <h2>3. Your data belongs to you</h2>
       <ul>
-        <li>Messages, files, tasks, leads and everything else your organisation puts into Connect (“customer data”) belong to your organisation.</li>
-        <li>We use customer data only to run, secure and support Connect for you — never for advertising, and we don’t sell it. See the <Link href="/privacy" className="text-brand-text">Privacy Policy</Link>.</li>
-        <li>Your organisation is responsible for having the right to put personal data (for example, customer leads) into Connect.</li>
+        <li>Messages, files, tasks, leads and everything else your organisation puts into JD Connect (“customer data”) belong to your organisation.</li>
+        <li>We use customer data only to run, secure and support JD Connect for you — never for advertising, and we don’t sell it. See the <Link href="/privacy" className="text-brand-text">Privacy Policy</Link>.</li>
+        <li>Your organisation is responsible for having the right to put personal data (for example, customer leads) into JD Connect.</li>
         <li>Owners can ask us for an export of their data at any time. After your organisation leaves, we delete its data within 90 days unless the law requires us to keep it.</li>
       </ul>
 
@@ -53,20 +53,20 @@ export default function Terms() {
 
       <h2>5. Ending</h2>
       <ul>
-        <li>Your organisation can stop using Connect at any time. You pay for months already used.</li>
+        <li>Your organisation can stop using JD Connect at any time. You pay for months already used.</li>
         <li>We can end the service for an organisation with 30 days’ notice, or straight away for a serious breach of these terms (such as unpaid invoices after reminders, or misuse).</li>
         <li>After it ends, owners have 30 days to ask for an export before the data is deleted.</li>
       </ul>
 
       <h2>6. The service</h2>
       <p>
-        We work to keep Connect available and secure, and we fix problems as fast as we can, but we can’t promise it will never be interrupted. Features may change;
+        We work to keep JD Connect available and secure, and we fix problems as fast as we can, but we can’t promise it will never be interrupted. Features may change;
         we won’t remove a major feature your organisation pays for without notice.
       </p>
 
       <h2>7. Liability</h2>
       <ul>
-        <li>Connect is provided “as is” to the extent the law allows.</li>
+        <li>JD Connect is provided “as is” to the extent the law allows.</li>
         <li>Neither side is liable for indirect or consequential losses (such as lost profits or lost business).</li>
         <li>Our total liability for any claim is limited to the fees your organisation paid us in the 12 months before the claim (or ₹10,000 if it paid nothing).</li>
         <li>Nothing here limits liability that can’t be limited by law.</li>
@@ -79,7 +79,7 @@ export default function Terms() {
       <p>These terms are governed by the laws of India. Courts in India will have jurisdiction <em>(exact city — to be confirmed)</em>.</p>
 
       <h2>Contact</h2>
-      <p>{legal.email ? <>Email <a className="text-brand-text" href={`mailto:${legal.email}`}>{legal.email}</a>.</> : "Contact your organisation’s Connect admin."}</p>
+      <p>{legal.email ? <>Email <a className="text-brand-text" href={`mailto:${legal.email}`}>{legal.email}</a>.</> : "Contact your organisation’s JD Connect admin."}</p>
     </>
   );
 }

@@ -82,11 +82,11 @@ export default async function LeadSourcesPage() {
     <div className="flex flex-col gap-4">
       <PageHead
         title="Lead sources"
-        subtitle="Websites that send leads into Connect"
-        actions={<a href={`mailto:${support}?subject=${encodeURIComponent("Add a website to Connect Lead sources")}`} title="Adding a website needs a small change on that site — write to support and we’ll set it up" className={`${btn.primary} h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Add website</a>}
+        subtitle="Websites that send leads into JD Connect"
+        actions={<a href={`mailto:${support}?subject=${encodeURIComponent("Add a website to JD Connect Lead sources")}`} title="Adding a website needs a small change on that site — write to support and we’ll set it up" className={`${btn.primary} h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Add website</a>}
       />
       <div className="flex items-center gap-2.5 rounded-xl bg-tint px-3.5 py-3 text-[13px] font-semibold text-brand-text">
-        <Icon name="info" size={16} strokeWidth={2} /><span className="flex-1">Lead sources is switched on for {org.name} only. Other organisations on Connect don’t see it. To add a website, write to {support} — it needs a small change on that site.</span>
+        <Icon name="info" size={16} strokeWidth={2} /><span className="flex-1">Lead sources is switched on for {org.name} only. Other organisations on JD Connect don’t see it. To add a website, write to {support} — it needs a small change on that site.</span>
       </div>
 
       <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
@@ -158,7 +158,7 @@ export default async function LeadSourcesPage() {
                 </p>
               </Section>
 
-              <Section title="Sync back to the website dashboard" desc="Temporary — turn off once Connect is the only dashboard.">
+              <Section title="Sync back to the website dashboard" desc="Temporary — turn off once JD Connect is the only dashboard.">
                 <SRow label={`Send status and notes to ${s.domain}`} desc="Every status change, assignee, follow-up and note is posted to the site so both dashboards match">
                   <SaveSwitch on={s.syncEnabled} action={setSourceSync.bind(null, s.id)} label={`Send status and notes to ${s.domain}`} disabled={!s.syncUrl && !s.syncEnabled} title={!s.syncUrl ? "Add the site endpoint first" : undefined} />
                 </SRow>

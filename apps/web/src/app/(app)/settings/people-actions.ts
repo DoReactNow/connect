@@ -202,7 +202,7 @@ export async function setRequire2fa(on: boolean): Promise<R> {
   );
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: on ? "security.2fa_required" : "security.2fa_optional", targetType: "organization", targetId: ctx.org.id, ipAddress: actor.ip });
   revalidatePath("/settings/security");
-  return { ok: true, message: on ? "Everyone must now set up two-step sign-in the next time they open Connect." : "Two-step sign-in is optional again." };
+  return { ok: true, message: on ? "Everyone must now set up two-step sign-in the next time they open JD Connect." : "Two-step sign-in is optional again." };
 }
 
 /** After the browser turns 2FA on/off with Better Auth, record what actually happened in the audit log. */
@@ -310,7 +310,7 @@ export async function remindTwoFactorAction(): Promise<R> {
   let emailed = 0;
   for (const p of people) {
     try {
-      await sendMail({ to: p.email, subject: title, text: `Hi ${p.name?.split(" ")[0] || "there"},\n\n${ctx.user.name || "An admin"} asked everyone in ${ctx.org.name} to turn on two-step sign-in on Connect.\n\n${body}\n\n${appUrl("/settings/security")}\n` });
+      await sendMail({ to: p.email, subject: title, text: `Hi ${p.name?.split(" ")[0] || "there"},\n\n${ctx.user.name || "An admin"} asked everyone in ${ctx.org.name} to turn on two-step sign-in on JD Connect.\n\n${body}\n\n${appUrl("/settings/security")}\n` });
       emailed++;
     } catch (err) {
       logError("web", "2fa reminder email failed", err, { to: p.email });

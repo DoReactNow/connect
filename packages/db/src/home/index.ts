@@ -185,7 +185,7 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
       key: `assigned:${a.task.id}`,
       at: a.at,
       actorId: a.actorId,
-      actorName: a.actorId ? (names.get(a.actorId) ?? "Someone") : "Connect",
+      actorName: a.actorId ? (names.get(a.actorId) ?? "Someone") : "JD Connect",
       action: "assigned you",
       context: a.task.key,
       body: a.task.title,
@@ -745,7 +745,7 @@ export async function activityPreview(tx: Tx, organizationId: string, userId: st
     messages: rows.map((r) => ({
       id: r.id,
       authorId: r.authorId,
-      authorName: r.authorId ? names.get(r.authorId) ?? "Former member" : (r.data as { bot?: { name?: string } } | null)?.bot?.name ?? "Connect",
+      authorName: r.authorId ? names.get(r.authorId) ?? "Former member" : (r.data as { bot?: { name?: string } } | null)?.bot?.name ?? "JD Connect",
       body: plainText(r.body, names).replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/(^|\s)_([^_\n]+)_(?=\s|$)/g, "$1$2").replace(/~([^~\n]+)~/g, "$1").replace(/`([^`\n]+)`/g, "$1"),
       at: r.createdAt,
       reactions: rx.filter((x) => x.messageId === r.id).map((x) => ({ emoji: x.emoji, n: x.n })),

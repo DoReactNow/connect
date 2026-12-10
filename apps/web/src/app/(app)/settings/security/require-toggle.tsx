@@ -31,7 +31,7 @@ export function RequireTwoFactorToggle({ on, missing, meReady }: { on: boolean; 
                 type="button"
                 disabled={pending}
                 onClick={async () => {
-                  if (!(await confirmDialog({ title: "Send a reminder?", body: `To the ${missing} ${missing === 1 ? "person" : "people"} without two-step sign-in. They get it in Connect and by email.`, confirmLabel: "Send reminder" }))) return;
+                  if (!(await confirmDialog({ title: "Send a reminder?", body: `To the ${missing} ${missing === 1 ? "person" : "people"} without two-step sign-in. They get it in JD Connect and by email.`, confirmLabel: "Send reminder" }))) return;
                   start(async () => {
                     const r = await remindTwoFactorAction();
                     setMsg({ ok: r.ok, text: r.ok ? (r.message ?? "Sent.") : r.error });

@@ -192,7 +192,7 @@ async function activeOwnerCount(db: Db, orgId: string) {
 
 /** Connect's platform owner can't be changed, deactivated or removed by anyone (R3-6). */
 async function assertNotPlatformOwner(db: Db, userId: string) {
-  if (await isPlatformOwnerUser(db, userId)) throw new PeopleError("This is Connect’s platform owner — they can’t be removed, deactivated or changed", 403);
+  if (await isPlatformOwnerUser(db, userId)) throw new PeopleError("This is JD Connect’s platform owner — they can’t be removed, deactivated or changed", 403);
 }
 
 /** Owners can manage anyone; admins can manage everyone except owners. Nobody manages themselves here. */
@@ -304,7 +304,7 @@ export async function resetTwoFactor(db: Db, orgId: string, actor: Actor, userId
   assertCanManage(actor, m);
   // Two-step sign-in protects their whole account, so another organisation's admin mustn't be able to switch it off
   if (await inOtherOrganisation(db, userId, orgId))
-    throw new PeopleError("They also use another organisation, so only they (or Connect support) can reset their two-step sign-in", 409);
+    throw new PeopleError("They also use another organisation, so only they (or JD Connect support) can reset their two-step sign-in", 409);
   await db.delete(schema.twoFactors).where(eq(schema.twoFactors.userId, userId));
   await db.update(schema.users).set({ twoFactorEnabled: false }).where(eq(schema.users.id, userId));
   await audit(db, { organizationId: orgId, actorUserId: actor.userId, action: "security.2fa_reset", targetType: "user", targetId: userId, ipAddress: actor.ip ?? null });

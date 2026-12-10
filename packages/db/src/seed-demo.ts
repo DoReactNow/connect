@@ -144,7 +144,7 @@ export async function seedDemoWork(db: Db, orgId: string, ids: Ids, ownerId: str
     await addComment(tx, fx, p, A("ravi"), "Agreed, 10% it is.");
 
     // done tasks (for "Completed" and the dashboard)
-    for (const [t, days] of [["Set up Connect for the sales team", 1], ["Move #general from Cliq", 3]] as const) {
+    for (const [t, days] of [["Set up JD Connect for the sales team", 1], ["Move #general from Cliq", 3]] as const) {
       const d = await T("priya", { title: t, projectId: daily.id, assigneeIds: [ids.priya!], dueAt: new Date(now - days * D) });
       await setStatus(tx, fx, (await tx.query.tasks.findFirst({ where: eq(schema.tasks.id, d.id) }))!, "done", A("priya"), { isAdmin: true });
     }

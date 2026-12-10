@@ -56,7 +56,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const apps: AppCard[] = [
     { mark: "{ }", tone: "bg-text text-surface", name: "Webhooks", blurb: "Send and receive events to connect anything.", category: "Developer", state: incoming + outgoing.length > 0 ? "installed" : "add", href: "/settings/api" },
     { mark: "API", tone: "bg-brand text-on-brand", name: "REST API", blurb: "Organisation keys for scripts, CRMs and Zapier-style tools.", category: "Developer", state: keys > 0 ? "installed" : "add", href: "/settings/api" },
-    ...(leadSources ? [{ mark: "LD", tone: "bg-warning text-on-brand", name: "Lead sources", blurb: "Websites that send leads into Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
+    ...(leadSources ? [{ mark: "LD", tone: "bg-warning text-on-brand", name: "Lead sources", blurb: "Websites that send leads into JD Connect (two-way sync).", category: "Sales", state: "installed" as const, href: "/settings/lead-sources" }] : []),
     { mark: "@", tone: "bg-success text-on-brand", name: "Email to channel", blurb: "Forward emails to a channel address.", category: "Files", state: "soon" },
     { mark: "G", tone: "bg-info text-on-brand", name: "Google Drive", blurb: "Share files with live previews and access checks.", category: "Files", state: "soon" },
     { mark: "GH", tone: "bg-text text-surface", name: "GitHub", blurb: "PR, issue and build updates in channels; create tasks from issues.", category: "Developer", state: "soon" },
@@ -68,7 +68,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Apps & integrations" subtitle="Connect your tools to channels and tasks" />
+      <PageHead title="Apps & integrations" subtitle="JD Connect your tools to channels and tasks" />
       <IntegrationTabs active={tab} installed={installedApps.length} />
 
       <section className={`${card} rounded-2xl p-[22px]`}>
@@ -105,7 +105,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       {tab === "installed" && (
       <section className={`${card} rounded-2xl p-[22px]`}>
         <h2 className="text-[16px] font-bold">Outgoing webhooks</h2>
-        <p className="text-[13px] text-text2">Connect sends signed JSON to your URL when something happens — for a CRM, a sheet or Zapier/Make. Retries for about 2 hours if your server is down. Connect support can send your developer the message format and how to check the signature.</p>
+        <p className="text-[13px] text-text2">JD Connect sends signed JSON to your URL when something happens — for a CRM, a sheet or Zapier/Make. Retries for about 2 hours if your server is down. JD Connect support can send your developer the message format and how to check the signature.</p>
         <div className="mt-4 flex flex-col gap-4">
           {outgoing.map((o) => (
             <div key={o.id} className="rounded-md border border-border p-4">

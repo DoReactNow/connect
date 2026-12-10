@@ -35,12 +35,12 @@ export function digestText(name: string, appUrl: string, needs: { title: string 
   if (channels.length) parts.push(`${channels.length} ${channels.length === 1 ? "channel" : "channels"} to catch up on`);
   const body = parts.length ? parts.join(" · ") : "Nothing waiting for you today.";
   const lines = [
-    `Good morning${name ? `, ${name.split(" ")[0]}` : ""}. Here's your day on Connect.`,
+    `Good morning${name ? `, ${name.split(" ")[0]}` : ""}. Here's your day on JD Connect.`,
     "",
     ...(needs.length ? ["Needs you:", ...needs.slice(0, 10).map((n) => `• ${n.title}`), ""] : []),
     ...(due.length ? ["Due today:", ...due.slice(0, 10).map((t) => `• ${t.key} ${t.title}`), ""] : []),
     ...(channels.length ? ["Catch up:", ...channels.slice(0, 6).map((c) => `• #${c.name} · ${c.unread} new`), ""] : []),
-    `Open Connect: ${appUrl}/`,
+    `Open JD Connect: ${appUrl}/`,
     "Turn the daily digest off on Home → Daily digest.",
   ];
   return { title: "Your daily digest", body, text: lines.join("\n"), empty: !parts.length };

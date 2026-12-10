@@ -80,7 +80,7 @@ export function AddProvider({ domains, redirectUri, acsUrl, entityId }: { domain
           Type
           <select value={type} onChange={(e) => setType(e.target.value as "oidc" | "saml")} className={`${fieldBase} h-10 text-sm font-normal`}>
             <option value="saml">SAML 2.0</option>
-            <option value="oidc">OpenID Connect (OIDC)</option>
+            <option value="oidc">OpenID JD Connect (OIDC)</option>
           </select>
         </label>
         <label className={lbl}>
@@ -91,7 +91,7 @@ export function AddProvider({ domains, redirectUri, acsUrl, entityId }: { domain
         </label>
       </div>
       <div className="rounded-xl bg-well p-3 text-[13px] text-text2">
-        <p className="font-semibold text-text">1. In your identity provider, create an app for Connect with:</p>
+        <p className="font-semibold text-text">1. In your identity provider, create an app for JD Connect with:</p>
         {type === "oidc" ? (
           <p className="mt-1">Redirect URI: <code className="font-mono text-[12px] text-text">{redirectUri}</code> · scopes <code className="font-mono text-[12px]">openid email profile</code></p>
         ) : (

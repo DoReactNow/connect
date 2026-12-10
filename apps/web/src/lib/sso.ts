@@ -42,7 +42,7 @@ export async function assertPublicHttps(raw: string) {
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const ips = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((r) => r.address);
   if (!ips.length) throw new Error(`Couldn’t find ${host} — check the address`);
-  if (ips.some(privateIp)) throw new Error(`${host} is on a private network — Connect can only reach public identity providers`);
+  if (ips.some(privateIp)) throw new Error(`${host} is on a private network — JD Connect can only reach public identity providers`);
   return u;
 }
 

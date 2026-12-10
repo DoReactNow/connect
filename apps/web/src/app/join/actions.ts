@@ -20,7 +20,7 @@ export async function joinWithLinkAction(token: string): Promise<{ ok: false; er
   const office = await officeLockNow({ userId: s.user.id, email: s.user.email });
   if (!officeAllowsNewOrg(office.lock, target?.organizationId)) {
     await logOfficeBlock(office.lock, office.ip, { userId: s.user.id, email: s.user.email }, "join_other_org", { via: "link", orgId: target?.organizationId });
-    return { ok: false, error: "On this office network you can only use your company’s Connect — creating or joining another organisation is switched off." };
+    return { ok: false, error: "On this office network you can only use your company’s JD Connect — creating or joining another organisation is switched off." };
   }
   let orgId: string;
   try {

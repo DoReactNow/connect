@@ -26,7 +26,7 @@ export async function createOrgAction(input: { name: string; slug: string; logo:
   const office = await officeLockNow({ userId: s.user.id, email: s.user.email });
   if (!officeAllowsNewOrg(office.lock)) {
     await logOfficeBlock(office.lock, office.ip, { userId: s.user.id, email: s.user.email }, "create_org", { name: String(input.name ?? "").slice(0, 80) });
-    return { ok: false as const, error: "On this office network you can only use your company’s Connect — creating or joining another organisation is switched off." };
+    return { ok: false as const, error: "On this office network you can only use your company’s JD Connect — creating or joining another organisation is switched off." };
   }
   const myName = input.myName?.trim().slice(0, 80);
   if (!hasFullName(s.user.name) && fullNameProblem(myName)) return { ok: false as const, error: fullNameProblem(myName)! };

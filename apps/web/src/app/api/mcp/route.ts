@@ -30,9 +30,9 @@ export async function POST(req: Request) {
   const db = getDb();
   const key = await authenticateApiKey(db, req.headers.get("authorization"), ipOf(req));
   if (!key)
-    return Response.json(rpcError(null, -32001, "Unauthorized: send a Connect API key as Authorization: Bearer cnk_…"), {
+    return Response.json(rpcError(null, -32001, "Unauthorized: send a JD Connect API key as Authorization: Bearer cnk_…"), {
       status: 401,
-      headers: { ...headers, "www-authenticate": 'Bearer realm="Connect", error="invalid_token"' },
+      headers: { ...headers, "www-authenticate": 'Bearer realm="JD Connect", error="invalid_token"' },
     });
   // One unit now (so floods of bad requests are limited too); the rest of a batch is charged once it's parsed.
   let rl = await rateLimit(`api:${key.id}`, API_LIMIT_PER_MIN, 60);
@@ -76,9 +76,9 @@ async function handle(m: Rpc, key: NonNullable<Awaited<ReturnType<typeof authent
         result: {
           protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "connect", title: "Connect", version: "1.0.0" },
+          serverInfo: { name: "connect", title: "JD Connect", version: "1.0.0" },
           instructions:
-            "Connect is a team chat, tasks and leads app. Use list_channels then read_channel or search_messages to answer questions about conversations; list_my_tasks / create_task / update_task_status for work; list_leads / get_lead for sales enquiries. You only see what the person who made this key can see, and never direct messages. Ask before sending messages.",
+            "JD Connect is a team chat, tasks and leads app. Use list_channels then read_channel or search_messages to answer questions about conversations; list_my_tasks / create_task / update_task_status for work; list_leads / get_lead for sales enquiries. You only see what the person who made this key can see, and never direct messages. Ask before sending messages.",
         },
       };
     }
@@ -102,7 +102,7 @@ async function handle(m: Rpc, key: NonNullable<Awaited<ReturnType<typeof authent
       const name = String(m.params?.name ?? "");
       const tool = TOOLS.find((t) => t.name === name);
       if (!tool) return rpcError(m.id, -32602, `Unknown tool: ${name}`);
-      if (!hasScope(key, tool.scope)) return toolResult(m.id, `This API key needs the ${tool.scope} scope for ${name}. Add it in Connect → Settings → API & webhooks.`, true);
+      if (!hasScope(key, tool.scope)) return toolResult(m.id, `This API key needs the ${tool.scope} scope for ${name}. Add it in JD Connect → Settings → API & webhooks.`, true);
       const args = (m.params?.arguments ?? {}) as Record<string, unknown>;
       const fx: McpEffects = { chat: [], tasks: [] };
       try {
@@ -117,7 +117,7 @@ async function handle(m: Rpc, key: NonNullable<Awaited<ReturnType<typeof authent
       } catch (err) {
         if (err instanceof ToolError || err instanceof ChatError || err instanceof TaskError) return toolResult(m.id, err.message, true);
         logError("web", "mcp tool failed", err, { keyId: key.id, tool: name });
-        return toolResult(m.id, "Something went wrong in Connect — try again.", true);
+        return toolResult(m.id, "Something went wrong in JD Connect — try again.", true);
       }
     }
     default:

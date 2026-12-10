@@ -13,7 +13,7 @@ import { SignOutButton } from "../no-organisation/sign-out";
 import { JoinButton, OpenOrgButton } from "./join-button";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Get started · Connect" };
+export const metadata = { title: "Get started · JD Connect" };
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -55,7 +55,7 @@ export default async function Start({ searchParams }: { searchParams: Promise<{ 
         <Logo size={36} />
         <h1 className="mt-7 mb-1.5 text-[22px] font-bold">{creating ? "Before you create a new organisation" : `Welcome, ${first}`}</h1>
         <p className="text-[13px] text-text2">
-          {creating && (canJoin || mine.length) ? "Your company already uses Connect — most people just join it." : <>Signed in as <strong className="text-text">{user.email}</strong>.</>}
+          {creating && (canJoin || mine.length) ? "Your company already uses JD Connect — most people just join it." : <>Signed in as <strong className="text-text">{user.email}</strong>.</>}
         </p>
 
         {canJoin && domainOrg && (
@@ -108,7 +108,7 @@ export default async function Start({ searchParams }: { searchParams: Promise<{ 
             </div>
           ) : (
             <>
-              <p className="mt-5 text-[14px] text-text2">Set up your company’s space in about a minute, then invite your team. Joining a team that already uses Connect? Ask its admin to invite <strong className="text-text">{user.email}</strong>.</p>
+              <p className="mt-5 text-[14px] text-text2">Set up your company’s space in about a minute, then invite your team. Joining a team that already uses JD Connect? Ask its admin to invite <strong className="text-text">{user.email}</strong>.</p>
               <Link href="/create-organisation?new=1" className={`${btn.primary} mt-4 h-11 w-full text-sm`}>Create an organisation</Link>
             </>
           )

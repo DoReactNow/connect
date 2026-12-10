@@ -34,7 +34,7 @@ export function TwoFactorPanel({ onEnabled }: { onEnabled?: () => void }) {
   const load = useCallback(() => api<Info>("/api/m/security").then(setInfo).catch((e: Error) => setError(e.message)), []);
   useEffect(() => void load(), [load]);
   const pw = info?.hasPassword ? { password } : {};
-  const needPw = () => (info?.hasPassword && !password ? (setError("Enter your Connect password first."), true) : false);
+  const needPw = () => (info?.hasPassword && !password ? (setError("Enter your JD Connect password first."), true) : false);
   const record = () => api("/api/m/security", { method: "POST", body: "{}" }).catch(() => {});
 
   async function start() {
@@ -100,7 +100,7 @@ export function TwoFactorPanel({ onEnabled }: { onEnabled?: () => void }) {
 
   const errorLine = error ? <T tone="danger" size={14}>{error}</T> : null;
   const pwField = info?.hasPassword ? (
-    <Field secureTextEntry autoComplete="current-password" textContentType="password" accessibilityLabel="Your password" placeholder="Your Connect password" value={password} onChangeText={setPassword} />
+    <Field secureTextEntry autoComplete="current-password" textContentType="password" accessibilityLabel="Your password" placeholder="Your JD Connect password" value={password} onChangeText={setPassword} />
   ) : null;
 
   if (step.kind === "codes")
@@ -115,7 +115,7 @@ export function TwoFactorPanel({ onEnabled }: { onEnabled?: () => void }) {
             </View>
           ))}
         </View>
-        <Button kind="secondary" label="Share or save…" onPress={() => void Share.share({ message: `Connect backup codes — each works once.\n\n${step.codes.join("\n")}` })} />
+        <Button kind="secondary" label="Share or save…" onPress={() => void Share.share({ message: `JD Connect backup codes — each works once.\n\n${step.codes.join("\n")}` })} />
         <Button
           label="I’ve saved them"
           onPress={() => {
@@ -132,7 +132,7 @@ export function TwoFactorPanel({ onEnabled }: { onEnabled?: () => void }) {
   if (step.kind === "scan")
     return (
       <Card style={{ gap: 12 }}>
-        <T size={17} weight="700">Add Connect to your authenticator app</T>
+        <T size={17} weight="700">Add JD Connect to your authenticator app</T>
         <T tone="text2" size={14}>Use Google Authenticator, Microsoft Authenticator, 1Password or similar.</T>
         <Button label="Open in authenticator app" onPress={() => void Linking.openURL(step.uri).catch(() => setError("No authenticator app found — install one, or type the key below into it."))} />
         <T tone="text2" size={14}>Or add an account → “Enter a setup key” (time-based) and type this key:</T>
@@ -176,7 +176,7 @@ export function TwoFactorPanel({ onEnabled }: { onEnabled?: () => void }) {
       </View>
       <T tone="text2" size={14}>
         {info?.enabled
-          ? "After your password or email code, Connect asks for a code from your authenticator app."
+          ? "After your password or email code, JD Connect asks for a code from your authenticator app."
           : "Add a code from an authenticator app after your password or email code — so a stolen password or inbox isn’t enough."}
       </T>
       {info && pwField}

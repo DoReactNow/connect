@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 /** Installable app (PWA): "Install Connect" in Chrome/Edge opens it in its own window. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Connect",
-    short_name: "Connect",
+    name: "JD Connect",
+    short_name: "JD Connect",
     description: "Team chat, tasks and leads",
     start_url: "/chat",
     scope: "/",

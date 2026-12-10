@@ -82,7 +82,7 @@ export const TOOLS: Tool[] = [
   {
     name: "list_channels",
     title: "List channels",
-    description: "List the Connect channels this assistant can read (public channels, plus private channels the key's owner is in). Returns id, name, topic and whether it's private.",
+    description: "List the JD Connect channels this assistant can read (public channels, plus private channels the key's owner is in). Returns id, name, topic and whether it's private.",
     scope: "channels:read",
     readOnly: true,
     inputSchema: { type: "object", properties: { query: { type: "string", description: "Only channels whose name contains this" } } },
@@ -138,7 +138,7 @@ export const TOOLS: Tool[] = [
         channel: { id: conv.id, name: `#${conv.name}`, topic: conv.topic },
         messages: rows.reverse().map((m) => ({
           id: m.id,
-          author: m.authorId ? nm.get(m.authorId) ?? "someone" : ((m.data as { bot?: { name?: string } } | null)?.bot?.name ?? "Connect"),
+          author: m.authorId ? nm.get(m.authorId) ?? "someone" : ((m.data as { bot?: { name?: string } } | null)?.bot?.name ?? "JD Connect"),
           text: m.kind === "system" ? `(${String((m.data as { event?: string } | null)?.event ?? "notice")})` : readable(m.body, nm),
           at: m.createdAt,
           replies: m.replyCount || undefined,

@@ -57,7 +57,7 @@ export default async function SettingsPage() {
             <SRow
               key={f.key}
               last={i === features.length - 1}
-              label={<span className="inline-flex items-center gap-2">{f.label}{needsSetup && <Pill small tone="warning">Needs set-up by Connect support</Pill>}</span>}
+              label={<span className="inline-flex items-center gap-2">{f.label}{needsSetup && <Pill small tone="warning">Needs set-up by JD Connect support</Pill>}</span>}
               desc={needsSetup ? `${f.desc} Until then, people see a short note instead of a summary.` : f.desc}
             >
               <FeatureToggle feature={f.key} label={f.label} on={f.on} />

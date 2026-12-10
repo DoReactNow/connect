@@ -55,7 +55,7 @@ export default async function ApiWebhooksPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHead title="Build your own" subtitle="Webhooks and API keys — post into channels from any system, or use Connect’s REST API" actions={<a href="#new-key" className={`${btn.primary} h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Create key</a>} />
+      <PageHead title="Build your own" subtitle="Webhooks and API keys — post into channels from any system, or use JD Connect’s REST API" actions={<a href="#new-key" className={`${btn.primary} h-9 px-3 text-[13px]`}><Icon name="plus" size={15} />Create key</a>} />
       <IntegrationTabs active="build" installed={(hooks.length + outgoingN > 0 ? 1 : 0) + (keys.length > 0 ? 1 : 0) + (leadsOn ? 1 : 0)} />
 
       <Section title="Incoming webhooks" desc="Post messages into a channel from CI, monitoring or any tool. Anyone with the URL can post, so keep it secret. Up to 30 messages a minute per webhook.">
@@ -100,7 +100,7 @@ export default async function ApiWebhooksPage() {
         </ActionForm>
       </Section>
 
-      <Section title="API keys" desc={`Keys act as a bot for ${org.name}. Connect stores only a fingerprint of each key — copy it when you create it. Unused keys are flagged after 90 days. Up to 120 requests a minute per key.`}>
+      <Section title="API keys" desc={`Keys act as a bot for ${org.name}. JD Connect stores only a fingerprint of each key — copy it when you create it. Unused keys are flagged after 90 days. Up to 120 requests a minute per key.`}>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full min-w-[560px] text-left text-[14px]">
             <thead className="text-[12px] text-muted">
@@ -138,12 +138,12 @@ export default async function ApiWebhooksPage() {
           <li>GET  /leads · leads:read — POST /leads {"{ source, name, phone, email }"} · leads:write</li>
           <li>GET  /users · users:read</li>
         </ul>
-        <p className="mt-3 text-[12px] text-muted">Outgoing webhooks (Connect → your server, signed) are under Apps &amp; integrations → Installed.</p>
+        <p className="mt-3 text-[12px] text-muted">Outgoing webhooks (JD Connect → your server, signed) are under Apps &amp; integrations → Installed.</p>
       </Section>
 
       <Section
         id="mcp"
-        title="Connect an AI assistant (MCP)"
+        title="JD Connect an AI assistant (MCP)"
         desc="Let Claude (or ChatGPT and other assistants that support MCP) search your channels, read conversations, post updates and work with tasks and leads — only what the person who made the key can see, never direct messages."
         right={<CopyButton value={`${appUrl}/api/mcp`} label="MCP URL" text="Copy MCP URL" />}
       >
@@ -152,7 +152,7 @@ export default async function ApiWebhooksPage() {
           <ol className="flex list-decimal flex-col gap-1.5 pl-5">
             <li><strong className="text-text">Create a key above</strong> for the person whose access the assistant should have (it acts with their visibility). Pick only the scopes you want: <code className="font-mono text-[12px]">channels:read</code> to read and search, <code className="font-mono text-[12px]">messages:write</code> to post, <code className="font-mono text-[12px]">tasks:read</code> / <code className="font-mono text-[12px]">tasks:write</code>, <code className="font-mono text-[12px]">leads:read</code>.</li>
             <li><strong className="text-text">Claude Desktop or Claude Code:</strong> add a remote MCP server with the address above and the header <code className="font-mono text-[12px]">Authorization: Bearer cnk_…</code> (your key). In Claude Code: <code className="rounded bg-well px-1.5 font-mono text-[12px] text-text">claude mcp add --transport http connect {appUrl}/api/mcp --header &quot;Authorization: Bearer cnk_…&quot;</code></li>
-            <li><strong className="text-text">claude.ai (Settings → Connectors → Add custom connector):</strong> needs a server that signs in with OAuth, which Connect doesn’t offer yet — use Claude Desktop / Claude Code, or a bridge such as <code className="font-mono text-[12px]">npx mcp-remote {appUrl}/api/mcp --header &quot;Authorization: Bearer cnk_…&quot;</code>.</li>
+            <li><strong className="text-text">claude.ai (Settings → Connectors → Add custom connector):</strong> needs a server that signs in with OAuth, which JD Connect doesn’t offer yet — use Claude Desktop / Claude Code, or a bridge such as <code className="font-mono text-[12px]">npx mcp-remote {appUrl}/api/mcp --header &quot;Authorization: Bearer cnk_…&quot;</code>.</li>
             <li>Ask something like “What did the sales channel decide yesterday?” or “Create a task for me to call the Delhi supplier on Friday”.</li>
           </ol>
           <p className="text-[12px] text-muted">Same limit as the REST API (120 requests a minute per key). Revoke the key above to cut the assistant off at once. Messages it posts show the key’s name as the sender.</p>

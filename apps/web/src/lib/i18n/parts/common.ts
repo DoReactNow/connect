@@ -43,7 +43,7 @@ export const commonEn = {
   tomorrow: "Tomorrow",
   optional: "optional",
   goHome: "Go to Home",
-  goToConnect: "Go to Connect",
+  goToConnect: "Go to JD Connect",
   somethingWrong: "Something went wrong — try again",
   couldntSave: "Couldn’t save — try again",
   people: { one: "{count} person", other: "{count} people" },
@@ -91,7 +91,7 @@ export const commonHi: Shape<typeof commonEn> = {
   tomorrow: "कल",
   optional: "वैकल्पिक",
   goHome: "होम पर जाएँ",
-  goToConnect: "Connect पर जाएँ",
+  goToConnect: "JD Connect पर जाएँ",
   somethingWrong: "कुछ गड़बड़ हो गई — फिर कोशिश करें",
   couldntSave: "सेव नहीं हो पाया — फिर कोशिश करें",
   people: { one: "{count} व्यक्ति", other: "{count} लोग" },
@@ -108,7 +108,7 @@ export const errorsEn = {
   wrongTitle: "Something went wrong",
   wrongBody: "This page couldn’t load. Nothing you saved is lost — try again, or go back to Home.",
   wrongCode: "If it keeps happening, tell support this code:",
-  globalBody: "Connect couldn’t load. Try again in a moment.",
+  globalBody: "JD Connect couldn’t load. Try again in a moment.",
   globalCode: "Code for support:",
 };
 
@@ -122,7 +122,7 @@ export const errorsHi: Shape<typeof errorsEn> = {
   wrongTitle: "कुछ गड़बड़ हो गई",
   wrongBody: "यह पेज लोड नहीं हो पाया। आपका सेव किया हुआ कुछ नहीं खोया — फिर कोशिश करें, या होम पर वापस जाएँ।",
   wrongCode: "अगर बार-बार हो, तो सपोर्ट को यह कोड बताएँ:",
-  globalBody: "Connect लोड नहीं हो पाया। थोड़ी देर में फिर कोशिश करें।",
+  globalBody: "JD Connect लोड नहीं हो पाया। थोड़ी देर में फिर कोशिश करें।",
   globalCode: "सपोर्ट के लिए कोड:",
 };
 

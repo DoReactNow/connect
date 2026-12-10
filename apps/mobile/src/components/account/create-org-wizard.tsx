@@ -125,7 +125,7 @@ export function CreateOrgWizard({ onCancel, onCreated }: { onCancel: () => void;
             <Field value={name} onChangeText={(v) => { setName(v); setError(null); }} placeholder="Acme Traders" maxLength={80} autoCapitalize="words" autoFocus={!needsName} accessibilityLabel="Organisation name" />
           </View>
           <View style={{ gap: 6 }}>
-            {label("Your Connect address")}
+            {label("Your JD Connect address")}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 48, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: c.border2, backgroundColor: c.well }}>
               <Icon name="link" size={15} color={c.muted} />
               <Text style={{ color: c.text2, fontSize: 14 }} numberOfLines={1}>{HOST}/</Text>
@@ -135,7 +135,7 @@ export function CreateOrgWizard({ onCancel, onCreated }: { onCancel: () => void;
                 maxLength={40}
                 autoCapitalize="none"
                 autoCorrect={false}
-                accessibilityLabel="Your Connect address"
+                accessibilityLabel="Your JD Connect address"
                 style={{ flex: 1, minWidth: 0, height: 46, borderWidth: 0, backgroundColor: "transparent", paddingHorizontal: 0, fontWeight: "700" }}
               />
               {shownSlug?.ok ? (

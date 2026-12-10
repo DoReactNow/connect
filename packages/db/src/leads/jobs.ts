@@ -229,7 +229,7 @@ export async function buildSyncRequest(db: Db, leadId: string, appUrl: string): 
       followUpAt: lead.followUpAt?.toISOString() ?? null,
       connectUrl: `${appUrl}${leadUrl(lead)}`,
     },
-    notes: notes.map((n) => ({ id: n.id, text: String((n.data as { text?: string } | null)?.text ?? ""), by: n.by ?? "Connect", at: n.at.toISOString() })),
+    notes: notes.map((n) => ({ id: n.id, text: String((n.data as { text?: string } | null)?.text ?? ""), by: n.by ?? "JD Connect", at: n.at.toISOString() })),
   });
   return { url: source.syncUrl, secret: source.secret, sourceId: source.id, body, noteEventIds: notes.map((n) => n.id) };
 }

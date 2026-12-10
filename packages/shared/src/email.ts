@@ -10,12 +10,13 @@ const MUTED = "#5A6275";
 const BG = "#F4F5F9";
 const BORDER = "#E6E8EF";
 
-/** "Connect <x@y.com>" — always with the name, even when EMAIL_FROM is only an address. */
+/** "JD Connect <x@y.com>" — always with the name (an old "Connect" name in EMAIL_FROM becomes "JD Connect"), even when EMAIL_FROM is only an address. */
 export function emailFrom(env: Record<string, string | undefined> = process.env): { name: string; address: string } {
   const raw = (env.EMAIL_FROM ?? env.SMTP_USER ?? "").trim();
   const m = raw.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/);
   const address = (m?.[2] ?? raw).trim();
-  const name = (m?.[1] ?? "").trim() || "Connect";
+  const given = (m?.[1] ?? "").trim();
+  const name = !given || given === "Connect" ? "JD Connect" : given;
   return { name, address };
 }
 
@@ -64,7 +65,7 @@ export function renderEmail(p: EmailParts, appUrl = process.env.BETTER_AUTH_URL 
     <tr><td style="padding:0 4px 18px">
       <table role="presentation" cellspacing="0" cellpadding="0"><tr>
         <td style="vertical-align:middle"><img src="${base}/icon-192.png" width="32" height="32" alt="" style="display:block;border:0;border-radius:8px"></td>
-        <td style="vertical-align:middle;padding-left:10px;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:700;color:${TEXT}">Connect</td>
+        <td style="vertical-align:middle;padding-left:10px;font-family:Arial,Helvetica,sans-serif;font-size:18px;font-weight:700;color:${TEXT}">JD Connect</td>
       </tr></table>
     </td></tr>
     <tr><td style="background:#ffffff;border:1px solid ${BORDER};border-radius:16px">
@@ -78,7 +79,7 @@ export function renderEmail(p: EmailParts, appUrl = process.env.BETTER_AUTH_URL 
       </table>
     </td></tr>
     <tr><td align="center" style="padding:18px 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#8A90A2">
-      Connect — team chat, tasks and leads · <a href="${base}" style="color:#8A90A2;text-decoration:underline">${escapeHtml(host)}</a><br>
+      JD Connect — team chat, tasks and leads · <a href="${base}" style="color:#8A90A2;text-decoration:underline">${escapeHtml(host)}</a><br>
       <a href="${base}/privacy" style="color:#8A90A2;text-decoration:underline">Privacy</a> · <a href="${base}/terms" style="color:#8A90A2;text-decoration:underline">Terms</a>
     </td></tr>
   </table>

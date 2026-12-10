@@ -5,8 +5,8 @@ import { supportEmail } from "@/lib/site/config";
 import { siteMeta } from "@/lib/site/meta";
 
 export const metadata = siteMeta({
-  title: "Contact Connect",
-  description: "Questions about Connect, connecting your websites' lead forms, or help with your workspace: how to reach us.",
+  title: "Contact JD Connect",
+  description: "Questions about JD Connect, connecting your websites' lead forms, or help with your workspace: how to reach us.",
   path: "/contact",
 });
 
@@ -18,7 +18,7 @@ export default function ContactPage() {
       <div className="site-wrap relative grid gap-12 pb-24 pt-14 sm:pt-20 lg:grid-cols-[1.1fr_1fr] lg:items-start">
         <div data-enter>
           <p className="text-[13px] font-bold uppercase tracking-[.08em] text-brand-text">Contact</p>
-          <h1 id="contact-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Talk to the people who build Connect</h1>
+          <h1 id="contact-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Talk to the people who build JD Connect</h1>
           <p className="mt-5 max-w-[560px] text-[18px] leading-7 text-text2">Ask about pricing, connecting your websites&apos; enquiry forms to Leads, moving your team over, or anything that isn&apos;t working.</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             {email ? (
@@ -33,7 +33,7 @@ export default function ContactPage() {
         <ul className="flex flex-col gap-4">
           {([
             ["target", "Leads from your websites", "Tell us which websites and forms you use, and we'll help you connect them."],
-            ["users", "Already using Connect?", "Your company's Connect admin can add people, reset two-step sign-in and change settings."],
+            ["users", "Already using JD Connect?", "Your company's JD Connect admin can add people, reset two-step sign-in and change settings."],
             ["help", "Help with the app", <>Common fixes for sign-in and notifications are on the <Link href="/support" className="font-semibold text-brand-text"><span className="site-link">support page</span></Link>.</>],
           ] as const).map(([icon, n, t]) => (
             <li key={n} className="flex gap-4 rounded-[18px] border border-border bg-surface p-6">

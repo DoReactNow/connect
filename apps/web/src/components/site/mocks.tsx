@@ -104,7 +104,7 @@ function Msg({ i, tone, name, time, children, dot }: { i: string; tone: Tone; na
 /** The desktop / web app: rail, chat list and #general. */
 export function ChatWindow() {
   return (
-    <div role="img" aria-label="Connect on the computer: the #general channel with messages, a thread and the chat list" className="overflow-hidden rounded-[18px] border border-border bg-bg shadow-[0_30px_80px_-20px_rgba(20,24,36,.28)]">
+    <div role="img" aria-label="JD Connect on the computer: the #general channel with messages, a thread and the chat list" className="overflow-hidden rounded-[18px] border border-border bg-bg shadow-[0_30px_80px_-20px_rgba(20,24,36,.28)]">
       <div aria-hidden className="flex h-[460px] sm:h-[580px]">
         <Rail />
         <ChatList />
@@ -219,7 +219,7 @@ export function TaskBoard() {
     { name: "In review", n: 1, dot: "bg-away", cards: [{ title: "New quote template", project: "Sales", due: "Today", i: "KM", tone: "amber", review: true }] },
   ];
   return (
-    <div role="img" aria-label="A project board in Connect: To do, In progress and In review, with a task waiting for approval" className="rounded-[18px] border border-border bg-well p-4 shadow-[0_24px_60px_-24px_rgba(20,24,36,.25)] sm:p-5">
+    <div role="img" aria-label="A project board in JD Connect: To do, In progress and In review, with a task waiting for approval" className="rounded-[18px] border border-border bg-well p-4 shadow-[0_24px_60px_-24px_rgba(20,24,36,.25)] sm:p-5">
       <div aria-hidden>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[16px] font-bold">Showroom launch</span>

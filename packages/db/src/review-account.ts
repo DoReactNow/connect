@@ -32,7 +32,7 @@ if (process.argv.includes("--remove")) {
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error("Set REVIEW_EMAIL (the reviewer's sign-in email)");
   if (password.length < 10) throw new Error("Set REVIEW_PASSWORD (at least 10 characters)");
   const existing = await db.query.users.findFirst({ where: eq(schema.users.email, email.toLowerCase()) });
-  if (existing && !existing.id.startsWith("review_")) throw new Error(`${email} is a real Connect user — use a separate address for the reviewer`);
+  if (existing && !existing.id.startsWith("review_")) throw new Error(`${email} is a real JD Connect user — use a separate address for the reviewer`);
   const r = await seedReviewOrg(db, { email, name: process.env.REVIEW_NAME?.trim() || "App Reviewer", passwordHash: await hashPassword(password) });
   console.log(`[review] ready: sign in at app.jdconnect.in or in the app with ${email} and the password you set (organisation "${REVIEW_ORG.name}", ${r.orgId})`);
 }

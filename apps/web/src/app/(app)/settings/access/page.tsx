@@ -18,7 +18,7 @@ const REASONS: Record<string, string> = {
   "no-rules-for-location": "There are no allow rules for your location, so you're let in.",
   blocked: "Your current network is blocked.",
   "not-allowed": "Your current network is not on the allow list.",
-  "unknown-ip": "Connect can't tell your network address.",
+  "unknown-ip": "JD Connect can't tell your network address.",
 };
 
 export default async function AccessSettings() {
@@ -51,7 +51,7 @@ export default async function AccessSettings() {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       <section className={`${card} p-5`}>
         <h1 className="text-[20px] font-bold">Access by network (IP)</h1>
-        <p className="mt-1 text-[13px] text-text2">Limit where people can use Connect — for example, only from the office Wi-Fi. Block rules always apply; allow rules only matter when “Only allowed networks” is on.</p>
+        <p className="mt-1 text-[13px] text-text2">Limit where people can use JD Connect — for example, only from the office Wi-Fi. Block rules always apply; allow rules only matter when “Only allowed networks” is on.</p>
         <div className={`mt-4 rounded-lg border p-3 text-[14px] ${me.allowed ? "border-border2" : "border-danger text-danger"}`}>
           Your address right now: <strong className="font-mono">{ip ?? "unknown"}</strong> — {REASONS[me.reason] ?? me.reason}
           <br />
@@ -104,7 +104,7 @@ export default async function AccessSettings() {
       <section className={`${card} p-5`}>
         <h2 className="flex items-center gap-2 text-[16px] font-bold">Only {org.name} on our office network <span className={`rounded-full px-2 py-0.5 text-[12px] font-bold ${s?.officeLock ? "bg-success-tint text-success" : "bg-hover text-text2"}`}>{s?.officeLock ? "On" : "Off"}</span></h2>
         <p className="mt-1 text-[13px] text-text2">
-          Stops people at the office from using Connect with a personal account or another company’s organisation. From your <strong>Allow</strong> networks
+          Stops people at the office from using JD Connect with a personal account or another company’s organisation. From your <strong>Allow</strong> networks
           ({allowRules ? `${allowRules} added` : "none added yet"}): only {org.name}’s people can sign in, they can only open {org.name}, and nobody can create or join another organisation.
           Everywhere else nothing changes. Owners are never blocked. It can’t stop phones on mobile data or other apps like WhatsApp.
         </p>
@@ -126,13 +126,13 @@ export default async function AccessSettings() {
       </section>
       <section className={`${card} p-5`}>
         <h2 className="text-[16px] font-bold">Phone app lock</h2>
-        <p className="mt-1 text-[13px] text-text2">App lock asks for Face ID, fingerprint or the phone’s PIN when Connect opens. It’s optional — each person switches it on in the app (You → App lock).</p>
+        <p className="mt-1 text-[13px] text-text2">App lock asks for Face ID, fingerprint or the phone’s PIN when JD Connect opens. It’s optional — each person switches it on in the app (You → App lock).</p>
         <ActionForm action={saveAppLockPolicy} submitLabel="Save" className="mt-4 flex flex-col gap-2 text-[14px]">
           <label className="flex items-center gap-3"><input type="radio" name="appLock" value="allowed" defaultChecked={(s?.appLock ?? "allowed") === "allowed"} className={box} />Let people switch on App lock</label>
           <label className="flex items-center gap-3"><input type="radio" name="appLock" value="off" defaultChecked={s?.appLock === "off"} className={box} />Switch App lock off for everyone</label>
         </ActionForm>
       </section>
-      <p className="text-[12px] text-muted">Locked yourself out? Contact Connect support and we’ll turn the rules off for you.</p>
+      <p className="text-[12px] text-muted">Locked yourself out? Contact JD Connect support and we’ll turn the rules off for you.</p>
     </div>
   );
 }

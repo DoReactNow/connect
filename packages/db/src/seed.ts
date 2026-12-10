@@ -166,7 +166,7 @@ async function demoData() {
       await ensureDefaultChannels(tx, JD.id, ids.ravi!);
       await ensureDefaultChannels(tx, JD.id, ids.ananya!);
       const fx = newChatEffects();
-      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.priya!, body: "Welcome to Connect, everyone 👋 This replaces Cliq from next week." });
+      await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.priya!, body: "Welcome to JD Connect, everyone 👋 This replaces Cliq from next week." });
       const m = await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ravi!, body: "Night shift starts 8 PM IST. **Leads** are in the Leads tab now." });
       await sendMessage(tx, fx, { conversationId: general.id, authorId: ids.ananya!, body: "Got it, thanks!", threadRootId: m.id });
       const dm = await openDirect(tx, fx, JD.id, ids.priya!, [ids.ravi!]);

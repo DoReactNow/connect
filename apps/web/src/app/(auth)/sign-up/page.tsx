@@ -5,7 +5,7 @@ import { expireIfIdle } from "@/lib/session-timeout";
 import { SignInForm } from "../sign-in/sign-in-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign up · Connect" };
+export const metadata = { title: "Sign up · JD Connect" };
 
 /** Sign up: work email → code → first + last name → /start (join your company or create one). */
 export default async function SignUpPage() {

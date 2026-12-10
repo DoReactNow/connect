@@ -146,7 +146,7 @@ export async function pingOutgoing(id: string): Promise<Result> {
   const ctx = await requireAdmin();
   const h = await withOrg(ctx.org.id, (tx) => tx.query.outgoingWebhooks.findFirst({ where: eq(schema.outgoingWebhooks.id, id) }));
   if (!h) return { ok: false, error: "Not found" };
-  const body = JSON.stringify({ id: `ping-${Date.now()}`, event: "ping", occurredAt: new Date().toISOString(), organizationId: ctx.org.id, data: { message: "Test from Connect" } });
+  const body = JSON.stringify({ id: `ping-${Date.now()}`, event: "ping", occurredAt: new Date().toISOString(), organizationId: ctx.org.id, data: { message: "Test from JD Connect" } });
   const ts = String(Math.floor(Date.now() / 1000));
   try {
     // Same rules as real deliveries: public addresses only, redirects not followed

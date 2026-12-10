@@ -41,7 +41,7 @@ export function isFreeEmail(email: string | null | undefined): boolean {
   const d = String(email ?? "").trim().toLowerCase().split("@")[1] ?? "";
   return FREE_EMAIL.has(d) || /^(yahoo|hotmail|outlook|live|gmx|yandex)\./.test(d);
 }
-export const FREE_EMAIL_MESSAGE = "Please use your work email (like you@yourcompany.com). Personal addresses such as Gmail, Yahoo or Outlook can’t create a Connect account — unless you’ve been invited.";
+export const FREE_EMAIL_MESSAGE = "Please use your work email (like you@yourcompany.com). Personal addresses such as Gmail, Yahoo or Outlook can’t create a JD Connect account — unless you’ve been invited.";
 
 /** "Ravi" + "Kumar" → "Ravi Kumar" (extra spaces removed). */
 export const joinName = (first: string, last: string) => `${first} ${last}`.replace(/\s+/g, " ").trim();

@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     const o = await orderForInvoice(getDb(), cfg, v.inv);
     return Response.json({
       ok: true, keyId: cfg.keyId, orderId: o.orderId, amount: o.amount, currency: o.currency,
-      name: "Connect", description: `Invoice ${v.inv.number}`, prefill: { name: v.user.name ?? "", email: v.inv.buyer.email ?? v.user.email },
+      name: "JD Connect", description: `Invoice ${v.inv.number}`, prefill: { name: v.user.name ?? "", email: v.inv.buyer.email ?? v.user.email },
     });
   } catch (err) {
     logError("web", "razorpay order failed", err, { invoiceId: v.inv.id });

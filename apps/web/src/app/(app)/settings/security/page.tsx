@@ -66,7 +66,7 @@ export default async function SecurityPage() {
       )}
 
       <Section title="Your two-step sign-in (2FA)" desc="Google and Microsoft sign-ins use that account’s own 2-step check. The phone app asks for the code too.">
-        {settings?.require2fa && !user.twoFactorEnabled && <p className="mb-2 text-[13px] font-semibold text-warning">{org.name} requires this — set it up to keep using Connect.</p>}
+        {settings?.require2fa && !user.twoFactorEnabled && <p className="mb-2 text-[13px] font-semibold text-warning">{org.name} requires this — set it up to keep using JD Connect.</p>}
         <div className="mt-2"><TwoFactorSetup enabled={Boolean(user.twoFactorEnabled)} hasPassword={Boolean(pw)} /></div>
       </Section>
 
@@ -90,7 +90,7 @@ export default async function SecurityPage() {
       </Section>
 
       {admin && (
-        <Section title="Allowed IP ranges" desc={ipOn === "allowlist" ? "Only these networks can open Connect (block rules always apply)." : "Off — people can sign in from anywhere. Block rules still apply."} right={<Link href="/settings/access" className="text-[13px] font-semibold text-brand-text">Manage networks</Link>}>
+        <Section title="Allowed IP ranges" desc={ipOn === "allowlist" ? "Only these networks can open JD Connect (block rules always apply)." : "Off — people can sign in from anywhere. Block rules still apply."} right={<Link href="/settings/access" className="text-[13px] font-semibold text-brand-text">Manage networks</Link>}>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {ipRules.map((r) => (
               <span key={r.id} title={`${r.kind === "block" ? "Block" : "Allow"}${r.label ? ` · ${r.label}` : ""}${r.enabled ? "" : " · paused"}`} className={`tnum inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-mono text-[12px] ${r.kind === "block" ? "bg-danger-tint text-danger" : "bg-hover"} ${r.enabled ? "" : "opacity-50"}`}>

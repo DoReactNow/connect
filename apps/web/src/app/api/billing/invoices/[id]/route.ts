@@ -49,7 +49,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 <table>
   <thead><tr><th>Description</th><th>SAC</th><th class="r">Qty (active people)</th><th class="r">Rate</th><th class="r">Taxable value</th></tr></thead>
   <tbody>
-    <tr><td>Connect ${esc(plan.name)} plan — subscription, ${esc(d(i.periodStart))} to ${esc(d(i.periodEnd))}</td><td>${SAC_CODE}</td><td class="r">${i.activeUsers}</td><td class="r">${rupees(i.unitPricePaise)}</td><td class="r">${rupees(i.subtotalPaise)}</td></tr>
+    <tr><td>JD Connect ${esc(plan.name)} plan — subscription, ${esc(d(i.periodStart))} to ${esc(d(i.periodEnd))}</td><td>${SAC_CODE}</td><td class="r">${i.activeUsers}</td><td class="r">${rupees(i.unitPricePaise)}</td><td class="r">${rupees(i.subtotalPaise)}</td></tr>
     ${taxRows}
     <tr class="total"><td colspan="4">Total</td><td class="r">${rupees(i.totalPaise)}</td></tr>
   </tbody>

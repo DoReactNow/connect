@@ -9,7 +9,7 @@ import { useEffect } from "react";
  */
 let base = "";
 let badge = 0;
-const wanted = () => `${badge ? `(${badge}) ` : ""}${base ? `${base} · ` : ""}Connect`;
+const wanted = () => `${badge ? `(${badge}) ` : ""}${base ? `${base} · ` : ""}JD Connect`;
 const apply = () => {
   if (typeof document === "undefined") return;
   if (document.title !== wanted()) document.title = wanted();

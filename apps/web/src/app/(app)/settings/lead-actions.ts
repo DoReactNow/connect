@@ -170,7 +170,7 @@ export async function saveSyncUrl(sourceId: string, form: FormData): Promise<Res
   );
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { syncUrl: Boolean(syncUrl) } });
   revalidatePath("/settings/lead-sources");
-  return { ok: true, message: syncUrl ? "Saved. Switch sync on when the website’s Connect update is live." : "Endpoint removed — sync is off." };
+  return { ok: true, message: syncUrl ? "Saved. Switch sync on when the website’s JD Connect update is live." : "Endpoint removed — sync is off." };
 }
 
 export async function regenerateSecret(sourceId: string): Promise<Result> {

@@ -21,7 +21,7 @@ function secretOf(uri: string) {
 function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
   const download = () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([`Connect backup codes — each works once.\n\n${codes.join("\n")}\n`], { type: "text/plain" }));
+    a.href = URL.createObjectURL(new Blob([`JD Connect backup codes — each works once.\n\n${codes.join("\n")}\n`], { type: "text/plain" }));
     a.download = "connect-backup-codes.txt";
     a.click();
   };
@@ -100,7 +100,7 @@ export function TwoFactorSetup({ enabled, hasPassword, onEnabled }: { enabled: b
   }
 
   const pwField = hasPassword && (
-    <input type="password" autoComplete="current-password" aria-label="Your password" placeholder="Your Connect password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${field} h-10 max-w-[280px] text-sm`} />
+    <input type="password" autoComplete="current-password" aria-label="Your password" placeholder="Your JD Connect password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${field} h-10 max-w-[280px] text-sm`} />
   );
 
   if (step.kind === "codes")
@@ -143,7 +143,7 @@ export function TwoFactorSetup({ enabled, hasPassword, onEnabled }: { enabled: b
   return (
     <div className="flex flex-col gap-3">
       {enabled ? (
-        <p className="text-[13px]"><span className="font-semibold text-success">On.</span> After your password or email code, Connect asks for a code from your authenticator app.</p>
+        <p className="text-[13px]"><span className="font-semibold text-success">On.</span> After your password or email code, JD Connect asks for a code from your authenticator app.</p>
       ) : (
         <p className="text-[13px] text-text2">Off. Add a code from an authenticator app on your phone after your password or email code — so a stolen password or inbox isn’t enough.</p>
       )}

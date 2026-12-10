@@ -251,12 +251,12 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
     "README.txt",
     (async function* () {
       yield [
-        `Connect export — ${org?.name ?? orgId}`,
+        `JD Connect export — ${org?.name ?? orgId}`,
         `Made ${new Date().toISOString()} for ${nameOf.get(me) ?? "an admin"}.`,
         "",
         "channels/          one JSON file per channel (members + every message)",
         "direct-messages/   direct messages and groups" + (job.allDms ? " (all of them — owner export)" : " (only the ones the person who asked was in)"),
-        "files.csv          every file shared in those conversations, with a download link (sign in to Connect to use it;",
+        "files.csv          every file shared in those conversations, with a download link (sign in to JD Connect to use it;",
         "                   a link works for people who can see that conversation)",
         "tasks.csv          every task",
         ...(counts.leads || (await isFeatureOn(db, orgId, "leads")) ? ["leads.csv          every lead (test leads left out)"] : []),

@@ -64,18 +64,18 @@ export async function apiAuth(opts: { allowMissing2fa?: boolean } = {}) {
   if (m.deactivatedAt) return Response.json({ error: "Your access to this organisation is switched off. Ask an admin to reactivate you." }, { status: 403 });
   if (!s.user.twoFactorEnabled && !opts.allowMissing2fa) {
     const st = await getDb().query.orgSettings.findFirst({ where: eq(schema.orgSettings.organizationId, orgId), columns: { require2fa: true } });
-    if (st?.require2fa) return Response.json({ error: "Your organisation requires two-step sign-in. Set it up now to keep using Connect.", code: "2fa_required" }, { status: 403 });
+    if (st?.require2fa) return Response.json({ error: "Your organisation requires two-step sign-in. Set it up now to keep using JD Connect.", code: "2fa_required" }, { status: 403 });
   }
   const ip = await clientIp();
   const lock = await officeLockFor(getDb(), ip, { userId: s.user.id, email: s.user.email });
   if (!officeAllowsOrg(lock, orgId)) {
     await logOfficeBlock(lock, ip, { userId: s.user.id, email: s.user.email }, "open_other_org", { orgId, via: "app" });
-    return Response.json({ error: "On this office network only your company’s Connect can be used", code: "office_lock" }, { status: 403 });
+    return Response.json({ error: "On this office network only your company’s JD Connect can be used", code: "office_lock" }, { status: 403 });
   }
   const d = await checkIpAccess(getDb(), orgId, s.user.id, m.role, ip);
   if (!d.allowed) {
     await logBlocked(orgId, s.user.id, ip, d.reason);
-    return Response.json({ error: "Connect isn't available on this network" }, { status: 403 });
+    return Response.json({ error: "JD Connect isn't available on this network" }, { status: 403 });
   }
   void touchLastActive(orgId, s.user.id);
   return { s, orgId, role: m.role };

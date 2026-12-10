@@ -11,9 +11,9 @@ const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakart
 const deva = Noto_Sans_Devanagari({ subsets: ["devanagari"], variable: "--font-deva", preload: false });
 
 export const metadata: Metadata = {
-  title: "Connect",
+  title: "JD Connect",
   description: "Team chat and tasks for your company",
-  appleWebApp: { capable: true, title: "Connect", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "JD Connect", statusBarStyle: "default" },
 };
 
 export const viewport = { themeColor: "#5B4FE9", colorScheme: "light dark" };

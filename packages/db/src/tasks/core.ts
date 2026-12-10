@@ -154,7 +154,7 @@ export async function notifyTask(
 }
 
 async function addActivity(tx: Tx, task: Pick<Task, "id" | "organizationId">, actor: Actor | null, type: string, data?: Record<string, unknown>) {
-  await tx.insert(schema.taskActivity).values({ organizationId: task.organizationId, taskId: task.id, actorId: actor?.id || null, actorLabel: actor?.label ?? "Connect", type, data });
+  await tx.insert(schema.taskActivity).values({ organizationId: task.organizationId, taskId: task.id, actorId: actor?.id || null, actorLabel: actor?.label ?? "JD Connect", type, data });
 }
 
 function changed(fx: TaskEffects, task: Pick<Task, "id" | "organizationId">) {
@@ -776,7 +776,7 @@ export async function taskDetail(tx: Tx, organizationId: string, v: Viewer, idOr
     const isChannel = conv?.kind === "channel" || conv?.kind === "private";
     sourceInfo = {
       authorId: source.authorId,
-      authorName: source.authorId ? (nm.get(source.authorId) ?? "Former member") : "Connect",
+      authorName: source.authorId ? (nm.get(source.authorId) ?? "Former member") : "JD Connect",
       conversationName: isChannel ? `#${conv?.name ?? "channel"}` : conv?.kind === "group" ? (conv?.name ?? "a group") : "a direct message",
       snippet: plainText(source.body, nm).replace(/\s+/g, " ").slice(0, 240),
     };

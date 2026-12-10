@@ -12,7 +12,7 @@ import { siteMeta } from "@/lib/site/meta";
  * signed-in people and the desktop / phone apps never see it.
  */
 export const metadata = siteMeta({
-  title: "Connect: team chat, tasks and website leads for your company",
+  title: "JD Connect: team chat, tasks and website leads for your company",
   description: "Channels, direct messages, tasks and leads from your websites in one app. New leads go to someone on shift with a 15-minute reply timer. English and Hindi, on Windows and the web.",
   path: "/",
 });
@@ -48,7 +48,7 @@ export default function LandingPage() {
               Team chat, tasks and website leads in one app
             </h1>
             <p className="mt-5 max-w-[620px] text-pretty text-[18px] leading-7 text-text2">
-              Connect gives your office channels, direct messages and projects, and sends every new lead from your websites to someone on shift, with a 15-minute reply timer.
+              JD Connect gives your office channels, direct messages and projects, and sends every new lead from your websites to someone on shift, with a 15-minute reply timer.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link href="/sign-up" className={cta.primary}>Get started</Link>
@@ -108,14 +108,14 @@ export default function LandingPage() {
       {/* Leads */}
       <section aria-labelledby="leads-title" className="border-y border-border bg-surface py-20 sm:py-28">
         <div className="site-wrap">
-          <SectionHead id="leads-title" eyebrow="Leads" title="Website enquiries reach a salesperson in seconds" lead="Connect takes the enquiry form from each of your websites, hands every lead to the next person on shift and starts the clock. Built for sales teams on night shifts as much as day ones." />
+          <SectionHead id="leads-title" eyebrow="Leads" title="Website enquiries reach a salesperson in seconds" lead="JD Connect takes the enquiry form from each of your websites, hands every lead to the next person on shift and starts the clock. Built for sales teams on night shifts as much as day ones." />
           <div className="mt-12 grid gap-6 lg:grid-cols-[1fr_1fr_auto] lg:items-stretch">
             <div className="flex flex-col gap-6">
               <LeadFlow />
               <div className="grid gap-4 sm:grid-cols-2">
                 {([
                   ["clock", "15-minute first reply", "The default limit. Miss it and the owner is alerted, or the lead moves to the next person."],
-                  ["zap", "Two-way sync", "Status, owner, notes and follow-ups match in Connect and your site's own dashboard."],
+                  ["zap", "Two-way sync", "Status, owner, notes and follow-ups match in JD Connect and your site's own dashboard."],
                 ] as const).map(([icon, n, t]) => (
                   <div key={n} className="rounded-[18px] border border-border p-5">
                     <span className="text-brand-text"><Icon name={icon} size={20} /></span>
@@ -128,7 +128,7 @@ export default function LandingPage() {
             <LeadCard />
             <div className="hidden justify-center lg:flex">
               <div className="w-[230px] overflow-hidden rounded-[34px] border-[6px] border-text bg-text shadow-[0_24px_60px_-24px_rgba(20,24,36,.35)]">
-                <Image src="/site/phone-4-leads.jpg" width={644} height={1400} alt="The Leads list in the Connect iPhone app, with late and contacted leads" sizes="230px" className="block h-auto w-full rounded-[28px]" />
+                <Image src="/site/phone-4-leads.jpg" width={644} height={1400} alt="The Leads list in the JD Connect iPhone app, with late and contacted leads" sizes="230px" className="block h-auto w-full rounded-[28px]" />
               </div>
             </div>
           </div>
@@ -158,7 +158,7 @@ export default function LandingPage() {
       {/* Hindi + English */}
       <section aria-labelledby="lang-title" className="border-y border-border bg-surface py-20 sm:py-28">
         <div className="site-wrap grid items-center gap-12 lg:grid-cols-[1fr_1.1fr]">
-          <SectionHead id="lang-title" eyebrow="Languages" title={<>Use Connect in English or <span lang="hi">हिन्दी</span></>} lead="Each person picks their own language under Settings → Appearance. Home, chat, tasks and leads switch straight away; admin pages stay in English for now." />
+          <SectionHead id="lang-title" eyebrow="Languages" title={<>Use JD Connect in English or <span lang="hi">हिन्दी</span></>} lead="Each person picks their own language under Settings → Appearance. Home, chat, tasks and leads switch straight away; admin pages stay in English for now." />
           <ul className="flex flex-col divide-y divide-border rounded-[18px] border border-border">
             {WORDS.map(([en, hi]) => (
               <li key={en} className="grid grid-cols-2 items-center gap-4 px-6 py-5">
@@ -182,7 +182,7 @@ export default function LandingPage() {
       <section aria-labelledby="close-title" className="relative overflow-hidden border-t border-border bg-surface py-24 sm:py-32">
         <div aria-hidden className="site-glow pointer-events-none absolute -bottom-96 left-1/2 h-[820px] w-[820px] -translate-x-1/2 rounded-full" />
         <div className="site-wrap relative text-center">
-          <h2 id="close-title" className="mx-auto max-w-[760px] text-balance text-[36px] font-extrabold leading-[1.08] tracking-[-.02em] sm:text-[52px]">Bring your team and your leads onto Connect</h2>
+          <h2 id="close-title" className="mx-auto max-w-[760px] text-balance text-[36px] font-extrabold leading-[1.08] tracking-[-.02em] sm:text-[52px]">Bring your team and your leads onto JD Connect</h2>
           <p className="mx-auto mt-5 max-w-[540px] text-[17px] leading-7 text-text2">Create your company in a couple of minutes, then invite people by email or with a link.</p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Link href="/sign-up" className={cta.primary}>Get started</Link>

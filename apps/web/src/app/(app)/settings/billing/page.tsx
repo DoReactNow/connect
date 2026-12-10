@@ -49,7 +49,7 @@ export default async function BillingPage() {
         <p className="rounded-md bg-success-tint px-4 py-3 text-[14px] text-success">{org.name} is exempt from billing — nothing is charged and nothing is ever limited.</p>
       )}
       {!rzp && (
-        <p className="rounded-md bg-info-tint px-4 py-3 text-[14px] text-info">Billing not set up — online payment is off until Razorpay keys are added. Connect keeps working as normal.</p>
+        <p className="rounded-md bg-info-tint px-4 py-3 text-[14px] text-info">Billing not set up — online payment is off until Razorpay keys are added. JD Connect keeps working as normal.</p>
       )}
       {!b.exempt && !sellerDetails().stateCode && (
         <p className="rounded-md bg-warn-tint px-4 py-3 text-[13px]">Seller details aren’t set on this server (BILLING_LEGAL_NAME, BILLING_GSTIN, BILLING_STATE, BILLING_ADDRESS) — invoices show placeholders and GST is worked out as same-state.</p>
@@ -79,7 +79,7 @@ export default async function BillingPage() {
             <div className="tnum text-[12px] text-text">This month so far ({monthName(month)}): <strong>{rs(quote.subtotalPaise)}</strong> + {GST_RATE_PERCENT}% GST = <strong>{rs(quote.totalPaise)}</strong></div>
           </div>
         </div>
-        <p className="mt-3 text-[12px] text-muted">Active = signed in to Connect (web, phone or desktop) or posted a message this month. People invited who never came are free. (Rule to be confirmed by Amit.)</p>
+        <p className="mt-3 text-[12px] text-muted">Active = signed in to JD Connect (web, phone or desktop) or posted a message this month. People invited who never came are free. (Rule to be confirmed by Amit.)</p>
         {counted.length > 0 && (
           <details className="mt-2">
             <summary className="cursor-pointer text-[13px] font-semibold text-brand-text">See who counts ({counted.length})</summary>
@@ -111,7 +111,7 @@ export default async function BillingPage() {
                   {current ? (
                     <Pill tone="brand">Current</Pill>
                   ) : !p.selfServe ? (
-                    <a className="text-[13px] font-semibold text-brand-text" href={`mailto:${process.env.SUPPORT_EMAIL || "support@jdconnect.in"}?subject=Connect%20Enterprise`}>Contact sales</a>
+                    <a className="text-[13px] font-semibold text-brand-text" href={`mailto:${process.env.SUPPORT_EMAIL || "support@jdconnect.in"}?subject=JD Connect%20Enterprise`}>Contact sales</a>
                   ) : owner ? (
                     <ActionButton action={setPlan.bind(null, p.key, b.interval)} label={(p.pricePaise ?? 0) < (plan.pricePaise ?? 0) ? "Downgrade" : "Upgrade"} confirm={`Move ${org.name} to ${p.name}?`} />
                   ) : null}

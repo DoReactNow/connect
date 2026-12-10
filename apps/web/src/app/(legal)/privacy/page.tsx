@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { legal } from "../legal";
 
-export const metadata: Metadata = { title: "Privacy · Connect" };
+export const metadata: Metadata = { title: "Privacy · JD Connect" };
 
 export default function Privacy() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p>Last updated {legal.updated}. Connect (app.jdconnect.in and the Connect apps for iPhone and Android) is operated by {legal.entity}. Connect is a work tool: your organisation invites you and decides who can see what.</p>
+      <p>Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for iPhone and Android) is operated by {legal.entity}. JD Connect is a work tool: your organisation invites you and decides who can see what.</p>
 
       <h2>What we store</h2>
       <ul>
@@ -15,7 +15,7 @@ export default function Privacy() {
         <li><strong>Work content:</strong> messages, files (up to 2 MB each), tasks, comments and leads that you and your colleagues add.</li>
         <li><strong>Customer leads</strong> sent to your organisation by its websites (name, phone, email, vehicle, message), so your team can reply.</li>
         <li><strong>Security records:</strong> sign-ins, important changes and the network address (IP) used, to protect accounts and apply your organisation’s office-network rules.</li>
-        <li><strong>Phone app:</strong> a push-notification token for your device, its name and app version. Camera, photos and files are used only when you choose to attach something; Face ID / fingerprint stays on your phone (Connect only learns “unlocked”).</li>
+        <li><strong>Phone app:</strong> a push-notification token for your device, its name and app version. Camera, photos and files are used only when you choose to attach something; Face ID / fingerprint stays on your phone (JD Connect only learns “unlocked”).</li>
       </ul>
 
       <h2>What we don’t do</h2>
@@ -27,12 +27,12 @@ export default function Privacy() {
       <h2>Who it’s shared with</h2>
       <ul>
         <li>People in your organisation, according to their role (for example, sales agents see only the leads assigned to them).</li>
-        <li>Services that run Connect for us: our server host (a private server), email delivery for sign-in codes, and Apple / Google / Expo to deliver push notifications (they receive the notification title and text).</li>
+        <li>Services that run JD Connect for us: our server host (a private server), email delivery for sign-in codes, and Apple / Google / Expo to deliver push notifications (they receive the notification title and text).</li>
         <li>Your organisation’s own websites, when a lead’s status is synced back to them.</li>
       </ul>
 
       <h2>How long we keep it</h2>
-      <p>Chat history and tasks are kept while your organisation uses Connect. When your organisation removes you, you lose access; your organisation decides whether your past messages stay. Ask your organisation’s admin to export or delete data.</p>
+      <p>Chat history and tasks are kept while your organisation uses JD Connect. When your organisation removes you, you lose access; your organisation decides whether your past messages stay. Ask your organisation’s admin to export or delete data.</p>
 
       <h2>Your choices</h2>
       <ul>
@@ -41,7 +41,7 @@ export default function Privacy() {
       </ul>
 
       <h2>Contact</h2>
-      <p>{legal.email ? <>Email <a className="text-brand-text" href={`mailto:${legal.email}`}>{legal.email}</a>.</> : "Contact your organisation’s Connect admin."}</p>
+      <p>{legal.email ? <>Email <a className="text-brand-text" href={`mailto:${legal.email}`}>{legal.email}</a>.</> : "Contact your organisation’s JD Connect admin."}</p>
     </>
   );
 }
