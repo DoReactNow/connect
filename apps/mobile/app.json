@@ -29,7 +29,7 @@
         "com.apple.developer.usernotifications.time-sensitive": true
       },
       "appleTeamId": "YN5CZT6KW4",
-      "buildNumber": "5",
+      "buildNumber": "6",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -108,7 +108,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "in.jdconnect.app",
-      "versionCode": 5,
+      "versionCode": 6,
       "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
