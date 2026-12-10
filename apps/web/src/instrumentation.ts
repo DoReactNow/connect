@@ -1,5 +1,4 @@
 /** Error logging: one JSON line per server error, visible with `docker logs connect-app-web`. Also stored for /platform/errors. */
-import { logError } from "@connect/shared";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
@@ -16,5 +15,11 @@ export async function register() {
 }
 
 export async function onRequestError(err: unknown, request: { path: string; method: string }) {
-  logError("web", "request failed", err, { path: request.path, method: request.method });
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Same JSON line as before, and stored as a "server" error (logError's sink, installed in register)
+    const { logError } = await import("@connect/shared");
+    return logError("web", "request failed", err, { path: request.path, method: request.method });
+  }
+  const e = err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : err;
+  console.error(JSON.stringify({ level: "error", service: "web", message: "request failed", path: request.path, method: request.method, error: e, time: new Date().toISOString() }));
 }
