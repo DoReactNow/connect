@@ -41,7 +41,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4
         with:
-          name: Connect-Windows-${{ github.sha }}
+          name: Connect-Windows-${{ github.sha }} # must start with "Connect-": publish-updates only takes Connect-* downloads
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.exe.blockmap
@@ -123,6 +123,7 @@ jobs:
           source: "updates/*"
           target: ${{ env.DEPLOY_PATH }}/desktop-updates
           strip_components: 1
+      # 0.4.0+ installers are JD-Connect-Setup-<version>.exe (the app is "JD Connect"); older ones Connect-Setup-…
       - name: Keep only the 3 newest Windows installers
         uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         with:
@@ -130,4 +131,4 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            cd ${{ env.DEPLOY_PATH }}/desktop-updates && ls -1t Connect-Setup-*.exe 2>/dev/null | tail -n +4 | while read f; do rm -f "$f" "$f.blockmap"; done; ls -la
+            cd ${{ env.DEPLOY_PATH }}/desktop-updates && ls -1t JD-Connect-Setup-*.exe Connect-Setup-*.exe 2>/dev/null | tail -n +4 | while read f; do rm -f "$f" "$f.blockmap"; done; ls -la

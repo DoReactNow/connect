@@ -189,7 +189,7 @@ export function setOpenAtLogin(on: boolean) {
     try {
       if (on) {
         fs.mkdirSync(path.dirname(linuxAutostart()), { recursive: true });
-        fs.writeFileSync(linuxAutostart(), `[Desktop Entry]\nType=Application\nName=Connect\nExec="${process.execPath}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
+        fs.writeFileSync(linuxAutostart(), linuxAutostartEntry());
       } else fs.rmSync(linuxAutostart(), { force: true });
     } catch {}
     return;
@@ -216,6 +216,23 @@ export function openAtLoginItem(onChange: () => void): MenuItemConstructorOption
       onChange();
     },
   };
+}
+
+const linuxAutostartEntry = () => `[Desktop Entry]\nType=Application\nName=JD Connect\nExec="${process.execPath}" --hidden\nX-GNOME-Autostart-enabled=true\n`;
+
+/**
+ * Linux: the autostart file holds the program's full path, and 0.4.0 ("JD Connect") installs to a new folder
+ * (/opt/JD Connect). Rewrite an existing entry at start so "open at login" keeps working after the update.
+ * (Windows keeps Connect.exe in the same folder; macOS login items follow the app.)
+ */
+export function refreshAutostart() {
+  if (process.platform !== "linux" || !app.isPackaged) return;
+  try {
+    const file = linuxAutostart();
+    if (!fs.existsSync(file)) return;
+    const want = linuxAutostartEntry();
+    if (fs.readFileSync(file, "utf8") !== want) fs.writeFileSync(file, want);
+  } catch {}
 }
 
 /** Started by the computer at login: stay in the tray instead of opening the window. */

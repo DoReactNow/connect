@@ -21,12 +21,29 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
+import { brandTitle, deepLinkToPath, downloadUrlOf, filenameFromDisposition, isFilePreview, PROTOCOL, safePath } from "./links";
 import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, type NoteAction, type ShellAction } from "./actions";
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
 import { appUrlFrom, navigationFor, offlineWait, permissionAllowed, windowStateToSave, type WindowState } from "./policy";
+import { challengeOf, handoffCode, handoffUrl, HANDOFF_WAIT_MS, newSecret, nextFrom, providerFor, type Provider } from "./handoff";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
-import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, registerSession, setOpenAtLogin, setupDownloads, setupIdle, spellMenu, startedHidden, writeSettings } from "./extras";
+import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, refreshAutostart, registerSession, setOpenAtLogin, setupDownloads, setupIdle, spellMenu, startedHidden, writeSettings } from "./extras";
+
+// ---------- name + where settings live ----------
+
+/** The name people see (0.4.0: "Connect" → "JD Connect", same as the phone app and the Microsoft Store). */
+const PRODUCT = "JD Connect";
+// Internally the app stays "Connect", so nobody is signed out or loses settings on the update to 0.4.0:
+//  - the settings / sign-in folder (cookies, accounts, window size) stays <appData>/Connect,
+//  - the macOS keychain key that encrypts the sign-in cookies ("Connect Safe Storage", fuse enableCookieEncryption)
+//    and the Linux keyring entry keep their names (Electron names them after app.name).
+// Must run before anything reads these paths and before the single-instance lock (its lock file lives there too).
+app.setName("Connect");
+{
+  const data = path.join(app.getPath("appData"), "Connect");
+  app.setPath("userData", data);
+  app.setPath("sessionData", data);
+}
 
 // CONNECT_URL / --url= only when running from the source folder; an installed copy always opens app.jdconnect.in
 const APP_URL = appUrlFrom(app.isPackaged, process.env, process.argv);
@@ -146,12 +163,16 @@ app.on("second-instance", (_e, argv) => {
   const action = actionFromArgv(argv); // Windows jump list
   if (action) return runAction(action);
   const link = argv.find((a) => a.startsWith(`${PROTOCOL}://`));
+  const code = link ? handoffCode(link) : null; // back from signing in in the browser
+  if (code) return void finishBrowserSignIn(code);
   const p = link ? deepLinkToPath(link) : null;
   if (p) openPath(p);
   else showWindow();
 });
 app.on("open-url", (e, link) => {
   e.preventDefault();
+  const code = handoffCode(link);
+  if (code) return void finishBrowserSignIn(code);
   const p = deepLinkToPath(link);
   if (p) openPath(p);
 });
@@ -202,9 +223,17 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
     return { action: "deny" };
   });
   // The same rules for links the page follows and for server redirects (QA P2: a redirect used to skip them).
+  // From the sign-in page, Continue with Google / Microsoft / SSO signs in in the normal browser instead (Google
+  // blocks sign-in inside apps like this one) and comes back with a one-time code (handoff.ts). Elsewhere:
   // Connect + Microsoft sign-in stay in the window; Google sign-in gets a notice; anything else opens in the browser.
   const guardNav = (e: Electron.Event, url: string) => {
     const where = navigationFor(url, ORIGIN);
+    if (where === "stay" && sameOrigin(url)) return;
+    const provider = isMainView ? providerFor(url, wc.getURL(), ORIGIN) : null;
+    if (provider) {
+      e.preventDefault();
+      return startBrowserSignIn(wc, provider);
+    }
     if (where === "stay") return;
     e.preventDefault();
     if (where === "google") googleSignInNotice(wc);
@@ -251,7 +280,7 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
       buttons: ["Reload", "Wait"],
       defaultId: 1,
       cancelId: 1,
-      message: "Connect isn’t responding",
+      message: `${PRODUCT} isn’t responding`,
       detail: "The page is busy. Wait a moment, or reload it (a message you were typing may be lost).",
       signal: hang.signal,
     };
@@ -282,7 +311,7 @@ function googleSignInNotice(wc: WebContents) {
     buttons: ["Use my email instead", "Open Connect in my browser"],
     defaultId: 0,
     cancelId: 0,
-    message: "Google sign-in doesn’t work inside the Connect app",
+    message: `Google sign-in doesn’t work inside the ${PRODUCT} app`,
     detail: "Google only allows it in a web browser. Here, sign in with your work email: you’ll get a code (or use your password). Or open Connect in your browser and continue with Google there.",
   };
   void (owner && !owner.isDestroyed() ? dialog.showMessageBox(owner, opts) : dialog.showMessageBox(opts))
@@ -319,7 +348,7 @@ function popoutOptions(partition = ""): Electron.BrowserWindowConstructorOptions
     height: 760,
     minWidth: 360,
     minHeight: 420,
-    title: "Connect",
+    title: PRODUCT,
     autoHideMenuBar: true,
     ...(isMac ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 14, y: 13 } } : {}),
     webPreferences: { ...webPrefs(partition), additionalArguments: ["--connect-popout"] },
@@ -338,6 +367,76 @@ function popOut() {
   const child = new BrowserWindow(popoutOptions(acc.partition));
   guardWindow(child, acc.partition);
   void child.loadURL(u.toString());
+}
+
+// ---------- sign in with Google / Microsoft / SSO in the browser (handoff.ts) ----------
+
+/** The one sign-in waiting for the browser. The secret never leaves this process except to /api/desktop/exchange. */
+let pendingHandoff: { secret: string; accountId: string; next: string; url: string; at: number } | null = null;
+let lastHandoffAt = 0;
+/** A script world of our own for the exchange call, so scripts on the page can't watch it. */
+const HANDOFF_WORLD = 1077;
+
+function startBrowserSignIn(wc: WebContents, provider: Provider) {
+  const accountId = accountOf(wc) ?? activeId;
+  const next = nextFrom(wc.getURL());
+  const secret = newSecret();
+  const url = handoffUrl(ORIGIN, provider, challengeOf(secret), next);
+  pendingHandoff = { secret, accountId, next, url, at: Date.now() };
+  log(`sign-in with ${provider} continues in the browser`);
+  void shell.openExternal(url);
+  // The sign-in page was waiting for the provider; show it fresh (its buttons work again if the person comes back)
+  if (sameOrigin(wc.getURL())) wc.reload();
+  const name = provider === "google" ? "Google" : provider === "microsoft" ? "Microsoft" : "single sign-on";
+  if (!win) return;
+  void dialog
+    .showMessageBox(win, {
+      type: "info",
+      buttons: ["OK", "Open the browser again"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "Continue in your browser",
+      detail: `Your web browser opened to sign in with ${name}. When you’re done there, ${PRODUCT} signs you in by itself.`,
+    })
+    .then((r) => {
+      if (r.response === 1 && pendingHandoff?.url === url) void shell.openExternal(url);
+    });
+}
+
+/** connect://auth?code=… came back from the browser: trade code + secret for this app's own session. */
+async function finishBrowserSignIn(code: string) {
+  const p = pendingHandoff;
+  showWindow();
+  // The browser may open the same link twice (page + "Open JD Connect" button): only the first one counts
+  if (!p && Date.now() - lastHandoffAt < 2 * 60_000) return;
+  if (!p || Date.now() - p.at > HANDOFF_WAIT_MS) {
+    pendingHandoff = null;
+    log("sign-in link from the browser, but no sign-in was waiting");
+    if (win) void dialog.showMessageBox(win, { type: "warning", message: "Sign-in didn’t finish", detail: `Start again in ${PRODUCT}: choose Continue with Google, Microsoft or SSO on the sign-in screen.` });
+    return;
+  }
+  pendingHandoff = null; // one try per secret (the server uses the code up either way)
+  lastHandoffAt = Date.now();
+  const id = views.has(p.accountId) ? p.accountId : activeId;
+  if (id !== activeId) switchAccount(id);
+  const wc = views.get(id)?.view.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  // The exchange runs from the account's own page so the new session cookie lands in that account's session
+  if (!sameOrigin(wc.getURL())) await wc.loadURL(new URL("/sign-in", ORIGIN).toString()).catch(() => {});
+  const body = JSON.stringify({ code, secret: p.secret });
+  const js = `fetch("/api/desktop/exchange",{method:"POST",headers:{"content-type":"application/json"},credentials:"include",cache:"no-store",body:${JSON.stringify(body)}}).then(r=>r.status,()=>0)`;
+  const status = await wc.executeJavaScriptInIsolatedWorld(HANDOFF_WORLD, [{ code: js }], true).catch(() => 0);
+  if (status === 200) {
+    void wc.loadURL(new URL(p.next, ORIGIN).toString());
+    return;
+  }
+  log(`browser sign-in hand-off failed (${String(status)})`);
+  if (win)
+    void dialog.showMessageBox(win, {
+      type: "warning",
+      message: "Couldn’t finish signing in",
+      detail: status === 429 ? "Too many tries. Wait a minute, then start again." : `The sign-in link expired or was already used. Start again in ${PRODUCT}: choose Continue with Google, Microsoft or SSO.`,
+    });
 }
 
 // ---------- file preview (PDFs, images) ----------
@@ -416,7 +515,7 @@ function createWindow() {
     y: b?.y,
     minWidth: 780, // stay above the phone layout (768 px) so the rail and title bar always show
     minHeight: 520,
-    title: "Connect",
+    title: PRODUCT,
     show: false,
     backgroundColor: "#0000",
     // Board DMac: traffic lights sit in the rail (the page adds a drag strip and room for them).
@@ -478,7 +577,7 @@ function addAccountView(a: Account, startPath: string, onFirstPaint?: () => void
   setupSession(s);
   const view = new WebContentsView({ webPreferences: webPrefs(a.partition) });
   const wc = view.webContents;
-  const l: Live = { view, unread: 0, ctx: null, title: "Connect", titlebar: null, ready: false };
+  const l: Live = { view, unread: 0, ctx: null, title: PRODUCT, titlebar: null, ready: false };
   views.set(a.id, l);
   guardPage(wc, a.partition, true);
   wc.once("dom-ready", () => {
@@ -570,7 +669,7 @@ function addAnotherAccount() {
   if (!win) createWindow();
   const r = addAccount(accounts);
   if (!r) {
-    void dialog.showMessageBox(win!, { type: "info", message: `Connect can keep up to ${MAX_ACCOUNTS} accounts side by side.`, detail: "Remove one first (right-click it in the accounts strip)." });
+    void dialog.showMessageBox(win!, { type: "info", message: `${PRODUCT} can keep up to ${MAX_ACCOUNTS} accounts side by side.`, detail: "Remove one first (right-click it in the accounts strip)." });
     return;
   }
   accounts = r.list;
@@ -591,7 +690,7 @@ async function removeAccountAsk(id: string) {
     defaultId: 0,
     cancelId: 1,
     message: `Sign out of “${label}” and remove it?`,
-    detail: "Connect signs this account out on this computer and forgets it. Nothing is deleted from Connect itself — you can add it again any time.",
+    detail: `${PRODUCT} signs this account out on this computer and forgets it. Nothing is deleted from Connect itself — you can add it again any time.`,
   });
   if (r.response !== 0) return;
   closeFind(win);
@@ -816,11 +915,11 @@ function refreshTray() {
   if (!tray) return;
   const until = paused() ? new Date(pausedUntil!).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
   const unreadText = unread ? `${unread} unread` : "No unread";
-  tray.setToolTip(`Connect${unread ? ` · ${unread} unread` : ""}${until ? ` · notifications paused until ${until}` : ""}`);
+  tray.setToolTip(`${PRODUCT}${unread ? ` · ${unread} unread` : ""}${until ? ` · notifications paused until ${until}` : ""}`);
   const c = ctx;
   const template: MenuItemConstructorOptions[] = [
     { label: c?.org.name ? `${c.org.name} · ${unreadText}` : unreadText, enabled: false },
-    { label: "Open Connect", accelerator: isMac ? "Cmd+O" : "Ctrl+O", click: showWindow },
+    { label: `Open ${PRODUCT}`, accelerator: isMac ? "Cmd+O" : "Ctrl+O", click: showWindow },
     { type: "separator" },
     ...statusItems(),
     { type: "separator" },
@@ -850,9 +949,9 @@ function refreshTray() {
     { label: "Downloads", click: openDownloads },
     openAtLoginItem(() => { refreshTray(); createMenu(); }),
     // Store copy: Microsoft updates it, so there's never a "Restart to update" (QA S1)
-    ...(updateReady && !isStoreBuild ? [{ type: "separator" as const }, { label: `Restart to update (Connect ${updateReady})`, click: restartToUpdate }] : []),
+    ...(updateReady && !isStoreBuild ? [{ type: "separator" as const }, { label: `Restart to update (${PRODUCT} ${updateReady})`, click: restartToUpdate }] : []),
     { type: "separator" },
-    { label: "Quit Connect", accelerator: isMac ? "Cmd+Q" : "Alt+F4", click: () => { quitting = true; app.quit(); } },
+    { label: `Quit ${PRODUCT}`, accelerator: isMac ? "Cmd+Q" : "Alt+F4", click: () => { quitting = true; app.quit(); } },
   ];
   tray.setContextMenu(Menu.buildFromTemplate(template));
   updateDockMenu(until);
@@ -946,7 +1045,7 @@ function setupJumpList() {
   });
   try {
     app.setUserTasks([
-      task("New message", "new-message", "Start a new message in Connect"),
+      task("New message", "new-message", `Start a new message in ${PRODUCT}`),
       task("Available", "status:available", "Set your status to Available"),
       task("Away", "status:away", "Set your status to Away"),
       task("Do not disturb", "status:dnd", "Set your status to Do not disturb"),
@@ -1003,7 +1102,7 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
   const reply = b.reply && Boolean(chat);
   // With several accounts, say which one it's for (macOS: the line under the title)
   const who = multi() ? labelOf(acc) : "";
-  const title = String(n.title ?? "Connect").slice(0, 120);
+  const title = String(n.title ?? PRODUCT).slice(0, 120);
   const note = new Notification({
     title: who && !isMac ? `${title} · ${who}` : title,
     ...(who && isMac ? { subtitle: who } : {}),
@@ -1051,7 +1150,8 @@ ipcMain.on("connect:notify", (e, raw: unknown) => {
 
 ipcMain.on("connect:title", (e, t: unknown) => {
   if (typeof t !== "string") return;
-  const title = t.slice(0, 200) || "Connect";
+  // The page sends "Connect — #channel"; the window shows the app's name ("JD Connect — #channel")
+  const title = brandTitle(t.slice(0, 200), PRODUCT);
   for (const [id, l] of views)
     if (l.view.webContents === e.sender) {
       l.title = title;
@@ -1160,19 +1260,19 @@ function createMenu() {
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [{
-          label: app.name,
+          label: PRODUCT,
           submenu: [
-            { role: "about" as const },
+            { role: "about" as const, label: `About ${PRODUCT}` },
             { type: "separator" as const },
             { label: "Open at Login", type: "checkbox" as const, checked: openAtLogin(), click: (item: Electron.MenuItem) => { setOpenAtLogin(item.checked); refreshTray(); } },
             { type: "separator" as const },
             { role: "services" as const },
             { type: "separator" as const },
-            { role: "hide" as const },
+            { role: "hide" as const, label: `Hide ${PRODUCT}` },
             { role: "hideOthers" as const },
             { role: "unhide" as const },
             { type: "separator" as const },
-            { role: "quit" as const },
+            { role: "quit" as const, label: `Quit ${PRODUCT}` },
           ],
         }]
       : []),
@@ -1271,7 +1371,7 @@ function setupUpdates() {
     refreshTray();
     // Board DUpdate: the page shows "Connect X is ready" with Restart to update / Later
     views.forEach((l) => l.view.webContents.send("connect:update-ready", { version: info.version }));
-    if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: "Connect update ready", body: `Version ${info.version} installs when you restart Connect.` }).show();
+    if (Notification.isSupported() && !win?.isFocused()) new Notification({ title: `${PRODUCT} update ready`, body: `Version ${info.version} installs when you restart ${PRODUCT}.` }).show();
   });
   autoUpdater.on("error", (err) => {
     log(`update check failed: ${err.message}`);
@@ -1289,11 +1389,14 @@ ipcMain.on("connect:restart-to-update", (e) => {
 
 // ---------- start ----------
 
+app.setAboutPanelOptions({ applicationName: PRODUCT, applicationVersion: app.getVersion(), copyright: "© 2026 JD Fusion", website: ORIGIN });
+
 app.whenReady().then(() => {
   setupSession(session.defaultSession);
   loadAccounts();
   const link = process.argv.find((a) => a.startsWith(`${PROTOCOL}://`));
-  if (link) pendingPath = deepLinkToPath(link);
+  // A sign-in code from the browser can't be used after a restart (its secret was only in memory): just open the app
+  if (link && !handoffCode(link)) pendingPath = deepLinkToPath(link);
   const startAction = actionFromArgv(process.argv); // jump list used while Connect wasn't running
   if (startAction?.type === "new-message") pendingPath = "/chat?new=1";
   createMenu();
@@ -1303,6 +1406,7 @@ app.whenReady().then(() => {
   setupJumpList();
   setupUpdates();
   applySpellLanguages();
+  refreshAutostart(); // Linux: "open at login" points at the new install folder
   setupIdle(); // auto-away from the computer's idle time / screen lock
   setupDownloads(() => win, activePage);
   // macOS / Linux shutdown or restart: same as Windows' session-end above
@@ -1338,7 +1442,7 @@ ipcMain.on("connect:open-status", (e) => {
 ipcMain.handle("connect:save-log", async (e, text: unknown) => {
   if (!isOfflineScreen(e.sender)) return false; // only the offline screen asks (QA P2: any page could open the dialog)
   const body = [
-    `Connect ${app.getVersion()} (desktop) · ${process.platform} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`,
+    `${PRODUCT} ${app.getVersion()} (desktop) · ${process.platform} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`,
     `App: ${ORIGIN}`,
     "",
     typeof text === "string" ? text.slice(0, 5000) : "",
@@ -1347,7 +1451,7 @@ ipcMain.handle("connect:save-log", async (e, text: unknown) => {
     ...logLines,
   ].join("\n");
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  const opts = { title: "Save Connect log", defaultPath: path.join(app.getPath("downloads"), `connect-log-${stamp}.txt`), filters: [{ name: "Text", extensions: ["txt"] }] };
+  const opts = { title: `Save ${PRODUCT} log`, defaultPath: path.join(app.getPath("downloads"), `connect-log-${stamp}.txt`), filters: [{ name: "Text", extensions: ["txt"] }] };
   const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (r.canceled || !r.filePath) return false;
   fs.writeFileSync(r.filePath, body);

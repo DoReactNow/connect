@@ -4,7 +4,13 @@
 # one app and Connect's notifications showed the JD icon. Windows keeps its old install ID (nsis.guid) so installed
 # copies still update in place.
 appId: in.jdconnect.app.desktop
-productName: Connect
+# Name people see (0.4.0, Amit 2026-12-10): "JD Connect", same as the phone app and the Microsoft Store listing.
+# The program file stays Connect.exe (Linux: connect) on purpose: the installer upgrades the old install in place
+# only while that file name is the same, and the Start-menu / desktop shortcuts, "open at login" and connect://
+# links all point at it. main.ts keeps the app's internal name "Connect" so settings, sign-ins and the macOS
+# keychain key (cookie encryption) stay where they were.
+productName: JD Connect
+executableName: Connect
 copyright: Copyright © 2026 JD Fusion
 directories:
   output: release
@@ -30,7 +36,7 @@ electronFuses:
   grantFileProtocolExtraPrivileges: true
   resetAdHocDarwinSignature: true # unsigned Mac test builds: re-sign ad hoc after flipping fuses so macOS still opens it
 protocols:
-  - name: Connect
+  - name: JD Connect
     schemes: [connect]
 mac:
   category: public.app-category.business
@@ -59,7 +65,7 @@ win:
 # (APPX_IDENTITY_NAME, APPX_PUBLISHER, APPX_PUBLISHER_DISPLAY_NAME = GitHub variables, from Partner Center →
 # Product identity). The Store copy updates through the Store; main.ts switches its own updater off there.
 appx:
-  displayName: JD Connect # the Store / Start menu name (same as the phone apps); the app itself still says "Connect"
+  displayName: JD Connect # the Store / Start menu name (same as the phone apps and the app itself since 0.4.0)
   applicationId: Connect
   backgroundColor: "#5B4FE9" # tokens brand
   languages: [en-IN, en-US]
@@ -77,7 +83,7 @@ linux:
   category: Network;Chat;Office
   maintainer: JD Fusion
   synopsis: Team chat, tasks and leads
-  artifactName: Connect-${version}-${arch}.${ext}
+  artifactName: JD-Connect-${version}-${arch}.${ext}
   icon: build/icon.png
 deb:
   packageName: connect-desktop
@@ -85,8 +91,13 @@ nsis:
   guid: d055344f-2719-515c-b01b-fad5c5078c43 # = the install ID derived from the old appId; keep, or Windows installs a second copy
   oneClick: true
   perMachine: false
-  include: build/installer.nsh # uninstall: removes connect:// and "Open at login" registry entries (QA S9)
-  artifactName: Connect-Setup-${version}.${ext}
+  # Uninstall: removes connect:// and "Open at login" registry entries (QA S9). Update: tidies old "Connect" shortcuts.
+  include: build/installer.nsh
+  # Shortcuts are named "JD Connect"; on an update electron-builder renames the old "Connect" shortcuts (same
+  # Connect.exe), and build/installer.nsh tidies up any old "Connect" shortcut that couldn't be renamed.
+  shortcutName: JD Connect
+  # No spaces in the file name (update feed, download links). Was Connect-Setup-<version>.exe up to 0.3.5.
+  artifactName: JD-Connect-Setup-${version}.${ext}
 # Auto-update feed. Placeholder: a static folder served from the VPS (Amit to confirm the host).
 publish:
   provider: generic

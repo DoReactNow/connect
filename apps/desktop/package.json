@@ -1,15 +1,15 @@
 {
   "name": "@connect/desktop",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "private": true,
-  "description": "Connect for macOS and Windows — a small Electron shell around app.jdconnect.in",
+  "description": "JD Connect for macOS and Windows — a small Electron shell around app.jdconnect.in",
   "author": "JD Fusion",
   "homepage": "https://app.jdconnect.in",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/copy-tokens.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test test/links.test.cjs test/badge.test.cjs test/accounts.test.cjs test/policy.test.cjs",
+    "test": "tsc -p tsconfig.json && node --test test/links.test.cjs test/badge.test.cjs test/accounts.test.cjs test/policy.test.cjs test/handoff.test.cjs",
     "start": "pnpm build && electron .",
     "open:local": "pnpm build && CONNECT_URL=http://localhost:3000 electron .",
     "dist:mac": "pnpm build && electron-builder --mac --publish never",

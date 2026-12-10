@@ -57,3 +57,16 @@ export function filenameFromDisposition(v: string | null | undefined): string | 
   const plain = /filename\s*=\s*"?([^";]+)"?/.exec(v);
   return plain ? plain[1]!.trim().slice(0, 200) || null : null;
 }
+
+/**
+ * Window title: the web page says "Connect — #channel"; the desktop app is called "JD Connect" (0.4.0), so the
+ * leading app name is swapped. Other titles stay as they are; an empty one becomes the app's name.
+ */
+export function brandTitle(title: string, product: string): string {
+  const t = title.trim();
+  if (!t) return product;
+  if (t === product || t.startsWith(`${product} `)) return t;
+  if (t === "Connect") return product;
+  const m = /^Connect(\s+[—–|·-]\s+.*)$/.exec(t);
+  return m ? `${product}${m[1]}` : t;
+}
