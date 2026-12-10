@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import type { ChatMessagePayload } from "@connect/shared";
 import { cancelReminderAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
 import { ForwardModal } from "./forward-modal";
@@ -27,6 +28,12 @@ import { canPreview, FilePreview } from "./file-preview";
 import { canQuoteWebMessage, clampContextMenuPosition, quotePreviewForWeb, shouldOpenMenuUpward, toolbarPlacement } from "./message-actions-helper";
 
 const QUICK = QUICK_REACTIONS.slice(0, 4); // shared with the phone: packages/shared/src/reactions.ts
+
+const bodyZoom = () => (typeof document === "undefined" ? 1 : parseFloat(getComputedStyle(document.body).zoom || "1") || 1);
+const viewportSize = () => ({
+  w: document.documentElement.clientWidth || window.innerWidth,
+  h: document.documentElement.clientHeight || window.innerHeight,
+});
 
 /** The message under the mouse / keyboard focus — the conversation's **T** shortcut creates a task from it. */
 export const hoveredMessage: { current: ChatMessagePayload | null } = { current: null };
@@ -132,23 +139,24 @@ export function MessageItem({
   const [nearTop, setNearTop] = useState(false);
   const [besideFits, setBesideFits] = useState(true);
   const [pickerUp, setPickerUp] = useState(false);
-  const [contextPos, setContextPos] = useState<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [contextPos, setContextPos] = useState<{ x: number; y: number; left: number; top: number; maxHeight: number } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const contextRef = useRef<HTMLDivElement>(null);
   const syncPlacement = () => {
     const row = rowRef.current;
     if (!row) return;
+    const zoom = bodyZoom();
     const rect = row.getBoundingClientRect();
     const scroller = row.closest(".overflow-y-auto");
     const scrollerTop = scroller ? scroller.getBoundingClientRect().top : 0;
     setNearTop(rect.top - scrollerTop < 28);
     const box = document.querySelector("[data-composer]")?.getBoundingClientRect();
-    const floor = box ? box.top : window.innerHeight;
+    const floor = box ? box.top : viewportSize().h;
     setPickerUp(floor - rect.bottom < 340);
     const up = shouldOpenMenuUpward(floor - rect.bottom, rect.top - scrollerTop, 480);
     setMoreUp(up);
-    setMenuMax(Math.max(160, Math.floor(up ? rect.top - 12 : floor - rect.bottom - 12)));
+    setMenuMax(Math.max(160, Math.floor((up ? rect.top - 12 : floor - rect.bottom - 12) / zoom)));
     const bubble = bubbleRef.current?.getBoundingClientRect();
     if (bubble) {
       const free = m.authorId === me.id ? bubble.left - rect.left : rect.right - bubble.right;
@@ -160,10 +168,13 @@ export function MessageItem({
   const [myReminder, setMyReminder] = useState<{ id: string; label: string } | null | undefined>(undefined);
   useLayoutEffect(() => {
     if (!contextPos || !contextRef.current) return;
+    const zoom = bodyZoom();
+    const { w, h } = viewportSize();
     const rect = contextRef.current.getBoundingClientRect();
-    const clamped = clampContextMenuPosition(contextPos.x, contextPos.y, window.innerWidth, window.innerHeight, rect.width, rect.height);
-    if (clamped.left !== contextPos.left || clamped.top !== contextPos.top) {
-      setContextPos((prev) => (prev ? { ...prev, ...clamped } : prev));
+    const clamped = clampContextMenuPosition(contextPos.x, contextPos.y, w, h, rect.width, rect.height, 12, zoom);
+    const maxHeight = Math.max(120, Math.floor((h - 24) / zoom));
+    if (clamped.left !== contextPos.left || clamped.top !== contextPos.top || maxHeight !== contextPos.maxHeight) {
+      setContextPos((prev) => (prev ? { ...prev, ...clamped, maxHeight } : prev));
     }
   }, [contextPos, remindView, myReminder]);
   const [custom, setCustom] = useState("");
@@ -521,7 +532,14 @@ export function MessageItem({
         syncPlacement();
         setMore(false);
         setPicker(false);
-        setContextPos({ x: e.clientX, y: e.clientY, ...clampContextMenuPosition(e.clientX, e.clientY, window.innerWidth, window.innerHeight, 240, 520) });
+        const zoom = bodyZoom();
+        const { w, h } = viewportSize();
+        setContextPos({
+          x: e.clientX,
+          y: e.clientY,
+          maxHeight: Math.max(120, Math.floor((h - 24) / zoom)),
+          ...clampContextMenuPosition(e.clientX, e.clientY, w, h, 240 * zoom, 520 * zoom, 12, zoom),
+        });
       }}
       className={`group relative mx-[-8px] flex gap-3 rounded-xl px-2 outline-none focus-visible:ring-2 focus-visible:ring-brand ${compact ? "py-0.5" : "pt-1.5 pb-0.5"} ${highlight ? "bg-warn-tint/60" : ""}`}
     >
@@ -623,15 +641,16 @@ export function MessageItem({
           <Icon name="more" size={16} />
         </button>
       )}
-      {contextPos && !m.deletedAt && !pending && !editing && (
+      {contextPos && !m.deletedAt && !pending && !editing && typeof document !== "undefined" && createPortal(
         <div
           ref={contextRef}
           role="menu"
-          style={{ left: contextPos.left, top: contextPos.top }}
-          className={`fixed z-50 max-h-[calc(100vh-24px)] overflow-y-auto ${remindView ? "w-[260px]" : "w-[240px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`}
+          style={{ left: contextPos.left, top: contextPos.top, maxHeight: contextPos.maxHeight }}
+          className={`fixed z-50 overflow-y-auto ${remindView ? "w-[260px]" : "w-[240px]"} rounded-xl border border-border bg-raised p-1 shadow-overlay`}
         >
           {menuContent(true)}
-        </div>
+        </div>,
+        document.body,
       )}
       {history && <EditHistory messageId={m.id} onClose={() => setHistory(false)} />}
       {previewAt !== null && <FilePreview files={m.attachments} start={previewAt} onClose={() => setPreviewAt(null)} />}

@@ -35,12 +35,14 @@ export function clampContextMenuPosition(
   menuW: number,
   menuH: number,
   margin = 12,
+  zoom = 1,
 ): { left: number; top: number } {
+  const z = zoom > 0 ? zoom : 1;
   const maxLeft = Math.max(margin, viewportW - menuW - margin);
   const maxTop = Math.max(margin, viewportH - menuH - margin);
   return {
-    left: Math.min(Math.max(margin, clientX), maxLeft),
-    top: Math.min(Math.max(margin, clientY), maxTop),
+    left: Math.min(Math.max(margin, clientX), maxLeft) / z,
+    top: Math.min(Math.max(margin, clientY), maxTop) / z,
   };
 }
 

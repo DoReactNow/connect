@@ -47,6 +47,10 @@ describe("web message-actions-helper", () => {
     // Menu taller than viewport clamps to top margin (12) so max-height scroll stays fully visible
     assert.deepEqual(clampContextMenuPosition(100, 450, 1200, 500, 240, 540), { left: 100, top: 12 });
     assert.deepEqual(clampContextMenuPosition(-10, -5, 1200, 800, 230, 320), { left: 12, top: 12 });
+    // Accounts for body CSS zoom (e.g. Text size = Large -> 1.12) so rendered box stays inside viewport
+    const zoomed = clampContextMenuPosition(1300, 720, 1366, 768, 240 * 1.12, 500 * 1.12, 12, 1.12);
+    assert.ok(zoomed.left * 1.12 + 240 * 1.12 <= 1366 - 12 + 1e-6);
+    assert.ok(zoomed.top * 1.12 + 500 * 1.12 <= 768 - 12 + 1e-6);
   });
 
   it("opens dropdown menu upward whenever space below cannot fit menu height and space above is larger", () => {
