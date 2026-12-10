@@ -15,11 +15,11 @@ of the unsigned `Connect-Setup-0.3.5.exe` goes away. No code-signing certificate
 - **Visibility (suggested, not yet confirmed):** "hidden, link only" during the office trial; make it public at launch.
 
 ## Steps
-1. **Amit: create the developer account and reserve the name.** *In progress.* Account details submitted
+1. **Amit: create the developer account and reserve the name.** *Done 2026-12-10: "JD Connect" reserved (MSIX or PWA app, in draft).* Account details submitted
    2026-12-10. **Waiting for Microsoft's company check** ("Mandatory due diligence: Checking", up to 2 working days;
    Microsoft emails contact@testorithm.com and may ask for company documents). After that: partner.microsoft.com/dashboard
    → Apps and games → + New product → MSIX or PWA app → "JD Connect" → Reserve product name.
-2. **Amit: send three values to Claude.** Partner Center → the app → Product management → **Product identity**:
+2. **Amit: send three values to Claude.** *Next.* Partner Center → the app → Product management → **Product identity**:
    `Package/Identity/Name`, `Package/Identity/Publisher` (CN=…), `Package/Properties/PublisherDisplayName`.
 3. **Claude: build the Store package (MSIX / appx).**
    - In `apps/desktop/electron-builder.yml`, add an `appx` target with those three values (identityName, publisher,

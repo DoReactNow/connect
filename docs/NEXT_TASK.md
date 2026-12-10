@@ -1,7 +1,7 @@
 # In progress (2026-12-10): Windows app on the Microsoft Store
 
-Next: `docs/MICROSOFT_STORE.md`, step 1. Waiting for Microsoft's company check on the Testorithm Partner Center account.
-Then Amit reserves the name "JD Connect" and sends the three Product identity values. Latest phone builds: 1.0.0 (5),
+Next: `docs/MICROSOFT_STORE.md`, step 2. Account verified and "JD Connect" reserved (2026-12-10); Amit sends the
+three Product identity values. Latest phone builds: 1.0.0 (5),
 named "JD Connect", on TestFlight; Android `builds/Connect-1.0.0-5.apk`.
 
 # Now: office trial (2026-11-26 → about 2026-12-26), then the public launch
