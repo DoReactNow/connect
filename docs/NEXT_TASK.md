@@ -1,6 +1,7 @@
 # In progress (2026-12-10): Windows app on the Microsoft Store
 
-Next: `docs/MICROSOFT_STORE.md`, step 4 (listing + upload `builds/Connect-Store-0.4.0-x64.appx`). Steps 1–3 done 2026-12-10. Latest phone builds: 1.0.0 (5),
+Next: `docs/MICROSOFT_STORE.md`, step 5: submitted for certification 2026-12-10, waiting for Microsoft (1–3 working days).
+Then step 6 (office installs from https://apps.microsoft.com/detail/9P1LG3KTDL80) and remove the reviewer login. Latest phone builds: 1.0.0 (5),
 named "JD Connect", on TestFlight; Android `builds/Connect-1.0.0-5.apk`.
 
 # Now: office trial (2026-11-26 → about 2026-12-26), then the public launch

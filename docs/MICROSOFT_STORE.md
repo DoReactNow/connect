@@ -45,7 +45,7 @@ of the unsigned `Connect-Setup-0.3.5.exe` goes away. No code-signing certificate
    - **Age rating:** everyone. **Price:** free.
    - **Full-trust note:** answer Microsoft's question about the `runFullTrust` capability. Every Electron desktop app
      needs it. Suggested wording: "Desktop app that needs to show notifications and open links."
-5. **Amit: submit.** Microsoft's certification takes about 1–3 working days.
+5. **Amit: submit.** *Submitted 2026-12-10; waiting for Microsoft's certification.* Microsoft's certification takes about 1–3 working days.
 6. **Office:** uninstall the old `.exe` version first (otherwise there are two copies), then install from the Store link.
 
 ## Store listing text (English (India)), ready to paste
