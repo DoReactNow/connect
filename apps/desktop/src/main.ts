@@ -15,7 +15,7 @@
  * App URL: https://app.jdconnect.in; when run from the source folder (not installed) CONNECT_URL env or --url=
  * (open:local = http://localhost:3000). policy.ts holds the small testable rules (links, permissions, offline wait).
  */
-import { app, BrowserWindow, Menu, Notification, powerMonitor, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
+import { app, BrowserWindow, net, Menu, Notification, powerMonitor, Tray, WebContentsView, dialog, nativeImage, nativeTheme, ipcMain, shell, session, screen, type MenuItemConstructorOptions, type NativeImage, type Session, type WebContents } from "electron";
 import { autoUpdater } from "electron-updater";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,6 +26,7 @@ import { ACTION_ARG, actionFromArgv, chatTarget, notificationButtons, taskKey, t
 import { accountLabel, addAccount, badgeSum, initials, MAX_ACCOUNTS, moveAccount, normalizeAccounts, pickActive, removeAccount, renameAccount, setAccountOrg, type Account } from "./accounts";
 import { appUrlFrom, navigationFor, offlineWait, permissionAllowed, windowStateToSave, type WindowState } from "./policy";
 import { challengeOf, handoffCode, handoffUrl, HANDOFF_WAIT_MS, newSecret, nextFrom, providerFor, type Provider } from "./handoff";
+import { describeError, pageUrl, ReportGate, reportBody, reportKey, type DesktopReport } from "./report";
 import { badgeText, blank, drawCountBadge, drawDot, fillCircle, GREY, RED, recolor, type Bitmap, type RGB } from "./badge";
 import { applySpellLanguages, attachContextMenu, closeFind, isStoreBuild, onDownloadStart, openAtLogin, openAtLoginItem, openDownloads, openFind, readSettings, refreshAutostart, registerSession, setOpenAtLogin, setupDownloads, setupIdle, spellMenu, startedHidden, writeSettings } from "./extras";
 
@@ -112,6 +113,43 @@ function loadAccounts() {
   accounts = normalizeAccounts(s.accounts);
   activeId = pickActive(accounts, s.activeAccount);
 }
+
+// ---------- crash reports (report.ts → <origin>/api/client-errors) ----------
+
+const reportGate = new ReportGate(); // same error once per 10 minutes, at most 20 an hour
+const waitingReports: DesktopReport[] = []; // before the app is ready (net needs it)
+/** Fire and forget: never throws, never waits. Installed copies only (a copy run from the source folder is testing). */
+function report(r: DesktopReport) {
+  try {
+    if (!app.isPackaged && process.env.CONNECT_REPORT_ERRORS !== "1") return;
+    if (!reportGate.allow(reportKey(r))) return;
+    if (!app.isReady()) {
+      if (waitingReports.length < 5) waitingReports.push(r);
+      return;
+    }
+    const body = JSON.stringify(reportBody(r, app.getVersion(), `${process.platform} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`));
+    void net.fetch(new URL("/api/client-errors", ORIGIN).toString(), { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
+  } catch {}
+}
+function sendWaitingReports() {
+  for (const r of waitingReports.splice(0)) {
+    try {
+      const body = JSON.stringify(reportBody(r, app.getVersion(), `${process.platform} ${os.release()} ${process.arch} · Electron ${process.versions.electron}`));
+      void net.fetch(new URL("/api/client-errors", ORIGIN).toString(), { method: "POST", headers: { "content-type": "application/json" }, body }).catch(() => {});
+    } catch {}
+  }
+}
+// Errors in the app's own code: write them down and report them instead of Electron's error box
+process.on("uncaughtException", (err) => {
+  const d = describeError(err);
+  try { log(`error: ${d.message}`); } catch {}
+  report({ kind: "uncaughtException", ...d });
+});
+process.on("unhandledRejection", (reason) => {
+  const d = describeError(reason);
+  try { log(`unhandled promise: ${d.message}`); } catch {}
+  report({ kind: "unhandledRejection", ...d });
+});
 
 /** Recent problems, for "Share logs" on the offline screen. */
 const logLines: string[] = [];
@@ -261,6 +299,7 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
   wc.on("render-process-gone", (_e, d) => {
     log(`page stopped: ${d.reason} (${d.exitCode})`);
     if (d.reason === "clean-exit" || wc.isDestroyed()) return;
+    report({ kind: "render-process-gone", message: `Page stopped: ${d.reason}`, url: pageUrl(wc.getURL()), extra: { reason: d.reason, exitCode: d.exitCode } });
     const now = Date.now();
     while (crashes.length && now - crashes[0]! > 60_000) crashes.shift();
     crashes.push(now);
@@ -273,6 +312,7 @@ function guardPage(wc: WebContents, partition: string, isMainView: boolean) {
   wc.on("unresponsive", () => {
     if (hang) return;
     log("page not responding");
+    report({ kind: "unresponsive", message: "Page not responding", url: pageUrl(wc.getURL()) });
     hang = new AbortController();
     const owner = isMainView ? win : BrowserWindow.fromWebContents(wc);
     const opts: Electron.MessageBoxOptions = {
@@ -1392,6 +1432,7 @@ ipcMain.on("connect:restart-to-update", (e) => {
 app.setAboutPanelOptions({ applicationName: PRODUCT, applicationVersion: app.getVersion(), copyright: "© 2026 JD Fusion", website: ORIGIN });
 
 app.whenReady().then(() => {
+  sendWaitingReports();
   setupSession(session.defaultSession);
   loadAccounts();
   const link = process.argv.find((a) => a.startsWith(`${PROTOCOL}://`));
