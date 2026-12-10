@@ -1,5 +1,18 @@
 # What's waiting on Amit
 
+## After the full-platform QA (2026-12-10) — all fixes live (web e3e6ef7, desktop JD Connect 0.4.0, phone OTA ff727400)
+- **Google / Microsoft sign-in:** create the keys → `docs/SOCIAL_SIGN_IN_SETUP.md` (≈20 min), then Actions → Deploy → Run workflow.
+- **Microsoft Store:** GitHub variables `APPX_IDENTITY_NAME`, `APPX_PUBLISHER`, `APPX_PUBLISHER_DISPLAY_NAME` (Partner Center →
+  Product identity) → the Store package builds in "Desktop app" runs (download "Store-package-…"). Reviewer login: ask Claude.
+- **Privacy / support contact:** GitHub variables `LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL` (all stores require them).
+- **Desktop update approval:** GitHub → Settings → Environments → `desktop-release` → add yourself as required reviewer.
+- **Phone build 1.1.0** (native): removes the unused microphone permission, adds phone numbers to the privacy details,
+  safer update channels, new sign-in return address. JS fixes already reached phones over the air.
+- **Errors:** new owner-only page `/platform/errors` (website, phone, desktop and server errors).
+- **Public website:** app.jdconnect.in now shows a public site to signed-out visitors (`/`, `/download`, `/security`,
+  `/contact`). Phone apps show "coming soon" — switch them on in `apps/web/src/lib/site/config.ts` (APPS) when live.
+- Decided not to do now: off-site backups, bigger file limit, night-shift quiet hours.
+
 ## Office trial (from 2026-11-26, about a month) — before the public launch
 Decision: the whole office uses Connect for ~1 month first; the public launch (`docs/PUBLIC_LAUNCH.md`) comes after.
 Built and live 2026-11-26 (late): unopened-lead highlight + "New for you", Leads filters redesign, delete channel/group,
