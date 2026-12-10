@@ -1,0 +1,20 @@
+# Connect is a private workspace: only the public pages may be crawled.
+# Keep in step with PUBLIC_PAGES in src/lib/site/config.ts (also used by /sitemap.xml).
+User-agent: *
+Allow: /$
+Allow: /download
+Allow: /security
+Allow: /contact
+Allow: /privacy
+Allow: /terms
+Allow: /support
+Allow: /delete-account
+Allow: /sign-in
+Allow: /sign-up
+Allow: /opengraph-image
+Allow: /site/
+Allow: /_next/static/
+Allow: /_next/image
+Disallow: /
+
+Sitemap: https://app.jdconnect.in/sitemap.xml
