@@ -1,4 +1,6 @@
-:root {
+:root,
+[data-theme="light"] {
+  color-scheme: light;
   --c-bg: #F4F6FA;
   --c-surface: #FFFFFF;
   --c-raised: #FFFFFF;
@@ -41,6 +43,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --c-bg: #0F1218;
   --c-surface: #171B23;
   --c-raised: #1E2330;

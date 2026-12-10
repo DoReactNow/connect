@@ -17,6 +17,16 @@ body {
 /* Keyboard focus ring for buttons/links; a component can turn it off (e.g. the message box, which highlights itself). */
 @layer base {
   :focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+  /* Keep scrollbars hidden until the cursor is over that scrollable panel (prevents permanent tracks on Linux/Windows). */
+  @media (hover: hover) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+    *:hover {
+      scrollbar-color: color-mix(in srgb, var(--c-muted) 42%, transparent) transparent;
+    }
+  }
 }
 .tnum { font-variant-numeric: tabular-nums; }
 
