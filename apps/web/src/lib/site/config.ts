@@ -1,0 +1,26 @@
+/**
+ * The public website's settings in one place.
+ *
+ * Apps: to switch a "coming soon" app to live, set `live: true` and its `href` (the store link). Amit tells us when
+ * the App Store / Google Play / Microsoft Store / Mac builds are live — only this object needs to change.
+ */
+export const SITE_URL = "https://app.jdconnect.in";
+
+/** Where the desktop update feed lives (apps/web/src/app/desktop/updates/[file]/route.ts serves it). */
+export const DESKTOP_UPDATES_PATH = "/desktop/updates";
+
+export type AppLink = { name: string; detail: string; live: boolean; href: string | null };
+
+export const APPS = {
+  windows: { name: "Windows", detail: "Windows 10 and 11, 64-bit", live: true, href: "/download" },
+  microsoftStore: { name: "Microsoft Store", detail: "Windows 10 and 11", live: false, href: null },
+  web: { name: "Web", detail: "Chrome, Edge, Safari or Firefox", live: true, href: "/sign-in" },
+  mac: { name: "Mac", detail: "macOS", live: false, href: null },
+  iphone: { name: "iPhone", detail: "App Store", live: false, href: null },
+  android: { name: "Android", detail: "Google Play", live: false, href: null },
+} satisfies Record<string, AppLink>;
+
+/** Public pages: listed in app/sitemap.ts and allowed in public/robots.txt (keep the two in step). */
+export const PUBLIC_PAGES = ["/", "/download", "/security", "/contact", "/support", "/privacy", "/terms", "/delete-account", "/sign-up", "/sign-in"] as const;
+
+export const supportEmail = () => process.env.SUPPORT_EMAIL?.trim() || null;
