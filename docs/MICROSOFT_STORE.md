@@ -44,3 +44,36 @@ of the unsigned `Connect-Setup-0.3.5.exe` goes away. No code-signing certificate
      needs it. Suggested wording: "Desktop app that needs to show notifications and open links."
 5. **Amit: submit.** Microsoft's certification takes about 1–3 working days.
 6. **Office:** uninstall the old `.exe` version first (otherwise there are two copies), then install from the Store link.
+
+## Store listing text (English (India)), ready to paste
+
+**Description:**
+
+JD Connect brings your team's chat, tasks and customer leads together in one desktop app.
+
+• Chat: channels, direct messages, group chats, threads, reactions, files and photos.
+• Leads: new enquiries from your websites arrive instantly, with a reply timer, call notes, status updates and automatic hand-over if nobody replies in time.
+• Tasks: projects, My Tasks, quick add ("Call Sarah @Ravi tomorrow 10am"), reviews, reminders and due dates in your own time zone.
+• Built for the desktop: real Windows notifications with Reply, Open and Mark read buttons; a tray icon with unread count; several work accounts side by side; open at login; downloads and find-in-page.
+
+JD Connect is for organisations that use app.jdconnect.in. Your company admin invites you; sign in with your work email, Google or Microsoft.
+
+**Product features** (one per line):
+- Team chat with channels, direct messages and threads
+- Customer leads with reply timer and automatic hand-over
+- Tasks and projects with reminders and reviews
+- Windows notifications you can reply to
+- Several work accounts in one app
+- Light and dark mode
+
+**Search terms:** team chat, tasks, leads, crm, office, messaging, sales
+
+**Copyright and trademark info:** © 2026 JD Fusion
+
+**Developed by:** Testorithm
+
+**Screenshots** (1920×1080, demo data, no real customers): `store/screenshots/windows/` 1-chat, 2-leads, 3-tasks, 4-home.
+Captions: "Chat with your team", "Every lead, with a reply timer", "Tasks and projects", "Your day at a glance".
+
+**Notes for certification** (Submission options):
+JD Connect is the desktop app for app.jdconnect.in, a team chat, task and customer-lead service for businesses. It needs runFullTrust because it is an Electron desktop app: it shows Windows notifications with reply buttons, keeps a tray icon, supports several accounts and can start at login (off by default). Accounts are created by an organisation's admin. Test account: <reviewer email> / <password> (organisation "Review").
