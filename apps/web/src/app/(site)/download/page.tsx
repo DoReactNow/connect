@@ -11,8 +11,8 @@ import { latestWindowsRelease } from "@/lib/site/release";
 export const revalidate = 300; // latest.yml is read again at most every 5 minutes
 
 export const metadata = siteMeta({
-  title: "Download Connect for Windows",
-  description: "Download the Connect desktop app for Windows 10 and 11 (64-bit). It updates itself. Mac, iPhone and Android apps are coming soon.",
+  title: "Download JD Connect for Windows",
+  description: "Download the JD Connect desktop app for Windows 10 and 11 (64-bit). It updates itself. Mac, iPhone and Android apps are coming soon.",
   path: "/download",
 });
 
@@ -26,7 +26,7 @@ export default async function DownloadPage() {
         <div className="site-wrap relative grid gap-12 pb-20 pt-14 sm:pt-20 lg:grid-cols-[1.1fr_1fr] lg:items-center">
           <div data-enter>
             <p className="text-[13px] font-bold uppercase tracking-[.08em] text-brand-text">Desktop app</p>
-            <h1 id="dl-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Download Connect for Windows</h1>
+            <h1 id="dl-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Download JD Connect for Windows</h1>
             <p className="mt-5 max-w-[560px] text-[18px] leading-7 text-text2">Chat, tasks and leads in their own window, with a badge for unread messages and updates that install themselves.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               {release ? (
@@ -60,7 +60,7 @@ export default async function DownloadPage() {
             </div>
             <ol className="mt-5 flex flex-col gap-2 text-[14.5px] leading-6">
               <li className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">1</span>Click <b>More info</b>.</li>
-              <li className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">2</span>Check the app is <b>Connect</b>, then click <b>Run anyway</b>.</li>
+              <li className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">2</span>Check the app is <b>JD Connect</b>, then click <b>Run anyway</b>.</li>
             </ol>
             <p className="mt-4 text-[13px] text-muted">The Microsoft Store version, coming soon, won&apos;t show this message.</p>
           </div>
@@ -86,7 +86,7 @@ export default async function DownloadPage() {
           </div>
           <div>
             <h2 className="text-[28px] font-extrabold tracking-[-.02em]">Microsoft Store</h2>
-            <p className="mt-4 text-[15px] leading-7 text-text2">Connect is on its way to the Microsoft Store, where Windows installs and updates it for you. {APPS.microsoftStore.live && APPS.microsoftStore.href ? <a href={APPS.microsoftStore.href} className="font-semibold text-brand-text"><span className="site-link">Get it from Microsoft</span></a> : "Until then, use the download above."}</p>
+            <p className="mt-4 text-[15px] leading-7 text-text2">JD Connect is on its way to the Microsoft Store, where Windows installs and updates it for you. {APPS.microsoftStore.live && APPS.microsoftStore.href ? <a href={APPS.microsoftStore.href} className="font-semibold text-brand-text"><span className="site-link">Get it from Microsoft</span></a> : "Until then, use the download above."}</p>
           </div>
         </div>
       </section>
