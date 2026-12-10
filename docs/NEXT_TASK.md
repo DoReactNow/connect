@@ -1,7 +1,6 @@
 # In progress (2026-12-10): Windows app on the Microsoft Store
 
-Next: `docs/MICROSOFT_STORE.md`, step 2. Account verified and "JD Connect" reserved (2026-12-10); Amit sends the
-three Product identity values. Latest phone builds: 1.0.0 (5),
+Next: `docs/MICROSOFT_STORE.md`, step 4 (listing + upload `builds/Connect-Store-0.4.0-x64.appx`). Steps 1–3 done 2026-12-10. Latest phone builds: 1.0.0 (5),
 named "JD Connect", on TestFlight; Android `builds/Connect-1.0.0-5.apk`.
 
 # Now: office trial (2026-11-26 → about 2026-12-26), then the public launch

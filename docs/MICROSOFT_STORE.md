@@ -19,9 +19,14 @@ of the unsigned `Connect-Setup-0.3.5.exe` goes away. No code-signing certificate
    2026-12-10. **Waiting for Microsoft's company check** ("Mandatory due diligence: Checking", up to 2 working days;
    Microsoft emails contact@testorithm.com and may ask for company documents). After that: partner.microsoft.com/dashboard
    → Apps and games → + New product → MSIX or PWA app → "JD Connect" → Reserve product name.
-2. **Amit: send three values to Claude.** *Next.* Partner Center → the app → Product management → **Product identity**:
+2. **Amit: send three values to Claude.** *Done 2026-12-10: set as GitHub variables APPX_IDENTITY_NAME=Testorithm.JDConnect,
+   APPX_PUBLISHER=CN=A8F61F51-3D80-40D5-AE9D-3492D52EE113, APPX_PUBLISHER_DISPLAY_NAME=Testorithm. Store ID 9P1LG3KTDL80
+   (https://apps.microsoft.com/detail/9P1LG3KTDL80).* Partner Center → the app → Product management → **Product identity**:
    `Package/Identity/Name`, `Package/Identity/Publisher` (CN=…), `Package/Properties/PublisherDisplayName`.
-3. **Claude: build the Store package (MSIX / appx).**
+3. **Claude: build the Store package (MSIX / appx).** *Done 2026-12-10: `builds/Connect-Store-0.4.0-x64.appx` (GitHub run
+   48591919357, run on a side branch so the update server wasn't touched; manifest checked: identity, JD Connect,
+   connect://, startup task off). Built by `pnpm dist:appx` (scripts/dist-appx.cjs); main.ts skips its updater when
+   `process.windowsStore`. Next: step 4.*
    - In `apps/desktop/electron-builder.yml`, add an `appx` target with those three values (identityName, publisher,
      publisherDisplayName), displayName "JD Connect", and the Store tile images made from `build/icon.png`.
    - The Store copy updates through the Store, so `electron-updater` in `apps/desktop/src/main.ts` (around line 1158)
