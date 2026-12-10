@@ -179,10 +179,29 @@ export function health(service: ServiceName, version = process.env.APP_VERSION ?
   return { ok: true, service, version, time: new Date().toISOString() };
 }
 
-/** One JSON line per error so `docker logs` can be searched (error logging for Phase 0). */
+/** Where logError also sends errors (the web app and worker store them in client_errors as "server"). */
+export type ErrorSink = (service: ServiceName, message: string, err?: unknown, extra?: Record<string, unknown>) => unknown;
+// On globalThis: Next.js may load this module more than once per process (instrumentation vs. routes).
+const sinkHolder = globalThis as unknown as { __connectErrorSink?: ErrorSink | null; __connectInSink?: boolean };
+export function setErrorSink(sink: ErrorSink | null) {
+  sinkHolder.__connectErrorSink = sink;
+}
+
+/** One JSON line per error so `docker logs` can be searched (error logging for Phase 0). Also stored for /platform/errors. */
 export function logError(service: ServiceName, message: string, err?: unknown, extra?: Record<string, unknown>) {
   const e = err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : err;
   console.error(JSON.stringify({ level: "error", service, message, error: e, ...extra, time: new Date().toISOString() }));
+  const sink = sinkHolder.__connectErrorSink;
+  if (!sink || sinkHolder.__connectInSink) return; // never recurse (an error while storing an error)
+  sinkHolder.__connectInSink = true;
+  try {
+    const r = sink(service, message, err, extra);
+    if (r && typeof (r as Promise<unknown>).catch === "function") (r as Promise<unknown>).catch(() => {});
+  } catch {
+    // best effort: reporting must never throw
+  } finally {
+    sinkHolder.__connectInSink = false;
+  }
 }
 
 export function installCrashLogging(service: ServiceName) {

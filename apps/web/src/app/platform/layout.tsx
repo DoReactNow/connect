@@ -18,6 +18,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           <Link href="/platform" className="flex items-center gap-2"><Logo size={26} withName={false} /><span className="text-[15px] font-bold">Connect platform</span></Link>
           <span className="rounded-full bg-tint px-2 py-0.5 text-[11px] font-bold text-brand-text">Owner only</span>
           <span className="flex-1" />
+          <Link href="/platform/errors" className="text-[13px] font-semibold text-brand-text hover:underline">Errors</Link>
           <span className="hidden text-[12px] text-text2 sm:inline">{s.user.email}</span>
           <Link href="/" className="text-[13px] font-semibold text-brand-text hover:underline">Back to the app</Link>
         </div>

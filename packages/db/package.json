@@ -21,7 +21,8 @@
     "./home/digest": "./src/home/digest.ts",
     "./pins": "./src/pins.ts",
     "./permissions": "./src/people/permission-list.ts",
-    "./platform": "./src/platform.ts"
+    "./platform": "./src/platform.ts",
+    "./client-errors": "./src/client-errors.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

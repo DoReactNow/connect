@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { themeBootScript } from "@/lib/theme";
 import { appearanceForRequest } from "@/lib/appearance";
+import { ErrorReporter } from "@/components/error-reporter";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" });
 // Hindi (R2-11): Jakarta has no Devanagari letters. Not preloaded — the browser only fetches it when Devanagari text is on screen.
@@ -27,6 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={ap.language} className={`${jakarta.variable} ${deva.variable}`} data-density={ap.density} data-text-size={ap.textSize} data-accent={ap.accent} suppressHydrationWarning>
       <body className="font-sans text-[14px] leading-5 antialiased">
         <Script id="connect-prefs" strategy="beforeInteractive">{prefs}</Script>
+        <ErrorReporter release={process.env.APP_VERSION ?? "dev"} />
         {children}
       </body>
     </html>

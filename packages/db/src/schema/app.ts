@@ -1,7 +1,7 @@
 /**
  * Connect's own tables. Rule: every row that belongs to a company carries organization_id.
  */
-import { boolean, index, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { organizations, sessions, users } from "./auth";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -110,5 +110,32 @@ export const mobileDevices = pgTable(
     lastError: text("last_error"),
   },
   (t) => [uniqueIndex("mobile_devices_token_uniq").on(t.token), index("mobile_devices_user_idx").on(t.userId), index("mobile_devices_session_idx").on(t.sessionId)],
+);
+
+/**
+ * Crash / error reports (our own, instead of Sentry): website, phone, desktop and server errors. Platform-wide (not
+ * tenant data): written by the server as the owner role and only read on /platform/errors, so no row-level security —
+ * same as audit_log. Text is scrubbed before it's stored (@connect/shared/client-errors). The same error (fingerprint)
+ * within 24 h bumps count + last_seen_at instead of adding a row. Rows older than 30 days are deleted by the worker.
+ */
+export const clientErrors = pgTable(
+  "client_errors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: createdAt(),
+    source: text("source").notNull(), // "web" | "phone" | "desktop" | "server"
+    organizationId: text("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    message: text("message").notNull(), // ≤ 2 KB
+    stack: text("stack"), // ≤ 16 KB
+    url: text("url"),
+    release: text("release"), // web build version; phone "1.0.3 · update <id>"
+    platform: text("platform"), // browser user agent, "iOS 18.1", "Android 15", "web · Node v22…"
+    extra: jsonb("extra").$type<Record<string, unknown>>(),
+    count: integer("count").notNull().default(1),
+    fingerprint: text("fingerprint").notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("client_errors_fingerprint_idx").on(t.fingerprint, t.lastSeenAt.desc()), index("client_errors_last_seen_idx").on(t.lastSeenAt.desc())],
 );
 
