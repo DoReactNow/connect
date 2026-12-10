@@ -6,8 +6,10 @@
   Product identity) → the Store package builds in "Desktop app" runs (download "Store-package-…"). Reviewer login: ask Claude.
 - **Privacy / support contact:** GitHub variables `LEGAL_ENTITY_NAME`, `SUPPORT_EMAIL` (all stores require them).
 - **Desktop update approval:** GitHub → Settings → Environments → `desktop-release` → add yourself as required reviewer.
-- **Phone build 1.1.0** (native): removes the unused microphone permission, adds phone numbers to the privacy details,
-  safer update channels, new sign-in return address. JS fixes already reached phones over the air.
+- **Phone build 1.1.0 (6) — built 2026-12-10:** `builds/Connect-1.1.0-6.ipa` (upload with Transporter → TestFlight),
+  `builds/Connect-1.1.0-6.apk` (office phones), `builds/Connect-1.1.0-6.aab` (Google Play). Over-the-air updates now need:
+  `CHANNEL=production sh scripts/ota.sh "…"` (iPhone/Play 1.1.0), `sh scripts/ota.sh "…"` (APK 1.1.0) and
+  `CONNECT_RUNTIME=1.0.0 sh scripts/ota.sh "…"` (phones still on 1.0.0).
 - **Errors:** new owner-only page `/platform/errors` (website, phone, desktop and server errors).
 - **Public website:** app.jdconnect.in now shows a public site to signed-out visitors (`/`, `/download`, `/security`,
   `/contact`). Phone apps show "coming soon" — switch them on in `apps/web/src/lib/site/config.ts` (APPS) when live.
