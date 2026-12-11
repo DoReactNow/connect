@@ -56,4 +56,5 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    notes; then add Play's signing fingerprint to `assetlinks.json` (website deploy, before approval if possible).
    *2026-12-12: all 178 countries; release "6 (1.1.0)" with the `.aab` (Play App Signing on, target SDK 36) and release
    notes, saved as draft. Play's app-signing SHA-256 A2:BE:39:…:8A:15 added to assetlinks.json (needs a website deploy).*
-5. **Amit: Send for review.** First review usually 1–7 days.
+5. **Amit: Send for review.** *Sent 2026-12-12 — "Changes in review" (production 6 (1.1.0), 178 countries, listing,
+   app content). Live on approval (managed publishing off).* First review usually 1–7 days.
