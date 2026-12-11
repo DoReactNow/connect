@@ -5,7 +5,7 @@
 - **Microsoft Store:** GitHub variables `APPX_IDENTITY_NAME`, `APPX_PUBLISHER`, `APPX_PUBLISHER_DISPLAY_NAME` (Partner Center →
   Product identity) → the Store package builds in "Desktop app" runs (download "Store-package-…"). Reviewer login: ask Claude.
 - **Privacy / support contact:** GitHub variables `LEGAL_ENTITY_NAME=JD Fusion`, `SUPPORT_EMAIL=support@jdfusion.in` (decided 2026-12-12; all stores require them).
-- **App Store:** in progress — `docs/APP_STORE.md`.
+- **App Store:** submitted 2026-12-12 (Waiting for Review). When Apple approves: press **Release This Version** (manual release), then Claude switches on the App Store badge on the website. If rejected: paste Apple's message to Claude. `docs/APP_STORE.md`.
 - **Desktop update approval:** GitHub → Settings → Environments → `desktop-release` → add yourself as required reviewer.
 - **Phone build 1.1.0 (6) — built 2026-12-10:** `builds/Connect-1.1.0-6.ipa` (upload with Transporter → TestFlight),
   `builds/Connect-1.1.0-6.apk` (office phones), `builds/Connect-1.1.0-6.aab` (Google Play). Over-the-air updates now need:

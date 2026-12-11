@@ -52,6 +52,8 @@ Click-by-click detail: `store/SUBMIT-STEPS.md` → Apple. Listing text: `docs/ST
    third-party content, age rating 4+); price Free; available in 174 countries (China mainland left out — it needs an
    ICP filing); App Privacy published (9 data types, App Functionality only, linked, no tracking); version 1.1.0 page
    with text, 7 screenshots (6.3" set, `store/screenshots/ios-6.3/`, 1206 × 2622 — Apple now asks for this size),
-   build 1.1.0 (6), review contact + notes, manual release. Still to type: the reviewer password (Amit).*
-5. **Amit: Add for Review → Submit.** Review usually 1–3 days. Then switch the App Store badge on
+   build 1.1.0 (6), review contact + notes, reviewer password (Amit), manual release.*
+   *Lesson: App Store Connect ignores values set by script; type into fields. The first App Information Save only kept
+   the age rating — check "Add for Review" errors and re-save.*
+5. **Amit: Add for Review → Submit.** *Submitted 2026-12-12 — status "Waiting for Review".* Review usually 1–3 days. Then switch the App Store badge on
    (`apps/web/src/lib/site/config.ts` → APPS) and remove the reviewer login once all stores approve.
