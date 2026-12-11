@@ -48,5 +48,10 @@ Click-by-click detail: `store/SUBMIT-STEPS.md` → Apple. Listing text: `docs/ST
 3. **Amit: TestFlight** — upload `Connect-1.1.0-6.ipa` with Transporter (skip if already there); office tests 1–2 days.
 4. **Amit + Claude: the version page** — App Information, Pricing, App Privacy, screenshots, text, build, App Review
    Information (reviewer login). Amit signs in; Claude guides field by field.
+   *Done 2026-12-12: App Information (name "JD Connect — Team Chat & Leads", subtitle, Business / Productivity, no
+   third-party content, age rating 4+); price Free; available in 174 countries (China mainland left out — it needs an
+   ICP filing); App Privacy published (9 data types, App Functionality only, linked, no tracking); version 1.1.0 page
+   with text, 7 screenshots (6.3" set, `store/screenshots/ios-6.3/`, 1206 × 2622 — Apple now asks for this size),
+   build 1.1.0 (6), review contact + notes, manual release. Still to type: the reviewer password (Amit).*
 5. **Amit: Add for Review → Submit.** Review usually 1–3 days. Then switch the App Store badge on
    (`apps/web/src/lib/site/config.ts` → APPS) and remove the reviewer login once all stores approve.

@@ -54,10 +54,13 @@ Version **1.1.0 (6)** (already on TestFlight). Apple step by step: `docs/APP_STO
 
 ## App privacy answers (App Store Connect → App Privacy)
 
-Data **linked to the user**, used only for **App functionality**, **not** used for tracking:
-Name · Email address · Phone number (optional, profile) · Other user content (messages, files, tasks) · Photos (only those you attach) ·
-Device ID (push token). No advertising data, no location, no contacts, no health, no payments.
-The same list is in the app build (`app.json` → `ios.privacyManifests`).
+Data **linked to the user**, used only for **App functionality**, **not** used for tracking (as entered in App Store
+Connect 2026-12-12): Name · Email address · Phone number · Emails or text messages (chat) · Photos or videos (only those
+you attach) · Other user content (files, tasks, leads) · User ID · Device ID (push token) · Crash data (error reports
+with the user id, `apps/mobile/src/lib/error-queue.ts`). No advertising data, no location, no contacts, no health, no
+payments.
+The app build's list (`app.json` → `ios.privacyManifests`) lacks crash data, user ID and messages — add them in the
+next native build.
 
 Play Store **Data safety**: same list; data encrypted in transit (HTTPS); users can ask for deletion via their admin
 or the support email.
