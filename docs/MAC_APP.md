@@ -30,3 +30,11 @@ Store for now. Same pattern as the Windows `.exe`: GitHub builds it, it updates 
    then an update 0.4.1 arrives by itself.
 5. **Claude: download page** — `apps/web/src/lib/site/config.ts` → `mac.live = true` with the `.dmg` links (Apple
    Silicon / Intel); deploy with Amit's go-ahead.
+
+## Status
+- 2026-12-12: steps 1–4 done. Signed 0.4.0 accepted by macOS ("Notarized Developer ID, Testorithm Private Limited"),
+  installed on Amit's Mac and working. Published with the 0.4.0 desktop release; download page has a Mac section
+  (reads `latest-mac.yml`). Self-update not proved yet: check it when the next desktop version ships.
+- The app's file is **Connect.app** on purpose: the Zulip app is already "JD Connect.app" in /Applications and would be
+  overwritten. Rename when Zulip is retired.
+- Keep `DeveloperID.p12` + its password and the `.p8` safe. The certificate is needed for every Mac update.

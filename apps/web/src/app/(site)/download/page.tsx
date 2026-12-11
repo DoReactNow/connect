@@ -6,18 +6,18 @@ import { SectionHead } from "@/components/site/section";
 import { APPS, DESKTOP_UPDATES_PATH } from "@/lib/site/config";
 import { formatSize } from "@/lib/site/latest-yml";
 import { siteMeta } from "@/lib/site/meta";
-import { latestWindowsRelease } from "@/lib/site/release";
+import { latestMacRelease, latestWindowsRelease } from "@/lib/site/release";
 
 export const revalidate = 300; // latest.yml is read again at most every 5 minutes
 
 export const metadata = siteMeta({
-  title: "Download JD Connect for Windows",
-  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. It updates itself. Mac, iPhone and Android apps are coming soon.",
+  title: "Download JD Connect for Windows and Mac",
+  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. Also for Mac (Apple Silicon and Intel). It updates itself. iPhone and Android apps are coming soon.",
   path: "/download",
 });
 
 export default async function DownloadPage() {
-  const release = await latestWindowsRelease();
+  const [release, mac] = await Promise.all([latestWindowsRelease(), latestMacRelease()]);
   const size = formatSize(release?.size ?? null);
   const store = APPS.microsoftStore;
   const installerHref = release ? release.href : `${DESKTOP_UPDATES_PATH}/`;
@@ -81,6 +81,33 @@ export default async function DownloadPage() {
         </div>
       </section>
 
+      {/* Mac: signed and notarised, so no warning; two downloads (Apple Silicon / Intel) from latest-mac.yml */}
+      <section id="mac" aria-labelledby="mac-title" className="scroll-mt-24 border-t border-border py-20">
+        <div className="site-wrap grid gap-12 lg:grid-cols-2 lg:items-center">
+          <div>
+            <h2 id="mac-title" className="text-[32px] font-extrabold leading-tight tracking-[-.02em]">JD Connect for Mac</h2>
+            <p className="mt-4 max-w-[520px] text-[16px] leading-7 text-text2">The same app, with an unread badge in the Dock. It&apos;s checked by Apple and updates itself.</p>
+            {mac ? (
+              <>
+                <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+                  <a href={mac.arm64Href} download className={`${cta.primary} h-12 px-6 text-[16px]`}><Icon name="download" size={18} /> Apple Silicon (M1 and newer)</a>
+                  <a href={mac.x64Href} download className={`${cta.secondary} h-12 px-6 text-[16px]`}>Intel Mac</a>
+                </div>
+                <p className="mt-4 text-[13.5px] text-muted">Version {mac.version}{formatSize(mac.arm64.size) ? ` · ${formatSize(mac.arm64.size)}` : ""} · macOS 13 or newer</p>
+              </>
+            ) : (
+              <p className="mt-7 text-[15px] text-text2">The Mac download isn&apos;t available right now. <Link href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">Use it in the browser</span></Link> meanwhile.</p>
+            )}
+          </div>
+          <ol className="flex flex-col gap-3 rounded-[18px] border border-border bg-surface p-6 text-[15px] leading-6">
+            {["Open the downloaded file.", "Drag Connect into the Applications folder.", "Open Connect from Applications and sign in."].map((x, i) => (
+              <li key={x} className="flex gap-3"><span className="inline-flex size-6 flex-none items-center justify-center rounded-full bg-tint text-[12px] font-bold text-brand-text">{i + 1}</span>{x}</li>
+            ))}
+            <li className="mt-1 text-[13.5px] text-muted">Not sure which Mac you have? Apple menu → About This Mac: &ldquo;Chip: Apple M…&rdquo; is Apple Silicon, &ldquo;Processor: Intel&rdquo; is Intel.</li>
+          </ol>
+        </div>
+      </section>
+
       <section aria-labelledby="req-title" className="border-t border-border bg-surface py-20">
         <div className="site-wrap grid gap-12 lg:grid-cols-2">
           <div>
@@ -88,6 +115,7 @@ export default async function DownloadPage() {
             <dl className="mt-6 divide-y divide-border rounded-[18px] border border-border">
               {([
                 ["Windows", "Windows 10 or Windows 11, 64-bit"],
+                ["Mac", "macOS 13 (Ventura) or newer, Apple Silicon or Intel"],
                 ["Internet", "An internet connection"],
                 ["Account", "A work email, or an invite from your company"],
               ] as const).map(([k, v]) => (
@@ -111,7 +139,7 @@ export default async function DownloadPage() {
 
       <section aria-labelledby="other-title" className="py-20">
         <div className="site-wrap">
-          <SectionHead id="other-title" eyebrow="Other devices" title="Web today; Mac, iPhone and Android soon" />
+          <SectionHead id="other-title" eyebrow="Other devices" title="Web today; iPhone and Android soon" />
           <div className="mt-10"><AppCards only={["web", "mac", "iphone", "android"]} /></div>
         </div>
       </section>

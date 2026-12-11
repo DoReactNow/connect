@@ -238,7 +238,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
                 <AppCard name="iPhone" sub="App Store" icon="phone" note={tr("auth.org.storesSoon")} />
                 <AppCard name="Windows" sub={tr("auth.org.windowsSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
                 <AppCard name="Linux" sub={tr("auth.org.linuxSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
-                <AppCard name="macOS" sub={tr("auth.org.macSub")} icon="monitor" note={tr("auth.org.comingSoon")} />
+                <AppCard name="macOS" sub={tr("auth.org.macSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
               </div>
               <div className="flex flex-none flex-col items-center gap-2.5 rounded-[14px] border border-border p-[18px] text-center md:w-[200px]">
                 <div className="rounded-[10px] border border-border p-2.5" style={{ background: tokens.color.light.surface }}>

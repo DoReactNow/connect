@@ -54,7 +54,7 @@ export default function LandingPage() {
               <Link href="/sign-up" className={cta.primary}>Get started</Link>
               <Link href="/sign-in" className={cta.secondary}>Sign in</Link>
             </div>
-            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows app (on the Microsoft Store) and web today; iPhone and Android coming soon.</p>
+            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows, Mac and web today; iPhone and Android coming soon.</p>
           </div>
           <div className="mt-14" data-enter>
             <div><ChatWindow /></div>
