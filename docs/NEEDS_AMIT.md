@@ -5,6 +5,7 @@
 - **Microsoft Store:** GitHub variables `APPX_IDENTITY_NAME`, `APPX_PUBLISHER`, `APPX_PUBLISHER_DISPLAY_NAME` (Partner Center →
   Product identity) → the Store package builds in "Desktop app" runs (download "Store-package-…"). Reviewer login: ask Claude.
 - **Privacy / support contact:** GitHub variables `LEGAL_ENTITY_NAME=JD Fusion`, `SUPPORT_EMAIL=support@jdfusion.in` (decided 2026-12-12; all stores require them).
+- **Report (live 2026-12-12):** long-press a message → Report message (phone + website), or Report on a profile (phone). Owners/admins get a notification, support@jdfusion.in an email (once SMTP is set on the server). Phone: close and reopen the app twice to get the update.
 - **App Store:** submitted 2026-12-12 (Waiting for Review). When Apple approves: press **Release This Version** (manual release), then Claude switches on the App Store badge on the website.
 - **Google Play:** sent for review 2026-12-12; goes live automatically when approved (1–7 days). Then Claude switches on the
   Play badge. If rejected (most likely reason: no "Report" button for messages/users), paste Google's message. `docs/GOOGLE_PLAY.md`. If rejected: paste Apple's message to Claude. `docs/APP_STORE.md`.
