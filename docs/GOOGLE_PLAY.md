@@ -54,4 +54,6 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    above; icon, feature graphic and 7 phone screenshots uploaded by Amit; AI asset declaration = "Don't label".*
 4. **Amit + Claude: release** — Production release with the `.aab` (accept Play App Signing), all countries, release
    notes; then add Play's signing fingerprint to `assetlinks.json` (website deploy, before approval if possible).
+   *2026-12-12: all 178 countries; release "6 (1.1.0)" with the `.aab` (Play App Signing on, target SDK 36) and release
+   notes, saved as draft. Play's app-signing SHA-256 A2:BE:39:…:8A:15 added to assetlinks.json (needs a website deploy).*
 5. **Amit: Send for review.** First review usually 1–7 days.
