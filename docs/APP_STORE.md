@@ -40,8 +40,9 @@ Click-by-click detail: `store/SUBMIT-STEPS.md` → Apple. Listing text: `docs/ST
    hide Google / Microsoft sign-in on iPhone; set `LEGAL_ENTITY_NAME` / `SUPPORT_EMAIL` (with Amit's go-ahead).
    *Done 2026-12-12 in code (not yet live): listing text in `docs/STORE_LISTING.md`; 7 new screenshots in
    `store/screenshots/ios-6.9/`; no prices anywhere in the phone app or the pages it opens; Google / Microsoft hidden
-   on iPhone (`apps/mobile/src/app/sign-in.tsx`). Waiting for Amit's go-ahead: GitHub variables + website deploy
-   (contact details), and `CHANNEL=production sh scripts/ota.sh "…"` for the sign-in change.*
+   on iPhone (`apps/mobile/src/app/sign-in.tsx`). **Live 2026-12-12:** GitHub variables set, website deployed (f3b6483),
+   privacy / terms / support / contact pages show JD Fusion + support@jdfusion.in; sign-in change sent over the air to
+   the production channel (EAS update af9a8758).*
 2. **Amit: details and decisions** — company name + support email (gap 1); store name (suggest
    "JD Connect — Team Chat & Leads"); gap 4 choice; confirm free, all countries (or India + US).
 3. **Amit: TestFlight** — upload `Connect-1.1.0-6.ipa` with Transporter (skip if already there); office tests 1–2 days.
