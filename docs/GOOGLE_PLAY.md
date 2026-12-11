@@ -50,6 +50,8 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    *Possible follow-up: Google's user-generated-content policy expects a way to report other users/messages; JD Connect
    has block + admin delete but no "Report" button.*
 3. **Amit + Claude: store listing** — text, icon, feature graphic, screenshots, category Business, contact details.
+   *Done 2026-12-12 ("Ready to send for review"): Business; support@jdfusion.in, https://app.jdconnect.in; text from
+   above; icon, feature graphic and 7 phone screenshots uploaded by Amit; AI asset declaration = "Don't label".*
 4. **Amit + Claude: release** — Production release with the `.aab` (accept Play App Signing), all countries, release
    notes; then add Play's signing fingerprint to `assetlinks.json` (website deploy, before approval if possible).
 5. **Amit: Send for review.** First review usually 1–7 days.
