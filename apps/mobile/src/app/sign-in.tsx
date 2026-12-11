@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView } from "react-native";
+import { Platform, Pressable, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PasswordReset } from "@/components/password-reset";
 import { Button, Field, Screen, T } from "@/components/ui";
@@ -30,7 +30,8 @@ export default function SignIn() {
   useEffect(() => {
     fetch(`${API_URL}/api/m/auth-providers`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((p) => p && setProviders({ google: Boolean(p.google), microsoft: Boolean(p.microsoft) }))
+      // Not on iPhone: Apple rule 4.8 would then require "Sign in with Apple" too (decision 2026-12-12, docs/APP_STORE.md)
+      .then((p) => p && Platform.OS !== "ios" && setProviders({ google: Boolean(p.google), microsoft: Boolean(p.microsoft) }))
       .catch(() => {});
   }, []);
   const social = async (provider: "google" | "microsoft") => {

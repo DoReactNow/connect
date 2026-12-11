@@ -12,7 +12,7 @@ This file says **what is ready** and **what only Amit can do**, in order.
 | Privacy manifest, permission texts (camera, photos, Face ID), no tracking | `apps/mobile/app.json` |
 | **Android permissions** the app doesn't use are blocked (microphone, draw-over-apps, old storage) | `app.json → android.blockedPermissions`. Takes effect in the **next APK/AAB build**. |
 | Privacy, terms, support pages | https://app.jdconnect.in/privacy · /terms · /support |
-| **Screenshots** from demo data | `store/screenshots/ios-6.9/` (1320 × 2868, iPhone 6.9" — Apple scales it for smaller iPhones) and `store/screenshots/android/` (1200 × 2400, Play's 2:1 limit). Retake any time: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar. |
+| **Screenshots** from demo data | `store/screenshots/ios-6.9/` (1320 × 2868, iPhone 6.9" — Apple scales it for smaller iPhones; retaken 2026-12-12) and `store/screenshots/android/` (1200 × 2400, Play's 2:1 limit). Retake any time: `EXPO_PUBLIC_SCREENSHOTS=1 npx expo start` hides the developer warning bar. |
 
 ## Amit — in this order
 
