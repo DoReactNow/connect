@@ -24,7 +24,7 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
 ## Gaps
 1. ~~Screenshots~~ retaken 2026-12-12.
 2. ~~Feature graphic and 512 icon~~ made 2026-12-12 (`store/play/`).
-3. **Play Console:** not checked yet whether the app record exists.
+3. ~~Play Console app record~~ created 2026-12-12 (app id 4973732090472679731, Testorithm organisation account).
 
 ## Play listing (ready, checked against Google's limits)
 - **App name (30):** JD Connect — Team Chat & Leads (30)
@@ -41,6 +41,14 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    (title 30, short description 80, full description 4000). *Done 2026-12-12.*
 2. **Amit + Claude: Play Console setup** — create the app (if needed), then "App content": privacy policy, app access
    (reviewer login), ads (none), content rating, target audience (18+), data safety, other declarations.
+   *Done 2026-12-12 ("You're all caught up"): privacy policy; no ads; app access = reviewer login (password typed by
+   Amit); target 18+; no advertising ID (the build has no AD_ID permission); not government / financial / health;
+   trader = yes + terms https://app.jdconnect.in/terms; content rating = Communication app, users can block, admins can
+   delete messages, no report button, invite-only → Everyone (ESRB) / 12+ elsewhere (IARC terms ticked by Amit);
+   data safety = Name, Email, User IDs, Phone (optional), in-app messages, Photos (optional), Files (optional), Crash
+   logs (analytics), Device ID — collected, not shared, encrypted in transit, delete-account URL.*
+   *Possible follow-up: Google's user-generated-content policy expects a way to report other users/messages; JD Connect
+   has block + admin delete but no "Report" button.*
 3. **Amit + Claude: store listing** — text, icon, feature graphic, screenshots, category Business, contact details.
 4. **Amit + Claude: release** — Production release with the `.aab` (accept Play App Signing), all countries, release
    notes; then add Play's signing fingerprint to `assetlinks.json` (website deploy, before approval if possible).
