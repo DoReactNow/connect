@@ -80,3 +80,27 @@ export function inviteEmail(p: { orgName: string; inviter: string; role: string;
   return { subject: `${p.inviter} invited you to ${p.orgName} on JD Connect`, text, html, devNote: `INVITE LINK: ${p.url}` };
 }
 
+
+/** Report a message / person → support inbox (SUPPORT_EMAIL). Text from users is escaped. */
+export function reportEmail(r: { orgName: string; reporterName: string; targetName: string | null; reasonLabel: string; where: string | null; excerpt: string | null; note: string | null; url: string }) {
+  const what = r.excerpt ? `a message from ${r.targetName ?? "someone"}` : (r.targetName ?? "someone");
+  const lines = [
+    `Organisation: ${r.orgName}`,
+    `Reported by: ${r.reporterName}`,
+    `Reported: ${what}${r.where ? ` in ${r.where}` : ""}`,
+    `Reason: ${r.reasonLabel}`,
+    r.excerpt ? `Message: “${r.excerpt}”` : null,
+    r.note ? `Note: ${r.note}` : null,
+  ].filter(Boolean) as string[];
+  const link = appUrl(r.url);
+  const text = `A report was made in JD Connect.\n\n${lines.join("\n")}\n\nOpen it (organisation admins): ${link}\n\nJD Connect · ${appUrl("")}`;
+  const html = renderEmail({
+    preheader: `${r.reasonLabel} · ${r.orgName}`,
+    heading: "New report",
+    intro: lines.map((l) => escapeHtml(l)).join("<br>"),
+    button: { label: "Open in JD Connect", url: link },
+    note: "The organisation’s owners and admins were notified in the app and can remove the message or switch the person off.",
+    reason: "You’re getting this because this address is the JD Connect support contact.",
+  }, appUrl(""));
+  return { subject: `Report: ${r.reasonLabel} · ${r.orgName}`, text, html };
+}

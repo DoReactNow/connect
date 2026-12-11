@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import type { ChatMessagePayload } from "@connect/shared";
-import { cancelReminderAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
+import { cancelReminderAction, reportAction, deleteMessageAction, editMessageAction, markUnreadAction, myRemindersAction, pinAction, reactAction, setReminderAction } from "@/app/(app)/chat/actions";
 import { ForwardModal } from "./forward-modal";
 import { Avatar, useChat, usePresenceOf } from "./chat-shell";
 import { EmojiPicker } from "./emoji-picker";
@@ -165,6 +165,8 @@ export function MessageItem({
   };
   // "Remind me" in the More menu: the choices, plus my pending reminder for this message (loaded when it opens)
   const [remindView, setRemindView] = useState(false);
+  // "Report message" (store rules): a reason list in the same menu
+  const [reportView, setReportView] = useState(false);
   const [myReminder, setMyReminder] = useState<{ id: string; label: string } | null | undefined>(undefined);
   useLayoutEffect(() => {
     if (!contextPos || !contextRef.current) return;
@@ -176,11 +178,11 @@ export function MessageItem({
     if (clamped.left !== contextPos.left || clamped.top !== contextPos.top || maxHeight !== contextPos.maxHeight) {
       setContextPos((prev) => (prev ? { ...prev, ...clamped, maxHeight } : prev));
     }
-  }, [contextPos, remindView, myReminder]);
+  }, [contextPos, remindView, reportView, myReminder]);
   const [custom, setCustom] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    if (!more && !contextPos) { setRemindView(false); return; }
+    if (!more && !contextPos) { setRemindView(false); setReportView(false); return; }
     let live = true;
     void myRemindersAction(m.id).then((r) => live && setMyReminder(r.ok ? (r.data[0] ? { id: r.data[0].id, label: r.data[0].label } : null) : null));
     return () => { live = false; };
@@ -456,8 +458,24 @@ export function MessageItem({
       },
     }));
 
+  const report = (reason: string) =>
+    start(async () => {
+      const r = await reportAction({ messageId: m.id, reason });
+      setMore(false);
+      setContextPos(null);
+      if (!r.ok) return toast.error(r.error, t("message.couldntReport"));
+      toast(t("message.reportSent"), { tone: "success" });
+    });
+
   const menuContent = (withQuickRow: boolean) => (
-    remindView ? (
+    reportView ? (
+      <>
+        <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t("message.reportWhy")}</div>
+        {(["spam", "harassment", "inappropriate", "other"] as const).map((k) => (
+          <button key={k} type="button" role="menuitem" onClick={() => report(k)} className="flex h-9 w-full items-center rounded-lg px-2.5 text-left text-[13px] font-semibold text-text hover:bg-hover">{t(`message.reportReason.${k}`)}</button>
+        ))}
+      </>
+    ) : remindView ? (
       <>
         <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-bold tracking-[.04em] text-text2 uppercase">{t("message.remindMe")}</div>
         {([["20m", t("message.remind20m")], ["1h", t("message.remind1h")], ["3h", t("message.remind3h")], ["tomorrow", t("message.remindTomorrow", { time: clock === "24h" ? "09:00" : "9:00 AM" })]] as const).map(([k, l]) => (
@@ -508,6 +526,12 @@ export function MessageItem({
         {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateEn"), () => translate("en"))}
         {features.translate && m.kind === "text" && m.body && !gif && menuItem(t("message.translateHi"), () => translate("hi"))}
         {mine && m.kind === "text" && menuItem(t("message.editMessage"), () => { setDraft(toComposer(m.body, names).text); setEditing(true); })}
+        {!mine && m.authorId && m.kind !== "system" && (
+          <button type="button" role="menuitem" onClick={() => setReportView(true)} className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-semibold text-danger hover:bg-hover">
+            <span className="flex-1 truncate whitespace-nowrap">{t("message.report")}</span>
+            <Icon name="right" size={14} className="text-muted" />
+          </button>
+        )}
         {(mine || isOrgAdmin || can.deleteAny) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
       </>
     )

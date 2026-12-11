@@ -32,7 +32,10 @@ import {
   setThreadFollow,
   systemMessage,
   toggleReaction,
+  reportContent,
 } from "@connect/db/chat";
+import { reportEmail, sendMail } from "@/lib/mail";
+import { logError } from "@connect/shared";
 import { RealtimeEvent, rooms } from "@connect/shared";
 import { chatAction } from "@/lib/chat";
 import { setStatusAction, type StatusInput } from "../status-actions";
@@ -73,6 +76,27 @@ export async function pinAction(messageId: string, pinned: boolean) {
 }
 export async function markReadAction(conversationId: string, seq: number) {
   return chatAction(({ tx, fx, ctx }) => markRead(tx, fx, conversationId, ctx.user.id, Math.floor(seq)));
+}
+
+/**
+ * Report a message (messageId) or a person (userId) with a reason: owners/admins are notified in the app and the
+ * support inbox (SUPPORT_EMAIL) gets an email. Web + phone (rpc "chat.report").
+ */
+export async function reportAction(input: { messageId?: string | null; userId?: string | null; reason: string; note?: string | null }) {
+  const { messageId, userId, reason, note } = input ?? ({} as typeof input);
+  let orgName = "";
+  const r = await chatAction(({ tx, fx, ctx }) => {
+    orgName = ctx.org.name;
+    return reportContent(tx, fx, ctx.org.id, ctx.user.id, { messageId, userId, reason, note });
+  });
+  if (r.ok && process.env.SUPPORT_EMAIL) {
+    try {
+      await sendMail({ to: process.env.SUPPORT_EMAIL, ...reportEmail({ ...r.data, orgName }) });
+    } catch (err) {
+      logError("web", "report email failed", err); // the report itself is saved and admins are notified
+    }
+  }
+  return r.ok ? { ok: true as const, data: { id: r.data.id } } : r;
 }
 
 /** Mark as unread (from this message on). Web + phone. */

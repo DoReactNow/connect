@@ -392,3 +392,27 @@ export const pollVotes = pgTable(
   },
   (t) => [primaryKey({ columns: [t.pollId, t.userId, t.optionId] })],
 );
+
+/**
+ * Reports (store rules, 2026-12-12): anyone can report a message or a person; the organisation's owners/admins get a
+ * notification and support (SUPPORT_EMAIL) an email. The text is copied so the report survives a later delete.
+ */
+export const REPORT_REASONS = ["spam", "harassment", "inappropriate", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const contentReports = pgTable(
+  "content_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    reporterId: text("reporter_id").references(() => users.id, { onDelete: "set null" }),
+    targetUserId: text("target_user_id").references(() => users.id, { onDelete: "set null" }),
+    messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(), // ReportReason
+    note: text("note"),
+    excerpt: text("excerpt"), // the message text at report time (max 1000)
+    status: text("status").notNull().default("open"), // "open" | "resolved"
+    createdAt: createdAt(),
+  },
+  (t) => [index("content_reports_org_idx").on(t.organizationId, t.createdAt), index("content_reports_reporter_idx").on(t.reporterId, t.createdAt)],
+);

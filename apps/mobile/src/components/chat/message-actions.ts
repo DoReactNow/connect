@@ -13,6 +13,7 @@ import { API_URL } from "@/lib/config";
 import { canQuoteMobileMessage, messageLinkUrl, mobileQuotePreview } from "@/lib/message-menu-helper";
 import { timeOf } from "./message";
 import { getExtras, go, pickScheduleTime, translateMessage } from "./round2";
+import { reportMenu } from "@/lib/report";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
 const GIF = GIPHY_MEDIA_RE;
@@ -86,6 +87,8 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
     { label: m.pinned ? t("messageMenu.unpin") : o.channel === false ? t("messageMenu.pinConversation") : t("messageMenu.pinChannel"), icon: "pin", onPress: () => void rpc("chat.pin", m.id, !m.pinned).catch(fail) },
     ...(m.kind !== "system" ? [{ label: t("messageMenu.remindMe"), icon: "bell" as const, onPress: () => void remindMenu(m.id, fail) }] : []),
     ...(mine && m.kind === "text" ? [{ label: t("common.edit"), icon: "edit" as const, onPress: () => o.onEdit(m) }] : []),
+    // Report (store rules): someone else's message, never a system or bot message
+    ...(!mine && m.authorId && m.kind !== "system" ? [{ label: t("report.message"), icon: "flag" as const, destructive: true, onPress: () => reportMenu({ messageId: m.id }) }] : []),
     ...(mine || o.isAdmin ? [{ label: t("common.delete"), icon: "x" as const, destructive: true, onPress: () => Alert.alert(t("messageMenu.deleteConfirm"), undefined, [{ text: t("common.cancel"), style: "cancel" }, { text: t("common.delete"), style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
   ];
   showSheet(undefined, items, {

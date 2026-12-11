@@ -65,6 +65,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.sectionMove": chat.moveSectionAction, // (id, -1 | 1)
   "chat.setSection": chat.setConversationSectionAction, // (conversationId, sectionId | null)
   "chat.markUnread": chat.markUnreadAction, // (messageId)
+  "chat.report": chat.reportAction, // ({ messageId? , userId?, reason, note? })
   "chat.forward": chat.forwardMessageAction, // ({ messageId, conversationIds, note? })
   // leads
   "lead.update": leads.updateLeadAction,

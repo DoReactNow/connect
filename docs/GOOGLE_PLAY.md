@@ -47,8 +47,10 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    delete messages, no report button, invite-only → Everyone (ESRB) / 12+ elsewhere (IARC terms ticked by Amit);
    data safety = Name, Email, User IDs, Phone (optional), in-app messages, Photos (optional), Files (optional), Crash
    logs (analytics), Device ID — collected, not shared, encrypted in transit, delete-account URL.*
-   *Possible follow-up: Google's user-generated-content policy expects a way to report other users/messages; JD Connect
-   has block + admin delete but no "Report" button.*
+   *Correction 2026-12-12: JD Connect has NO "block a person" feature (the "Blocked" screen is the office-network lock),
+   so the content-rating answer "users can be blocked" must be changed to No (Amit chose Report only, no Block).*
+   *Report added 2026-12-12 (commit "Report a message or a person"): phone (message menu + profile) and website (message
+   menu); owners/admins notified, support@jdfusion.in emailed; table content_reports (migration 0035).*
 3. **Amit + Claude: store listing** — text, icon, feature graphic, screenshots, category Business, contact details.
    *Done 2026-12-12 ("Ready to send for review"): Business; support@jdfusion.in, https://app.jdconnect.in; text from
    above; icon, feature graphic and 7 phone screenshots uploaded by Amit; AI asset declaration = "Don't label".*

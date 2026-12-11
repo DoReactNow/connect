@@ -560,6 +560,18 @@ export const en = {
     deleteConfirm: "Delete this message for everyone?",
     react: "React",
   },
+  report: {
+    message: "Report message",
+    person: "Report {name}",
+    whyMessage: "Why are you reporting this message?",
+    whyPerson: "Why are you reporting {name}?",
+    spam: "Spam",
+    harassment: "Harassment or bullying",
+    inappropriate: "Inappropriate content",
+    other: "Something else",
+    sent: "Report sent",
+    sentBody: "Thanks. Your company's admins will review it.",
+  },
   thread: {
     title: "Thread",
     gone: "This thread was deleted, or you no longer have access to it.",

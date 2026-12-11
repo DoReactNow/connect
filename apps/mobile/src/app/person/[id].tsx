@@ -15,6 +15,7 @@ import { usePeople, useCan, useMe } from "@/lib/me";
 import { birthdayLabel, type PersonProfile } from "@/lib/profile";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
+import { reportMenu } from "@/lib/report";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 
@@ -199,6 +200,13 @@ export default function PersonScreen() {
               </Pressable>
             ))}
           </Card>
+        ) : null}
+
+        {!isMe ? (
+          <Pressable accessibilityRole="button" onPress={() => reportMenu({ userId: id, name })} hitSlop={8} style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, marginTop: 4 }}>
+            <Icon name="flag" size={15} color={c.muted} />
+            <T size={14} tone="muted">{t("report.person", { name })}</T>
+          </Pressable>
         ) : null}
 
         {!showTasks && !data.about && !contact.length && !data.teams.length && !data.sharedChannels.length ? <T tone="muted" style={{ textAlign: "center", padding: 16 }}>{t("profile.nothingShared")}</T> : null}
