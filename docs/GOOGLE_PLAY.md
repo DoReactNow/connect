@@ -31,8 +31,8 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
 - **Short description (80):** Team chat, tasks and customer leads in one app for your company. (64)
 - **Full description (4000):** the description in `docs/STORE_LISTING.md` (about 1,000 characters).
 - **App icon:** `store/play/icon-512.png` (512 × 512). **Feature graphic:** `store/play/feature-graphic.png` (1024 × 500).
-- **Phone screenshots:** `store/screenshots/android/` 1–7 (1080 × 2160, 2:1 — Play's maximum; taken 2026-12-12 on the
-  emulator with the screen set to 1080 × 2160 and a clean status bar).
+- **Phone screenshots:** `store/screenshots/android/` 1–7 (1080 × 1920, 9:16 — Play now requires exactly 16:9 or 9:16; taken 2026-12-12 on the
+  emulator with the screen set to 1080 × 1920 and a clean status bar).
 - **Category:** Business. **Contact:** support@jdfusion.in, website https://app.jdconnect.in.
 - **Privacy policy:** https://app.jdconnect.in/privacy. **Delete account URL:** https://app.jdconnect.in/delete-account.
 
