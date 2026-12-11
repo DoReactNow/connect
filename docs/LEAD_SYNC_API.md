@@ -1,6 +1,6 @@
 # Lead sync contract — websites ⇄ Connect (v1)
 
-Used by junkyardgold.com, tagorefusion.com and usedenginetransmission.com. Each site keeps its own lead
+Used by junkyardgold.com, tagorefusion.com, usedenginetransmission.com and junkyardusedparts.com. Each site keeps its own lead
 database and admin; Connect receives every lead, and the two stay in sync. **Connect wins on conflict.**
 
 ## Settings on each site (env vars)
@@ -10,7 +10,7 @@ database and admin; Connect receives every lead, and the two stay in sync. **Con
 | `CONNECT_LEAD_WEBHOOK_URL` | `https://app.jdconnect.in/api/hooks/leads/src_junkyardgold` | One URL per site. Empty = integration off (site works exactly as today). |
 | `CONNECT_LEAD_SECRET` | 64 hex chars | Shared secret for this site only. Same value is stored in Connect for that source. |
 
-Source ids: `src_junkyardgold`, `src_tagorefusion`, `src_usedenginetransmission`.
+Source ids: `src_junkyardgold`, `src_tagorefusion`, `src_usedenginetransmission`, `src_junkyardusedparts` (added 2026-12-11).
 
 ## Signing (both directions)
 

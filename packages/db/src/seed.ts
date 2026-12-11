@@ -65,7 +65,7 @@ async function base() {
   await db.insert(schema.leadSettings).values({ organizationId: JD.id }).onConflictDoNothing(); // 8 PM–6 AM IST Mon–Sat, 15 min
   await db.insert(schema.orgSettings).values({ organizationId: JD.id, taskPrefix: "JD" }).onConflictDoNothing(); // tasks JD-1, JD-2…
 
-  // The three websites. Secrets: LEAD_SECRET_<KEY> from the environment wins (set in GitHub), else generated once.
+  // The websites. Secrets: LEAD_SECRET_<KEY> from the environment wins (set in GitHub), else generated once.
   for (const s of SOURCES) {
     const envSecret = process.env[`LEAD_SECRET_${s.key.toUpperCase()}`]?.trim();
     const existing = await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, s.id) });
@@ -97,6 +97,7 @@ const SOURCES = [
   { id: "src_junkyardgold", key: "junkyardgold", name: "Junkyard Gold", short: "JG", domain: "junkyardgold.com", syncUrl: "https://junkyardgold.com/api/connect/sync" },
   { id: "src_tagorefusion", key: "tagorefusion", name: "Tagore Fusion", short: "TF", domain: "tagorefusion.com", syncUrl: "https://www.tagorefusion.com/api/connect/sync" },
   { id: "src_usedenginetransmission", key: "usedenginetransmission", name: "Used Engine Transmission", short: "UE", domain: "usedenginetransmission.com", syncUrl: "https://www.usedenginetransmission.com/api/connect/sync" },
+  { id: "src_junkyardusedparts", key: "junkyardusedparts", name: "Junkyard Used Parts", short: "JU", domain: "junkyardusedparts.com", syncUrl: "https://junkyardusedparts.com/api/connect/sync" },
 ] as const;
 
 const STAFF: { key: string; name: string; role: Role; sales?: boolean }[] = [
