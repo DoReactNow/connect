@@ -48,9 +48,12 @@ mac:
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # Signing: set CSC_LINK / CSC_KEY_PASSWORD (Developer ID Application .p12) — see docs/PHASE6.md
-  # Notarising: set APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER and uncomment:
-  # notarize: true
+  # Spaces in "JD Connect-0.4.0-arm64.dmg" break download links: JD-Connect-<version>-<arch>.dmg / -mac.zip
+  artifactName: JD-Connect-${version}-${arch}.${ext}
+  # Signed with the Testorithm "Developer ID Application" certificate and notarised by Apple (docs/MAC_APP.md).
+  # GitHub (desktop.yml → mac) passes CSC_LINK / CSC_KEY_PASSWORD and APPLE_API_KEY / _KEY_ID / _ISSUER.
+  # Unsigned test builds: pnpm dist:mac:unsigned (turns both off).
+  notarize: true
 win:
   # nsis = the .exe (updates itself from the VPS). The Microsoft Store package (appx, below) is built separately by
   # `pnpm dist:appx` (scripts/dist-appx.cjs), because it needs the three Partner Center values; keeping it out of
