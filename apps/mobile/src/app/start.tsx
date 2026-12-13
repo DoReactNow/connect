@@ -7,6 +7,7 @@ import { Button, Field, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api, orgReady } from "@/lib/api";
 import { endSession } from "@/lib/session";
+import { confirmDeleteAccount } from "@/lib/delete-account";
 
 type Start = {
   email: string;
@@ -123,6 +124,9 @@ export default function GetStarted() {
               <Pressable onPress={load} accessibilityRole="button"><T tone="brandText" weight="600" style={{ textAlign: "center" }}>Check again</T></Pressable>
             ) : null}
             <Button kind="secondary" label="Use a different email" onPress={() => void endSession()} />
+            {data && !creating ? (
+              <Pressable onPress={() => void confirmDeleteAccount()} accessibilityRole="button" hitSlop={8}><T tone="danger" weight="600" style={{ textAlign: "center" }}>Delete my account</T></Pressable>
+            ) : null}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>

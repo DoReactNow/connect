@@ -14,6 +14,7 @@ import { canQuoteMobileMessage, messageLinkUrl, mobileQuotePreview } from "@/lib
 import { timeOf } from "./message";
 import { getExtras, go, pickScheduleTime, translateMessage } from "./round2";
 import { reportMenu } from "@/lib/report";
+import { blockMenu } from "@/lib/block";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "🙏"];
 const GIF = GIPHY_MEDIA_RE;
@@ -47,7 +48,7 @@ async function remindMenu(messageId: string, fail: (e: unknown) => void) {
  * Save for later, Mark as unread, Copy text,
  * Pin to channel, Remind me, Edit, Delete.
  */
-export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void; onMarkedUnread?: () => void }) {
+export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: boolean; name: (id: string) => string; inThread?: boolean; channel?: boolean; onEdit: (m: ChatMessagePayload) => void; threadChannel?: string; onQuote?: (m: ChatMessagePayload) => void; onMarkedUnread?: () => void; onBlocked?: () => unknown }) {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   const fail = (e: unknown) => Alert.alert(t("common.couldntDoThat"), e instanceof Error ? e.message : t("common.tryAgain"));
   const mine = m.authorId === o.me;
@@ -89,6 +90,7 @@ export function messageMenu(m: ChatMessagePayload, o: { me?: string; isAdmin: bo
     ...(mine && m.kind === "text" ? [{ label: t("common.edit"), icon: "edit" as const, onPress: () => o.onEdit(m) }] : []),
     // Report (store rules): someone else's message, never a system or bot message
     ...(!mine && m.authorId && m.kind !== "system" ? [{ label: t("report.message"), icon: "flag" as const, destructive: true, onPress: () => reportMenu({ messageId: m.id }) }] : []),
+    ...(!mine && m.authorId && m.kind !== "system" && o.onBlocked ? [{ label: t("block.blockName", { name: o.name(m.authorId) }), icon: "slash" as const, destructive: true, onPress: () => blockMenu({ userId: m.authorId!, name: o.name(m.authorId!) }, false, o.onBlocked!) }] : []),
     ...(mine || o.isAdmin ? [{ label: t("common.delete"), icon: "x" as const, destructive: true, onPress: () => Alert.alert(t("messageMenu.deleteConfirm"), undefined, [{ text: t("common.cancel"), style: "cancel" }, { text: t("common.delete"), style: "destructive", onPress: () => void rpc("chat.delete", m.id).catch(fail) }]) }] : []),
   ];
   showSheet(undefined, items, {

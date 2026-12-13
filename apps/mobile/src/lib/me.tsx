@@ -35,6 +35,7 @@ export type Me = {
   statuses?: Record<string, string>; // userId → "available" | "away" | "busy" | "dnd" (others' Invisible arrives as "available")
   ooo?: Record<string, string>; // userId → "28 Nov" while out of office
   features: { leads: boolean };
+  blocked?: string[]; // people I blocked (2026-12-13; older servers don't send it)
   appLock: "allowed" | "off";
   alerts: Alerts;
 };

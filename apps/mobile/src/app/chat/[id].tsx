@@ -58,7 +58,7 @@ export default function Conversation() {
   const [info, setInfo] = useState<{ kind: string; name: string | null; memberIds: string[] } | null>(() => (saved?.kind ? { kind: saved.kind, name: saved.name ?? null, memberIds: saved.memberIds ?? [] } : null));
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const { me } = useMe();
+  const { me, reload: reloadMe } = useMe();
   const can = useCan(); // Settings → Roles (2026-12-09)
   const uid = me?.user.id;
   const people = usePeople();
@@ -607,7 +607,7 @@ export default function Conversation() {
                 onAddReaction={(x) => pickEmoji(t("messageMenu.react"), (e) => void rpc("chat.react", x.id, e).catch(() => {}), { custom: true })}
                 onQuote={setQuoting}
                 onOpenThread={(x) => router.push({ pathname: "/thread/[id]", params: { id: x.id, ...(threadChannel ? { channel: threadChannel } : {}) } })}
-                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() })}
+                onLongPress={(x) => messageMenu(x, { me: uid, isAdmin, name: people.name, channel: isChannel, threadChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back(), onBlocked: reloadMe })}
               />
               </Highlight>
             );

@@ -113,7 +113,7 @@ export function MessageItem({
   highlight?: boolean;
   readLabel?: string | null;
 }) {
-  const { me, people, names, isOrgAdmin, can, savedIds, toggleSaved } = useChat();
+  const { me, people, names, isOrgAdmin, can, blockedIds, toggleBlocked, savedIds, toggleSaved } = useChat();
   const [forwarding, setForwarding] = useState(false);
   const { clock, locale, tz } = useTimePrefs();
   const t = useT();
@@ -236,6 +236,16 @@ export function MessageItem({
       </div>
     );
 
+  // Someone I blocked: the text, files and reactions are never drawn (several in a row show one line)
+  if (m.authorId && blockedIds.has(m.authorId))
+    return compact ? null : (
+      <div id={`m-${m.id}`} className="my-1.5 flex items-center gap-2 px-4 text-[13px] text-muted italic">
+        <Icon name="slash" size={15} />
+        {onProfile ? <button type="button" onClick={() => onProfile(m.authorId!)} className="italic hover:underline">{t("message.fromBlocked")}</button> : <span>{t("message.fromBlocked")}</span>}
+      </div>
+    );
+  const hideBlocked = <T extends { authorId: string | null; text: string }>(x: T | null): T | null => (x?.authorId && blockedIds.has(x.authorId) ? { ...x, text: t("message.fromBlocked"), files: undefined } : x);
+
   const saveEdit = () => {
     const { picked } = toComposer(m.body, names);
     start(async () => {
@@ -252,7 +262,7 @@ export function MessageItem({
   // A GIF message: its whole text is one Giphy media address
   const gif = !m.deletedAt && m.kind === "text" && GIPHY_MEDIA_RE.test(m.body.trim()) ? m.body.trim() : null;
   const name = bot ?? author?.name ?? t("message.formerMember");
-  const quoteData = !m.deletedAt ? ((m.data as { quote?: { id: string; authorId: string | null; text: string } } | null)?.quote ?? null) : null;
+  const quoteData = !m.deletedAt ? hideBlocked((m.data as { quote?: { id: string; authorId: string | null; text: string } } | null)?.quote ?? null) : null;
   const alsoFrom = !m.deletedAt ? ((m.data as { alsoFrom?: { rootId: string } } | null)?.alsoFrom ?? null) : null;
   const createTask = () => (onCreateTask ? onCreateTask(m) : setTaskModal(true));
   const profile = (id: string | null) => (id && onProfile ? () => onProfile(id) : undefined);
@@ -276,7 +286,7 @@ export function MessageItem({
   );
 
   // Forwarded copy: "Forwarded from #sales" + who wrote it and when, then the original text and file names
-  const fwd = !m.deletedAt ? ((m.data as { forwarded?: { conversationId: string; id: string; from: string; authorId: string | null; text: string; createdAt: string; files?: { name: string }[] } } | null)?.forwarded ?? null) : null;
+  const fwd = !m.deletedAt ? hideBlocked((m.data as { forwarded?: { conversationId: string; id: string; from: string; authorId: string | null; text: string; createdAt: string; files?: { name: string }[] } } | null)?.forwarded ?? null) : null;
   const forwarded = fwd && (
     // Not an <a>: my own bubbles underline every link inside them, and the forwarded text can contain links
     <div role="link" tabIndex={0} onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) location.href = `/chat/${fwd.conversationId}?m=${fwd.id}`; }}
@@ -532,6 +542,7 @@ export function MessageItem({
             <Icon name="right" size={14} className="text-muted" />
           </button>
         )}
+        {!mine && m.authorId && m.kind !== "system" && menuItem(t("chat.profile.blockName", { name }), () => void toggleBlocked(m.authorId!), true)}
         {(mine || isOrgAdmin || can.deleteAny) && menuItem(t("message.deleteMessage"), async () => { if (await confirmDialog({ title: t("message.deleteTitle"), body: t("message.deleteBody"), confirmLabel: t("common.delete"), danger: true })) start(async () => { const r = await deleteMessageAction(m.id); if (!r.ok) setError(r.error); }); }, true)}
       </>
     )

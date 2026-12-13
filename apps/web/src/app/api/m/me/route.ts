@@ -5,6 +5,7 @@ import { statusesOf } from "@/lib/chat";
 import { userTimezone } from "@/lib/tasks";
 import { myStatus, permissionsOf } from "@connect/db/people";
 import { leadScopeOf } from "@connect/db/leads";
+import { blockedIdsOf } from "@connect/db/chat";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ export async function GET() {
       statusesOf(tx, a.orgId, uid),
     ]);
     const office = await tx.query.memberProfiles.findFirst({ where: and(eq(schema.memberProfiles.organizationId, a.orgId), eq(schema.memberProfiles.userId, uid)), columns: { title: true, department: true } });
-    return { settings, prefs, status, tz, statuses, office };
+    return { settings, prefs, status, tz, statuses, office, blocked: await blockedIdsOf(tx, a.orgId, uid) };
   });
   const p = data.prefs;
   const up = await db.query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, uid), columns: { theme: true, clock: true, weekStart: true, density: true, textSize: true, accent: true, language: true } });
@@ -58,6 +59,7 @@ export async function GET() {
     // Settings → Roles (2026-12-09, additive): what this person may do — the phone shows or hides screens by it
     permissions: [...(await permissionsOf(db, a.orgId, a.s.user.id))],
     features: { leads: a.role !== "guest" && (await isFeatureOn(db, a.orgId, "leads")) && (await leadScopeOf(db, a.orgId, a.s.user.id)).level !== "none" },
+    blocked: data.blocked, // people I blocked (2026-12-13, additive): their messages are hidden on the phone
     appLock: data.settings?.appLock ?? "allowed",
     alerts: {
       // Phone switches = "on this phone": the type is on and not switched off for mobile (Settings → Notifications grid)

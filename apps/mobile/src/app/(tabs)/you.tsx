@@ -9,11 +9,12 @@ import { useTheme } from "@/hooks/use-theme";
 import { useAppearance, type ThemePref } from "@/lib/appearance";
 import { authClient } from "@/lib/auth-client";
 import { liveStatusText, PAUSE_TEXT, pausedUntil, statusLabel, useCan, useMe } from "@/lib/me";
-import { registerForPush, unregisterPush, type PushHealth } from "@/lib/push";
+import { registerForPush, type PushHealth } from "@/lib/push";
 import { rpc } from "@/lib/rpc";
 import { showSheet } from "@/lib/sheet";
 import { fmtTime, setTimePrefs } from "@/lib/dates";
 import { endSession } from "@/lib/session";
+import { confirmDeleteAccount } from "@/lib/delete-account";
 import { getAppearancePrefs, setAppearancePrefs } from "@/lib/appearance-prefs";
 import { LANG_NAME, LANGS, useT } from "@/lib/i18n";
 
@@ -135,31 +136,8 @@ export default function You() {
       { text: t("common.cancel"), style: "cancel" },
       { text: t("you.signOut"), style: "destructive", onPress: () => void endSession() },
     ]);
-  // Delete my account (App Store / Google Play rule): signs out everywhere now; an admin removes the personal data
-  const deleteAccount = () =>
-    Alert.alert(
-      t("you.deleteAsk"),
-      t("you.deleteBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("you.deleteMine"),
-          style: "destructive",
-          onPress: () =>
-            void (async () => {
-              // Stop this phone's notifications while the session still works (deleting ends it), then delete
-              await unregisterPush();
-              try {
-                await rpc("me.deleteAccount");
-              } catch (e) {
-                void registerForPush().then(setHealth); // not deleted: keep getting notifications
-                return Alert.alert(t("you.couldntDelete"), e instanceof Error ? e.message : t("common.tryAgain"));
-              }
-              await endSession({ server: false });
-            })(),
-        },
-      ],
-    );
+  // Delete my account (App Store / Google Play rule): lib/delete-account
+  const deleteAccount = () => confirmDeleteAccount(() => void registerForPush().then(setHealth)); // not deleted: keep getting notifications
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
@@ -211,7 +189,7 @@ export default function You() {
           </Group>
           <Group>
             <Row icon="logout" label={t("you.signOut")} danger onPress={signOut} />
-            <Row icon="x" label={t("you.deleteMine")} danger onPress={deleteAccount} last />
+            <Row icon="x" label={t("you.deleteMine")} danger onPress={() => void deleteAccount()} last />
 
           </Group>
         </ScrollView>

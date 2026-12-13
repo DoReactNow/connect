@@ -197,7 +197,7 @@ export function ProfilePanel({ userId, onClose, preview }: { userId: string; onC
           </div>
         ) : !preview ? (
           <div className={`mt-3.5 grid gap-2 ${["grid-cols-1", "grid-cols-2", "grid-cols-3"][(thirdAction ? 1 : 0) + (canTasks ? 1 : 0)]}`}>
-            <button type="button" disabled={pending} onClick={() => start(async () => { const r = await openDirectAction([userId]); if (r.ok) router.push(`/chat/${r.data.id}`); })} className={`${btn.primary} h-9 gap-1.5 text-[13px]`}>
+            <button type="button" disabled={pending || chat?.blockedIds.has(userId)} onClick={() => start(async () => { const r = await openDirectAction([userId]); if (r.ok) router.push(`/chat/${r.data.id}`); })} className={`${btn.primary} h-9 gap-1.5 text-[13px]`}>
               <Icon name="chat" size={15} strokeWidth={2} />{t("chat.profile.message")}
             </button>
             {canTasks && <button type="button" onClick={() => setAssign(true)} className={`${btn.secondary} h-9 gap-1.5 text-[13px]`}><Icon name="newtask" size={15} />{t("chat.profile.assign")}</button>}
@@ -276,6 +276,14 @@ export function ProfilePanel({ userId, onClose, preview }: { userId: string; onC
         </section>
       )}
       {profile === false && <p className="px-5 pb-4 text-[13px] text-muted">{t("chat.profile.gone")}</p>}
+      {chat && !isMe && (
+        <div className={sec}>
+          {chat.blockedIds.has(userId) && <p className="mb-2 text-[13px] text-text2">{t("chat.profile.blockedNote")}</p>}
+          <button type="button" onClick={() => void chat.toggleBlocked(userId)} className="h-9 rounded-[10px] px-3 -mx-3 text-[13px] font-semibold text-danger hover:bg-hover">
+            {t(chat.blockedIds.has(userId) ? "chat.profile.unblockName" : "chat.profile.blockName", { name: p?.name ?? t("chat.someone") })}
+          </button>
+        </div>
+      )}
       {assign && <CreateTaskModal onClose={() => setAssign(false)} assigneeId={userId} />}
     </aside>
   );

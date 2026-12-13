@@ -5,14 +5,14 @@
 | Web | Live |
 | Windows | Live: Microsoft Store + installer (0.4.0) |
 | Mac | Live 2026-12-12: signed + notarised 0.4.0, Apple Silicon + Intel, app.jdconnect.in/download#mac (`docs/MAC_APP.md`) |
-| iPhone | 1.1.0 (6) submitted 2026-12-12, waiting for Apple. Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
+| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (both fixes built and tested locally, not published; then build 7, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
 | Android | 6 (1.1.0) sent for review 2026-12-12, goes live by itself when approved (`docs/GOOGLE_PLAY.md`) |
 
 **When a store answers**
 - Approved: in `apps/web/src/lib/site/config.ts` (APPS) set `iphone` / `android` to `live: true` + store link, and change the
   "iPhone and Android soon" wording (download page, landing page, company sign-up wizard `create-organisation/wizard.tsx`).
   Ask Amit before deploying. Apple app id 6844761589.
-- Rejected: Amit pastes the message. Known weak spot: there is no "block a person" feature (Amit chose Report only).
+- Rejected: Amit pastes the message. Block a person was added 2026-12-13 (R3-12), not published yet.
 - After both approve: remove the reviewer login `store.review@testorithm.com` (`db/review-account.js --remove`).
 
 **Still open**

@@ -253,6 +253,13 @@
       "when": 1797025297969,
       "tag": "0035_content_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797181401665,
+      "tag": "0036_user_blocks",
+      "breakpoints": true
     }
   ]
 }

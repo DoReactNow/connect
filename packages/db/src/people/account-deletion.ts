@@ -8,29 +8,43 @@
  *    Company records stay (their messages, tasks and lead notes show "Deleted user").
  * No new tables: the request is an audit-log entry ("account.deletion_requested").
  */
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { audit, schema, withOrg, type Db } from "../index";
 import { createNotification } from "../leads/core";
+import { isPlatformOwnerUser } from "../platform";
 import { PeopleError } from "./core";
 
 export const DELETION_GRACE_DAYS = 30;
 export const DELETED_NAME = "Deleted user";
 export const isErasedEmail = (email: string) => /^deleted-[^@]+@deleted\.invalid$/.test(email);
 
-/** Organisations where this person is the only active owner (they must hand over first). */
-async function soleOwnerOf(db: Db, userId: string) {
+export type DeletionPlan = { orgId: string; orgName: string; /** null = nobody else is there, the organisation closes */ newOwner: { id: string; name: string } | null }[];
+
+/**
+ * Organisations where this person is the only active owner, and what happens to each when they delete their account
+ * (Amit 2026-12-13, Apple 5.1.1(v): everyone must be able to delete their account in the app):
+ *  - other people there → the longest-serving admin becomes owner, or the longest-serving member without an admin
+ *    (never a guest or a client);
+ *  - nobody else → the organisation closes and is deleted with the account (after the 30 days).
+ */
+export async function deletionPlan(db: Db, userId: string): Promise<DeletionPlan> {
   const mine = await db
     .select({ orgId: schema.members.organizationId, name: schema.organizations.name })
     .from(schema.members)
     .innerJoin(schema.organizations, eq(schema.organizations.id, schema.members.organizationId))
     .where(and(eq(schema.members.userId, userId), eq(schema.members.role, "owner"), isNull(schema.members.deactivatedAt)));
-  const out: string[] = [];
+  const out: DeletionPlan = [];
   for (const o of mine) {
-    const [{ n } = { n: 0 }] = await db
-      .select({ n: sql<number>`count(*)::int` })
+    const others = await db
+      .select({ id: schema.members.userId, role: schema.members.role, external: schema.members.external, name: schema.users.name, email: schema.users.email })
       .from(schema.members)
-      .where(and(eq(schema.members.organizationId, o.orgId), eq(schema.members.role, "owner"), isNull(schema.members.deactivatedAt)));
-    if (n <= 1) out.push(o.name);
+      .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
+      .where(and(eq(schema.members.organizationId, o.orgId), ne(schema.members.userId, userId), isNull(schema.members.deactivatedAt)))
+      .orderBy(asc(schema.members.createdAt), asc(schema.members.id));
+    if (others.some((m) => m.role === "owner")) continue;
+    const staff = others.filter((m) => m.role !== "guest" && !m.external);
+    const next = staff.find((m) => m.role === "admin") ?? staff[0];
+    out.push({ orgId: o.orgId, orgName: o.name, newOwner: next ? { id: next.id, name: next.name || next.email } : null });
   }
   return out;
 }
@@ -39,8 +53,34 @@ async function soleOwnerOf(db: Db, userId: string) {
 export async function requestAccountDeletion(db: Db, userId: string, opts: { reason?: string | null; ip?: string | null } = {}) {
   const user = await db.query.users.findFirst({ where: eq(schema.users.id, userId) });
   if (!user || isErasedEmail(user.email)) throw new PeopleError("Account not found", 404);
-  const sole = await soleOwnerOf(db, userId);
-  if (sole.length) throw new PeopleError(`You’re the only owner of ${sole.join(", ")}. Make someone else an owner first (Settings → Members), then delete your account.`, 409);
+  // JD Connect's own platform owner can't be switched off by a tap on a phone (same protection as everywhere else)
+  if (await isPlatformOwnerUser(db, userId)) throw new PeopleError("This is JD Connect’s platform owner account. It can’t be deleted from the app.", 403);
+  // Only owner somewhere? Hand the organisation over, or close it when nobody else is there
+  for (const p of await deletionPlan(db, userId)) {
+    if (p.newOwner) {
+      await db.update(schema.members).set({ role: "owner" }).where(and(eq(schema.members.organizationId, p.orgId), eq(schema.members.userId, p.newOwner.id)));
+      await audit(db, { organizationId: p.orgId, actorUserId: userId, action: "member.role_changed", targetType: "user", targetId: p.newOwner.id, ipAddress: opts.ip ?? null, data: { to: "owner", reason: "the only owner deleted their account" } });
+      const heir = p.newOwner.id;
+      await withOrg(p.orgId, (tx) =>
+        createNotification(tx, {
+          organizationId: p.orgId,
+          userId: heir,
+          kind: "people.role_changed",
+          title: `You’re now the owner of ${p.orgName}`,
+          body: `${user.name || user.email} deleted their account, so the organisation was handed over to you.`,
+          url: "/settings/members",
+          priority: "high",
+          actorId: userId,
+        }),
+      );
+    } else {
+      // Closed: nobody can join it any more; eraseOverdueDeletions deletes it with the account
+      await db.update(schema.invitations).set({ status: "revoked" }).where(and(eq(schema.invitations.organizationId, p.orgId), eq(schema.invitations.status, "pending")));
+      await db.delete(schema.organizationDomains).where(eq(schema.organizationDomains.organizationId, p.orgId));
+      await withOrg(p.orgId, (tx) => tx.update(schema.orgSettings).set({ inviteLinkToken: null }).where(eq(schema.orgSettings.organizationId, p.orgId)));
+      await audit(db, { organizationId: p.orgId, actorUserId: userId, action: "org.closed", targetType: "organization", targetId: p.orgId, ipAddress: opts.ip ?? null, data: { reason: "the only person deleted their account" } });
+    }
+  }
 
   const memberships = await db.select().from(schema.members).where(eq(schema.members.userId, userId));
   const now = new Date();
@@ -66,6 +106,11 @@ export async function requestAccountDeletion(db: Db, userId: string, opts: { rea
           actorId: userId,
         });
     });
+  }
+  // Not in any organisation (signed up, never created or joined one): nobody has to finish it, so it's done now
+  if (!memberships.length) {
+    await erasePersonalData(db, userId, "system");
+    return 0;
   }
   // Signed out everywhere, no more push
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
@@ -105,6 +150,7 @@ export async function erasePersonalData(db: Db, userId: string, by: { orgId: str
     await withOrg(orgId, async (tx) => {
       await tx.delete(schema.memberProfiles).where(and(eq(schema.memberProfiles.organizationId, orgId), eq(schema.memberProfiles.userId, userId)));
       await tx.delete(schema.memberStatus).where(and(eq(schema.memberStatus.organizationId, orgId), eq(schema.memberStatus.userId, userId)));
+      await tx.delete(schema.userBlocks).where(and(eq(schema.userBlocks.organizationId, orgId), eq(schema.userBlocks.userId, userId)));
       await tx.delete(schema.notificationPrefs).where(and(eq(schema.notificationPrefs.organizationId, orgId), eq(schema.notificationPrefs.userId, userId)));
       await tx.delete(schema.userPins).where(and(eq(schema.userPins.organizationId, orgId), eq(schema.userPins.userId, userId)));
       await tx.delete(schema.inboxSnoozes).where(and(eq(schema.inboxSnoozes.organizationId, orgId), eq(schema.inboxSnoozes.userId, userId)));
@@ -148,9 +194,31 @@ export async function eraseOverdueDeletions(db: Db, now = new Date()) {
     const active = await db.query.members.findFirst({ where: and(eq(schema.members.userId, r.userId), isNull(schema.members.deactivatedAt)) });
     if (active) continue;
     await erasePersonalData(db, r.userId, "system");
+    await deleteClosedOrganisations(db, r.userId);
     n++;
   }
   return n;
+}
+
+/** Delete the organisations this person closed by deleting their account (org.closed), unless someone is active there again. */
+async function deleteClosedOrganisations(db: Db, userId: string) {
+  const closed = await db
+    .selectDistinct({ orgId: schema.auditLog.organizationId })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.action, "org.closed"), eq(schema.auditLog.actorUserId, userId)));
+  for (const { orgId } of closed) {
+    if (!orgId) continue;
+    const active = await db.query.members.findFirst({ where: and(eq(schema.members.organizationId, orgId), isNull(schema.members.deactivatedAt)) });
+    const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, orgId) });
+    if (active || !org) continue;
+    // Kept outside the organisation (its own audit log goes with it)
+    await audit(db, { organizationId: null, actorUserId: null, action: "org.deleted", targetType: "organization", targetId: orgId, data: { name: org.name, slug: org.slug, by: "account deletion, after 30 days" } });
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.leads).where(eq(schema.leads.organizationId, orgId)); // leads → lead sources is "restrict"
+      await tx.update(schema.sessions).set({ activeOrganizationId: null }).where(eq(schema.sessions.activeOrganizationId, orgId));
+      await tx.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
+    });
+  }
 }
 
 /**

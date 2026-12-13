@@ -13,7 +13,7 @@ import { fmtTime, type Clock } from "@/lib/time-format";
 import { calendarDaysBetween } from "./chat-time";
 import { LoadError } from "./load-error";
 import { importLocalPinsAction, saveMessageAction, setPinAction } from "@/app/(app)/pin-actions";
-import { createSectionAction, deleteSectionAction, markReadAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
+import { blockAction, createSectionAction, deleteSectionAction, markReadAction, moveSectionAction, renameSectionAction, saveDraftAction } from "@/app/(app)/chat/actions";
 import { confirmDialog, promptDialog } from "@/components/dialog";
 import { toast } from "@/components/toast";
 import { ScheduledFilter, useScheduledCount } from "./scheduled-filter";
@@ -69,6 +69,10 @@ interface ChatCtx {
   can: ChatCan;
   people: Map<string, Person>;
   names: Map<string, string>;
+  /** People I blocked: their messages are drawn as "Message from someone you blocked". */
+  blockedIds: Set<string>;
+  /** Block / unblock (asks first when blocking). */
+  toggleBlocked: (userId: string) => Promise<void>;
   statuses: Record<string, CustomStatus>;
   presence: Record<string, PresenceState>;
   conversations: ConvRow[];
@@ -192,6 +196,7 @@ export function ChatShell(props: {
   me: Person;
   people: Person[];
   statuses: Record<string, CustomStatus>;
+  blocked: string[];
   conversations: ConvRow[];
   pinned: string[];
   sections: ChatSection[];
@@ -207,6 +212,10 @@ export function ChatShell(props: {
   const [conversations, setConversations] = useState(props.conversations);
   const [statuses, setStatuses] = useState(props.statuses);
   const [people, setPeople] = useState(props.people);
+  const [blocked, setBlocked] = useState(props.blocked);
+  const blockedIds = useMemo(() => new Set(blocked), [blocked]);
+  const blockedRef = useRef(blockedIds);
+  blockedRef.current = blockedIds;
   const activeRef = useRef<string | null>(params.id ?? null);
   const [, force] = useState(0);
   const peopleMap = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
@@ -296,12 +305,24 @@ export function ChatShell(props: {
       if (j.sections) setSections(j.sections);
     }
     if (d.ok) {
-      const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus>; teams?: MentionTeam[] };
+      const j = (await d.json()) as { people: Person[]; statuses: Record<string, CustomStatus>; blocked?: string[]; teams?: MentionTeam[] };
       setPeople(j.people);
+      if (j.blocked) setBlocked(j.blocked);
       if (j.teams) setTeams(j.teams);
       setStatuses(j.statuses);
     }
   }, []);
+
+  const toggleBlocked = useCallback(async (userId: string) => {
+    const on = !blockedRef.current.has(userId);
+    const name = names.get(userId) ?? tNow("chat.someone");
+    if (on && !(await confirmDialog({ title: tNow("chat.profile.blockAsk", { name }), body: tNow("chat.profile.blockBody"), confirmLabel: tNow("chat.profile.block"), danger: true }))) return;
+    const r = await blockAction(userId, on);
+    if (!r.ok) return void toast.error(r.error, tNow("chat.profile.blockFailed"));
+    setBlocked((list) => (on ? [...list.filter((x) => x !== userId), userId] : list.filter((x) => x !== userId)));
+    toast(tNow(on ? "chat.profile.blockedDone" : "chat.profile.unblockedDone", { name }), { tone: "success" });
+    void refresh();
+  }, [names, refresh]);
 
   useEffect(() => {
     activeRef.current = params.id ?? null;
@@ -326,6 +347,7 @@ export function ChatShell(props: {
           if (m.authorId === props.me.id || activeRef.current === m.conversationId) c.last_read_seq = m.seq;
           return list.map((x, j) => (j === i ? c : x));
         }
+        if (m.authorId && blockedRef.current.has(m.authorId)) return list.map((x, j) => (j === i ? c : x)); // hidden: no preview, no unread
         c.last_message_at = m.createdAt;
         c.last_body = m.body;
         c.last_author = m.authorId;
@@ -388,6 +410,8 @@ export function ChatShell(props: {
     can: props.can,
     people: peopleMap,
     names,
+    blockedIds,
+    toggleBlocked,
     statuses,
     presence,
     conversations,

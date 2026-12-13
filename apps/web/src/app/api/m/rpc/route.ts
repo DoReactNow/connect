@@ -66,6 +66,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "chat.setSection": chat.setConversationSectionAction, // (conversationId, sectionId | null)
   "chat.markUnread": chat.markUnreadAction, // (messageId)
   "chat.report": chat.reportAction, // ({ messageId? , userId?, reason, note? })
+  "chat.block": chat.blockAction, // (userId, on)
   "chat.forward": chat.forwardMessageAction, // ({ messageId, conversationIds, note? })
   // leads
   "lead.update": leads.updateLeadAction,
@@ -103,6 +104,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "me.theme": org.saveTheme,
   "me.taskAlerts": { form: org.saveTaskNotificationPrefs },
   "me.chatAlerts": { form: notif.saveNotificationPrefs },
+  "me.deletionPlan": account.deletionPlanAction, // organisations that close or get a new owner, shown before deleting
   "me.deleteAccount": account.requestAccountDeletionAction, // (reason?) → signed out everywhere; admin finishes it
   // thread screen: Following toggle (thread_follows); "Also send to #channel" goes through chat.send's alsoToChannel
   "chat.followThread": chat.followThreadAction,
@@ -153,7 +155,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "org.create": createOrg.createOrgAction, // ({ name, slug, logo: null, template, teamSize, industry, myName? }) → opens it
 };
 
-const SESSION_ONLY = new Set(["me.name", "org.checkSlug", "org.create"]);
+const SESSION_ONLY = new Set(["me.name", "org.checkSlug", "org.create", "me.deletionPlan", "me.deleteAccount"]);
 
 export async function POST(req: Request) {
   if (!req.headers.get("content-type")?.includes("application/json")) return Response.json({ error: "JSON only" }, { status: 415 });

@@ -1,0 +1,104 @@
+# Apple's "Information Needed" message (Guideline 2.1), received 2026-12-13
+
+Apple did not report a bug. It wants 7 answers and a screen recording made on a real iPhone.
+
+> **DON'T SEND YET.** The reply describes the app with the two fixes in section 1. They are built and tested
+> (2026-12-13) but not published. Send only after the website is live and build 7 is on TestFlight.
+
+## 1. The two fixes (built 2026-12-13, not published)
+
+| # | What was wrong | What it does now |
+|---|---|---|
+| 1 | The only owner of a company couldn't delete their account (this included the reviewer login). Someone who signed up but had no company had no delete button on the phone. | Everyone can delete. The app says first what happens to the company: **alone in it** → it closes, and is deleted after 30 days; **others there** → the longest-serving admin becomes owner, otherwise the longest-serving member (never a guest or client). With no company yet: "Delete my account" on Get started, deleted at once. The platform owner's account (Amit) can't be deleted this way. |
+| 2 | No way to block a person. | **Block / Unblock** on a profile and in the message menu (phone + website). No direct messages either way, the direct chat leaves your list, and their messages show as "Message from someone you blocked" (tap it to open the profile and unblock). No notifications, unread counts or search results from them. They aren't told. Tasks and leads still work. |
+
+**Next, in order:** commit and deploy the website (adds database table `user_blocks`, migration 0036) → iPhone build
+**1.1.0 (7)** (`expo.ios.buildNumber` 7, plus the privacy-list additions from `docs/STORE_LISTING.md`) → Amit installs it
+from TestFlight → recording → choose build 7 on the version page → reply. Use a new build, not only an over-the-air
+update: a fresh install opens with the code inside the build first, so the reviewer could miss the fixes.
+Android: same phone code; send it over the air (or in the next build) after Google answers.
+
+## 2. The recording (Amit, on the iPhone, about 4 minutes)
+
+Before you start:
+- Update the iPhone to the newest iOS. Install build 7 from TestFlight.
+- Turn on Do Not Disturb, so no private notification appears in the video.
+- Sign out of JD Connect. **Never open the JD Fusion company in the video** (real customers and staff).
+- Have a new work email ready that has never used JD Connect. Not Gmail (refused), not @jdfusion.in (it would join JD Fusion).
+- Control Centre → Screen Recording. Start it on the home screen.
+
+Record in one go:
+1. Tap the JD Connect icon (the video must begin with opening the app).
+2. **Register:** enter the new email → email me a code → type the code → Create an organisation → name it "Demo Traders" → finish.
+3. **Delete account:** You → Delete my account → it says Demo Traders closes too → confirm. The app returns to the sign-in screen.
+4. **Log in:** store.review@testorithm.com and its password (the dots hide it).
+5. Home, then Chats → #general: send a message, add a reaction, open the thread.
+6. **Report:** hold a message from Ana Costa → Report message → Spam.
+7. **Block:** hold Ana's message → Block Ana Costa → Block. Show the line "Message from someone you blocked". Tap it → Unblock Ana Costa → go back and show her message again.
+8. Tasks: open one, tick a checklist item, add a new task.
+9. Leads: open Jordan Miles, change the status. Don't call.
+10. You: show notifications and appearance. Stop recording.
+
+Watch it once before sending. Delete nothing with the reviewer login, or Apple can't sign in.
+
+## 3. The reply (paste in App Store Connect, and also in App Review Information → Notes)
+
+Attach the video to the reply. Replace `<PASSWORD>` yourself; don't save it in this file.
+
+```text
+Hello,
+
+Thank you for reviewing JD Connect. Here is the information you asked for.
+
+1. SCREEN RECORDING
+Attached. Recorded on a physical iPhone 17 Pro with the latest iOS. It starts with launching the app and shows registration, account deletion, login, chat, reporting and blocking, tasks and leads. The app has no paid content.
+
+2. PURPOSE AND AUDIENCE
+JD Connect is a work app for small and medium businesses. Many teams keep chat, to-do lists and customer enquiries in separate tools, so messages are missed and customers wait. JD Connect puts them in one place:
+- Chat: channels, direct messages, threads, photos and files
+- Tasks: projects, due dates and reminders
+- Leads: enquiries from a company's own website, with a reply timer
+It is for business owners, managers and their staff. It is not limited to one company: any business can register in the app and create its own organisation.
+
+3. HOW TO ACCESS THE APP
+Demo login (tap sign in with email and password):
+Email: store.review@testorithm.com
+Password: <PASSWORD>
+This account is the owner of the demo organisation "App Review", with sample people, chats, tasks and leads. No sample files are needed.
+- Chat: Chats tab > #general
+- Tasks: Tasks tab
+- Leads: Leads tab. Leads is switched on per organisation and is on in the demo.
+- Report: hold a message > Report message, or open a person's profile > Report. The organisation's owners and admins are notified and our support team gets an email.
+- Block: hold a message > Block, or open a person's profile > Block. Their messages are hidden and neither person can send the other a direct message. Unblock on the profile.
+- Register: enter a work email and choose an email code, then create an organisation. Free email addresses such as Gmail are not accepted.
+- Delete account: You tab > Delete my account. This signs the user out everywhere at once. Personal data is removed by the organisation's admin, or automatically after 30 days. If the user is the only person in an organisation, it is closed and deleted too. If you delete the demo account, please tell us and we will create it again.
+Roles (owner, admin, manager, member, guest) use the same app. The owner login above sees every feature.
+
+4. EXTERNAL SERVICES
+- Our own private server: accounts, messages, files, tasks and leads. Sign-in is our own system (email with password, or email code).
+- Gmail SMTP (Google): sends sign-in codes and email notifications
+- Expo push service and Apple Push Notification service: notifications
+- Expo EAS Update: app updates (JavaScript only)
+- Phone calls to a customer open the iPhone's Phone app, or RingCentral if the user has it installed.
+The app uses no payment processor, AI service, advertising or tracking.
+
+5. REGIONAL DIFFERENCES
+The app works the same in every region where it is available. It is in English and Hindi, and times follow the user's time zone. It is not offered in mainland China.
+
+6. REGULATED INDUSTRY / PROTECTED MATERIAL
+Not applicable. JD Connect is a general business communication tool. It is not in a regulated industry and includes no protected third-party material.
+
+7. IN-APP PURCHASE
+None. The app is free, has no In-App Purchase and no paid content, and all its features are available without payment.
+
+Kind regards,
+Amit Srivastav
+JD Fusion
+support@jdfusion.in
+```
+
+## 4. How the answers were checked (2026-12-13)
+
+- Services: names of the production keys on GitHub. No key exists for AI (Anthropic), GIFs (Giphy), payments (Razorpay),
+  Google or Microsoft sign-in, so those are off. **If one is switched on, update answers 4 and 7 first.**
+- Login, demo content, report: read in the code. Deletion and blocking: tried in the iPhone simulator and the website on a local copy. The reviewer login was not tried (only Amit has the password).

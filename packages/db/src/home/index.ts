@@ -10,6 +10,7 @@ import type { Tx } from "../leads/core";
 import { leadLabel, leadSummary, leadUrl } from "../leads/core";
 import { leadScopeOf, leadScopeWhere } from "../leads/access";
 import { conversationUrl, listMyConversations, searchFiles, searchMessages } from "../chat/core";
+import { blockedIdsOf, notBlockedBy } from "../chat/blocks";
 import { clipText, MENTION_RE, plainText } from "../chat/text";
 import { listTasks, taskUrl, taskPrefix, type TaskRow, type Viewer } from "../tasks/core";
 
@@ -97,6 +98,7 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
     join conversations c on c.id = m.conversation_id
     join conversation_members cm on cm.conversation_id = m.conversation_id and cm.user_id = ${me}
     where m.organization_id = ${organizationId} and ${me} = any(m.mentions) and m.author_id is distinct from ${me}
+      and ${notBlockedBy(me, sql`m.author_id`)}
       and m.deleted_at is null and c.archived_at is null and m.created_at > ${since.toISOString()}::timestamptz
       and not exists (select 1 from messages r where r.conversation_id = m.conversation_id and r.author_id = ${me} and r.deleted_at is null
         and r.created_at > m.created_at
@@ -276,7 +278,7 @@ export async function unreadSince(tx: Tx, userId: string, conversationIds: strin
     select min(m.created_at) as at from messages m
     join conversation_members cm on cm.conversation_id = m.conversation_id and cm.user_id = ${userId}
     where m.conversation_id in (${ids(conversationIds)}) and m.seq > cm.last_read_seq and m.thread_root_id is null
-      and m.deleted_at is null and m.author_id is distinct from ${userId}`);
+      and m.deleted_at is null and m.author_id is distinct from ${userId} and ${notBlockedBy(userId, sql`m.author_id`)}`);
   const at = [...rows][0]?.at;
   return at ? new Date(at) : null;
 }
@@ -297,14 +299,14 @@ export interface FollowedThread {
 export async function followedThreads(tx: Tx, organizationId: string, userId: string, limit = 10): Promise<FollowedThread[]> {
   const rows = await tx.execute<{ root_id: string; conversation_id: string; body: string; kind: string; name: string | null; new_count: number; authors: string[] | null; last_reply_at: string }>(sql`
     select f.root_id, r.conversation_id, r.body, c.kind, c.name, r.last_reply_at,
-      (select count(*)::int from messages x where x.thread_root_id = f.root_id and x.deleted_at is null and x.author_id is distinct from ${userId}
+      (select count(*)::int from messages x where x.thread_root_id = f.root_id and x.deleted_at is null and x.author_id is distinct from ${userId} and ${notBlockedBy(userId, sql`x.author_id`)}
          and x.created_at > coalesce(f.last_read_at, '-infinity')) as new_count,
-      (select array_agg(distinct x.author_id) from messages x where x.thread_root_id = f.root_id and x.deleted_at is null and x.author_id is distinct from ${userId}
+      (select array_agg(distinct x.author_id) from messages x where x.thread_root_id = f.root_id and x.deleted_at is null and x.author_id is distinct from ${userId} and ${notBlockedBy(userId, sql`x.author_id`)}
          and x.created_at > coalesce(f.last_read_at, '-infinity')) as authors
     from thread_follows f
     join messages r on r.id = f.root_id
     join conversations c on c.id = r.conversation_id
-    where f.user_id = ${userId} and f.organization_id = ${organizationId} and r.deleted_at is null and c.archived_at is null
+    where f.user_id = ${userId} and f.organization_id = ${organizationId} and r.deleted_at is null and c.archived_at is null and ${notBlockedBy(userId, sql`r.author_id`)}
       and r.last_reply_at > coalesce(f.last_read_at, '-infinity')
       and exists (select 1 from conversation_members cm where cm.conversation_id = r.conversation_id and cm.user_id = ${userId})
     order by r.last_reply_at desc limit ${limit * 2}`);
@@ -357,7 +359,7 @@ export async function messagesForSummary(tx: Tx, userId: string, target: { conve
   const member = await tx.query.conversationMembers.findFirst({ where: and(eq(schema.conversationMembers.conversationId, conv.id), eq(schema.conversationMembers.userId, userId)) });
   if (!member) return null;
   const m = schema.messages;
-  const base = and(eq(m.conversationId, conv.id), isNull(m.deletedAt), eq(m.kind, "text"));
+  const base = and(eq(m.conversationId, conv.id), isNull(m.deletedAt), eq(m.kind, "text"), notBlockedBy(userId, sql`${m.authorId}`));
   let where: SQL | undefined;
   let fallback: SQL | undefined;
   if (target.threadRootId) {
@@ -373,7 +375,7 @@ export async function messagesForSummary(tx: Tx, userId: string, target: { conve
   let unread = rows.length > 0;
   if (!unread) rows = await tx.select().from(m).where(fallback).orderBy(sql`${m.createdAt} desc`).limit(40);
   if (target.threadRootId && unread) {
-    const root = await tx.query.messages.findFirst({ where: eq(m.id, target.threadRootId) });
+    const root = await tx.query.messages.findFirst({ where: and(eq(m.id, target.threadRootId), notBlockedBy(userId, sql`${m.authorId}`)) });
     if (root && !root.deletedAt) rows.push(root); // context for the replies
   }
   rows.reverse();
@@ -645,13 +647,16 @@ export function activityTypesFor(role: string, access: SearchAccess): ActivityTy
   return (Object.keys(ACTIVITY_TYPES) as ActivityType[]).filter((t) => (t === "tasks" ? access.tasksOn && !guest : t === "leads" ? access.leadsOn && !guest : true));
 }
 
+/** Reactions and other chat items from someone this person blocked stay out of Activity (tasks and leads still show). */
+const activityNotBlocked = (userId: string) => sql`(${schema.notifications.kind} not like 'chat.%' or ${notBlockedBy(userId, sql`${schema.notifications.actorId}`)})`;
+
 export async function listActivity(tx: Tx, organizationId: string, userId: string, f: { type: ActivityType; unreadOnly?: boolean; before?: Date; limit?: number }) {
   const n = schema.notifications;
   const limit = Math.min(f.limit ?? 60, 200);
   const rows = await tx
     .select()
     .from(n)
-    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS]), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
+    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS]), activityNotBlocked(userId), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
     .orderBy(sql`${n.createdAt} desc`)
     .limit(limit + 1);
   const page = rows.slice(0, limit);
@@ -674,7 +679,7 @@ export async function activityUnread(tx: Tx, organizationId: string, userId: str
       bell: c("all"),
     })
     .from(n)
-    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS])));
+    .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), isNull(n.readAt), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS]), activityNotBlocked(userId)));
   return r!;
 }
 
@@ -718,7 +723,8 @@ export async function activityPreview(tx: Tx, organizationId: string, userId: st
   } else {
     rows = (await tx.select().from(schema.messages).where(and(eq(schema.messages.conversationId, convId), isNull(schema.messages.threadRootId))).orderBy(sql`${schema.messages.seq} desc`).limit(4)).reverse();
   }
-  rows = rows.filter((r) => !r.deletedAt && r.kind !== "system");
+  const blocked = new Set(await blockedIdsOf(tx, organizationId, userId));
+  rows = rows.filter((r) => !r.deletedAt && r.kind !== "system" && !blocked.has(r.authorId ?? ""));
 
   const ids = new Set<string>();
   for (const r of rows) {

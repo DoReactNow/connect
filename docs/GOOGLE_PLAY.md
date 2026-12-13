@@ -51,6 +51,8 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    so the content-rating answer "users can be blocked" must be changed to No (Amit chose Report only, no Block).*
    *Report added 2026-12-12 (commit "Report a message or a person"): phone (message menu + profile) and website (message
    menu); owners/admins notified, support@jdfusion.in emailed; table content_reports (migration 0035).*
+   *Block a person built 2026-12-13 (R3-12). When Android users have it, change the content-rating answer "users can be
+   blocked" to Yes.*
 3. **Amit + Claude: store listing** — text, icon, feature graphic, screenshots, category Business, contact details.
    *Done 2026-12-12 ("Ready to send for review"): Business; support@jdfusion.in, https://app.jdconnect.in; text from
    above; icon, feature graphic and 7 phone screenshots uploaded by Amit; AI asset declaration = "Don't label".*

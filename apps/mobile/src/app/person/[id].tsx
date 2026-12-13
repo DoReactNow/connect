@@ -16,6 +16,7 @@ import { birthdayLabel, type PersonProfile } from "@/lib/profile";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { reportMenu } from "@/lib/report";
+import { blockMenu } from "@/lib/block";
 import { showSheet } from "@/lib/sheet";
 import { useApi } from "@/lib/use-api";
 
@@ -32,7 +33,7 @@ export default function PersonScreen() {
   const c = useTheme();
   const t = useT();
   const { id, name: nameParam } = useLocalSearchParams<{ id: string; name?: string }>();
-  const { me } = useMe();
+  const { me, reload: reloadMe } = useMe();
   const can = useCan(); // Settings → Roles: "Use tasks" (2026-12-09)
   const people = usePeople();
   const presenceOf = usePresence();
@@ -52,6 +53,7 @@ export default function PersonScreen() {
   }, [data, id]);
 
   const isMe = !!me && id === me.user.id;
+  const isBlocked = !!id && !!me?.blocked?.includes(id);
   const person = people.list.find((p) => p.id === id);
   const name = (isMe ? me?.user.name : null) || person?.name || nameParam || t("common.someone");
   const roleName = (r: string) => (ROLE_KEYS.includes(r) ? t(`you.roles.${r as "owner"}`) : r);
@@ -139,7 +141,7 @@ export default function PersonScreen() {
             <Action icon="edit" label={t("profile.edit")} onPress={() => router.push("/edit-profile" as never)} wide />
           ) : (
             <>
-              {!data.deactivated ? <Action icon="chat" label={t("profile.message")} onPress={() => void message()} busy={opening} primary /> : null}
+              {!data.deactivated && !isBlocked ? <Action icon="chat" label={t("profile.message")} onPress={() => void message()} busy={opening} primary /> : null}
               {phones.length ? <Action icon="phone" label={t("profile.call")} onPress={call} /> : null}
               {data.email ? <Action icon="mail" label={t("profile.emailAction")} onPress={() => open(`mailto:${data.email}`)} /> : null}
             </>
@@ -152,6 +154,8 @@ export default function PersonScreen() {
             <T size={13} weight="600" tone="success">{t("profile.copied")}</T>
           </View>
         ) : null}
+
+        {isBlocked ? <T size={14} tone="text2" style={{ textAlign: "center", paddingHorizontal: 24, marginBottom: 16 }}>{t("block.note")}</T> : null}
 
         {data.about ? (
           <Card title={t("profile.aboutHeading")}>
@@ -206,6 +210,12 @@ export default function PersonScreen() {
           <Pressable accessibilityRole="button" onPress={() => reportMenu({ userId: id, name })} hitSlop={8} style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16, marginTop: 4 }}>
             <Icon name="flag" size={15} color={c.muted} />
             <T size={14} tone="muted">{t("report.person", { name })}</T>
+          </Pressable>
+        ) : null}
+        {!isMe && id ? (
+          <Pressable accessibilityRole="button" onPress={() => blockMenu({ userId: id, name }, isBlocked, reloadMe)} hitSlop={4} style={{ alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 12, paddingHorizontal: 16 }}>
+            <Icon name="slash" size={15} color={c.danger} />
+            <T size={14} weight="600" tone="danger">{isBlocked ? t("block.unblockName", { name }) : t("block.blockName", { name })}</T>
           </Pressable>
         ) : null}
 

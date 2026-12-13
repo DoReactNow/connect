@@ -46,7 +46,7 @@ export default function Thread() {
   const { id, channel } = useLocalSearchParams<{ id: string; channel?: string }>();
   const c = useTheme();
   const t = useT();
-  const { me } = useMe();
+  const { me, reload: reloadMe } = useMe();
   const can = useCan(); // Settings → Roles (2026-12-09)
   const uid = me?.user.id;
   const people = usePeople();
@@ -135,7 +135,7 @@ export default function Thread() {
 
   const isAdmin = can("delete_any_message"); // Settings → Roles: delete other people's messages (2026-12-09)
   const isChannel = (where ?? "").startsWith("#");
-  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back() });
+  const menu = (m: ChatMessagePayload) => messageMenu(m, { me: uid, isAdmin, name: people.name, inThread: true, channel: isChannel, onEdit: setEditing, onQuote: setQuoting, onMarkedUnread: () => router.back(), onBlocked: reloadMe });
   const react = (m: ChatMessagePayload, e: string) => void rpc("chat.react", m.id, e).catch(() => {});
   const toggleFollow = () => {
     if (following === null) return;

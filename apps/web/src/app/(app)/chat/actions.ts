@@ -28,6 +28,7 @@ import {
   normalizeChannelName,
   openDirect,
   sendMessage,
+  setBlocked,
   setPinned,
   setThreadFollow,
   systemMessage,
@@ -97,6 +98,11 @@ export async function reportAction(input: { messageId?: string | null; userId?: 
     }
   }
   return r.ok ? { ok: true as const, data: { id: r.data.id } } : r;
+}
+
+/** Block or unblock a person: their messages are hidden for me and we can't send each other direct messages. Web + phone. */
+export async function blockAction(userId: string, on: boolean) {
+  return chatAction(({ tx, fx, ctx }) => setBlocked(tx, fx, ctx.org.id, ctx.user.id, String(userId), on === true));
 }
 
 /** Mark as unread (from this message on). Web + phone. */

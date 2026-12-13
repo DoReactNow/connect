@@ -15,6 +15,7 @@ import { MessageText, openLink, plainLine } from "./message-text";
 import { TaskCard } from "./task-card";
 import { fmtDate, fmtTime } from "@/lib/dates";
 import { useT } from "@/lib/i18n";
+import { useMe } from "@/lib/me";
 import { t as tr } from "@/lib/i18n/core";
 import { CustomEmojiImage, go, hideTranslation, openAttachment, openFileInBrowser, useChatExtras, useTranslation } from "./round2";
 import { PollCard } from "./poll-card";
@@ -170,7 +171,14 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const c = useTheme();
   const t = useT();
   const swipeRef = useRef<SwipeableMethods>(null);
+  const blocked = useMe().me?.blocked ?? [];
   if (m.kind === "system") return <Text style={{ color: c.text2, fontSize: 13, textAlign: "center", paddingVertical: 8, paddingHorizontal: 16 }}>{plainBody(m.body, name)}</Text>;
+  // Someone I blocked: the text, files and reactions are never drawn (several in a row show one line)
+  if (m.authorId && blocked.includes(m.authorId))
+    return compact ? null : (
+      <Text accessibilityRole="button" onPress={() => go("/person/[id]", { id: m.authorId!, name: name(m.authorId!) })} style={{ color: c.muted, fontSize: 13, fontStyle: "italic", paddingVertical: 10, paddingHorizontal: 16 }}>{t("block.hidden")}</Text>
+    );
+  const hideBlocked = <X extends { authorId: string | null }>(x: X | null): X | null => (x?.authorId && blocked.includes(x.authorId) ? { ...x, text: t("block.hidden"), files: [] } : x);
   const handleLongPress = () => { if (!m.deletedAt) onLongPress(m); };
   // VoiceOver / TalkBack: the long-press menu as a named action (rotor "Actions" / TalkBack actions menu)
   const a11yActions = m.deletedAt
@@ -186,9 +194,9 @@ export const MessageRow = memo(function MessageRow({ m, name, me, onLongPress, o
   const poll = m.kind === "card" && m.data?.type === "poll";
   const gif = m.kind === "text" && GIPHY_MEDIA_RE.test(m.body.trim()) ? m.body.trim() : null;
   const bot = !m.authorId ? (m.data as { bot?: { name?: string } } | null)?.bot?.name : null;
-  const quote = !m.deletedAt ? ((m.data as { quote?: Quote } | null)?.quote ?? null) : null;
+  const quote = !m.deletedAt ? hideBlocked((m.data as { quote?: Quote } | null)?.quote ?? null) : null;
   const preview = !m.deletedAt ? ((m.data as { preview?: Preview } | null)?.preview ?? null) : null;
-  const fwd = !m.deletedAt ? ((m.data as { forwarded?: Forwarded } | null)?.forwarded ?? null) : null;
+  const fwd = !m.deletedAt ? hideBlocked((m.data as { forwarded?: Forwarded } | null)?.forwarded ?? null) : null;
   const author = own ? t("common.you") : bot ? t("chat.bot", { name: bot }) : name(m.authorId ?? "");
   // Tap someone's photo or name → their profile (long-press still opens the message menu)
   const openAuthor = () => m.authorId && go("/person/[id]", { id: m.authorId, name: name(m.authorId) });

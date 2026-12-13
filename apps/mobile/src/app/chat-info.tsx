@@ -55,6 +55,7 @@ export default function ChatInfo() {
   if (error && !data) return <Screen><Stack.Screen options={{ headerShown: true, title: t("chatInfo.title") }} /><Empty title={t("chatInfo.couldntLoad")} body={error} action={{ label: t("common.tryAgain"), onPress: () => void reload() }} /></Screen>;
   if (!data) return <Screen><Stack.Screen options={{ headerShown: true, title: t("chatInfo.title") }} /><DetailSkeleton label={t("chatInfo.title")} /></Screen>;
 
+  const pinned = data.pinned.filter((m) => !m.authorId || !me?.blocked?.includes(m.authorId)); // not from people I blocked
   const isChannel = data.kind === "channel" || data.kind === "private";
   const title = isChannel ? `#${data.name}` : data.name || data.members.filter((m) => m.userId !== me?.user.id).map((m) => people.name(m.userId)).join(", ");
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
@@ -94,7 +95,7 @@ export default function ChatInfo() {
 
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Chip label={t("chatInfo.about")} on={tab === "about"} onPress={() => setTab("about")} />
-          <Chip label={t("chatInfo.pins")} count={data.pinned.length || undefined} on={tab === "pins"} onPress={() => setTab("pins")} />
+          <Chip label={t("chatInfo.pins")} count={pinned.length || undefined} on={tab === "pins"} onPress={() => setTab("pins")} />
           <Chip label={t("chatInfo.files")} on={tab === "files"} onPress={() => setTab("files")} />
           <Chip label={t("chatInfo.tasks")} on={tab === "tasks"} onPress={() => setTab("tasks")} />
         </View>
@@ -155,8 +156,8 @@ export default function ChatInfo() {
             </View>
           </>
         ) : tab === "pins" ? (
-          data.pinned.length ? (
-            data.pinned.map((m) => (
+          pinned.length ? (
+            pinned.map((m) => (
               <Pressable key={m.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/chat/[id]" as never, params: { id, m: m.id, seq: String(m.seq) } as never })} style={[row, { alignItems: "flex-start" }]}>
                 <Icon name="pin" size={16} color={c.warning} />
                 <View style={{ flex: 1, gap: 2 }}>

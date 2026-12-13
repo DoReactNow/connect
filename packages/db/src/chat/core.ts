@@ -13,6 +13,7 @@ import { clipText, firstUrl, normalizeChannelName, parseMentions, plainText, tea
 import { queueOutgoing } from "../integrations/outbox";
 import { isPlatformOwnerUser } from "../platform";
 import { isAdminRole } from "../roles";
+import { assertNotBlocked, blockersOf, notBlockedBy } from "./blocks";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
@@ -276,6 +277,7 @@ export async function openDirect(tx: Tx, fx: ChatEffects, organizationId: string
   const key = dmKeyOf(ids);
   const existing = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, organizationId), eq(schema.conversations.dmKey, key)) });
   if (existing) return existing;
+  if (ids.length === 2) await assertNotBlocked(tx, organizationId, me, ids.find((u) => u !== me));
   const [conv] = await tx
     .insert(schema.conversations)
     .values({ organizationId, kind: ids.length <= 2 ? "dm" : "group", dmKey: key, createdBy: me })
@@ -499,6 +501,7 @@ export async function sendMessage(
   if (input.alsoFrom) data = { ...(data ?? {}), alsoFrom: input.alsoFrom };
 
   const memberIds = await memberIdsOf(tx, conv.id);
+  if (conv.kind === "dm") await assertNotBlocked(tx, conv.organizationId, input.authorId, memberIds.find((u) => u !== input.authorId));
   const { mentions, mentionAll } = parseMentions(body, new Set(memberIds));
   // @group (a Team): everyone in that team who is in this conversation counts as mentioned
   for (const id of await teamMentionUserIds(tx, conv.organizationId, body, memberIds)) if (id !== input.authorId && !mentions.includes(id)) mentions.push(id);
@@ -576,7 +579,8 @@ async function notifyForMessage(
   fx: ChatEffects,
   a: { conv: Conversation; msg: Message; memberIds: string[]; followers: string[]; mentions: string[]; mentionAll: boolean },
 ) {
-  const recipients = a.memberIds.filter((u) => u !== a.msg.authorId);
+  const blockers = await blockersOf(tx, a.conv.organizationId, a.msg.authorId); // people who blocked the author
+  const recipients = a.memberIds.filter((u) => u !== a.msg.authorId && !blockers.has(u));
   if (!recipients.length) return;
   const [prefs, memberRows] = await Promise.all([
     prefsFor(tx, a.conv.organizationId, recipients),
@@ -694,6 +698,7 @@ async function notifyReaction(tx: Tx, fx: ChatEffects, msg: Message, reactorId: 
   const authorId = msg.authorId;
   if (!authorId || authorId === reactorId || msg.kind === "system") return;
   if (!(await getMembership(tx, msg.conversationId, authorId))) return; // the author left the conversation
+  if ((await blockersOf(tx, msg.organizationId, reactorId)).has(authorId)) return;
   const p = (await prefsFor(tx, msg.organizationId, [authorId])).get(authorId);
   if (p && !p.reactions) return;
   const url = conversationUrl(msg.conversationId, msg.threadRootId ?? msg.id);
@@ -781,10 +786,10 @@ export async function unreadBadge(tx: Tx, organizationId: string, userId: string
   const rows = await tx.execute<{ n: number }>(sql`
     select coalesce(sum(case when c.kind in ('dm','group') then
         (select count(*) from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
-           and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId}))
+           and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId}) and ${notBlockedBy(userId, sql`x.author_id`)})
       else
         (select count(*) from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
-           and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})
+           and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId}) and ${notBlockedBy(userId, sql`x.author_id`)}
            and not exists (select 1 from thread_follows tf where x.thread_root_id is not null and tf.root_id = x.thread_root_id
              and tf.user_id = ${userId} and tf.last_read_at >= x.created_at))
       end), 0)::int as n
@@ -821,9 +826,9 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     select c.id, c.kind, c.name, c.topic, c.is_default, c.archived_at, c.last_seq, date_trunc('milliseconds', l.created_at) as last_message_at,
       m.last_read_seq, m.muted, m.section_id,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.thread_root_id is null
-         and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId})) as unread,
+         and x.deleted_at is null and x.kind <> 'system' and (x.author_id is distinct from ${userId}) and ${notBlockedBy(userId, sql`x.author_id`)}) as unread,
       (select count(*)::int from messages x where x.conversation_id = c.id and x.seq > m.last_read_seq and x.deleted_at is null
-         and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId})
+         and (${userId} = any(x.mentions) or x.mention_all) and (x.author_id is distinct from ${userId}) and ${notBlockedBy(userId, sql`x.author_id`)}
            and not exists (select 1 from thread_follows tf where x.thread_root_id is not null and tf.root_id = x.thread_root_id
              and tf.user_id = ${userId} and tf.last_read_at >= x.created_at)) as mentions,
       (select array_agg(cm.user_id) from conversation_members cm where cm.conversation_id = c.id) as member_ids,
@@ -832,8 +837,11 @@ export async function listMyConversations(tx: Tx, organizationId: string, userId
     join conversations c on c.id = m.conversation_id
     -- preview = newest real message (not "Priya joined" notices, which have no text)
     left join lateral (select id, body, author_id, kind, data, created_at from messages y where y.conversation_id = c.id and y.thread_root_id is null and y.deleted_at is null and y.kind <> 'system'
+      and ${notBlockedBy(userId, sql`y.author_id`)}
       order by y.seq desc limit 1) l on true
     where m.user_id = ${userId} and c.organization_id = ${organizationId} and c.archived_at is null
+      -- a direct message with someone I blocked leaves the list until I unblock them
+      and not (c.kind = 'dm' and exists (select 1 from conversation_members o where o.conversation_id = c.id and o.user_id <> ${userId} and not ${notBlockedBy(userId, sql`o.user_id`)}))
     order by coalesce(l.created_at, c.created_at) desc
   `);
   const list = [...rows];
@@ -873,6 +881,7 @@ export async function searchMessages(
     sql`m.organization_id = ${organizationId}`,
     sql`m.deleted_at is null`,
     sql`m.kind = 'text'`,
+    notBlockedBy(userId, sql`m.author_id`),
     sql`exists (select 1 from conversation_members cm where cm.conversation_id = m.conversation_id and cm.user_id = ${userId})`,
   ];
   if (text) conds.push(sql`(m.body_tsv @@ websearch_to_tsquery('simple', ${text}) or m.body ilike ${`%${text.replace(/[%_]/g, "")}%`})`);
@@ -903,6 +912,7 @@ export async function searchFiles(tx: Tx, organizationId: string, userId: string
         eq(schema.attachments.organizationId, organizationId),
         sql`${schema.attachments.messageId} is not null`,
         conversationId ? eq(schema.attachments.conversationId, conversationId) : undefined,
+        notBlockedBy(userId, sql`${schema.attachments.uploaderId}`),
         text ? sql`${schema.attachments.name} ilike ${`%${text.replace(/[%_]/g, "")}%`}` : undefined,
         sql`exists (select 1 from conversation_members cm where cm.conversation_id = ${schema.attachments.conversationId} and cm.user_id = ${userId})`,
       ),
@@ -1037,7 +1047,7 @@ export async function listSaved(tx: Tx, organizationId: string, userId: string, 
     .from(schema.messages)
     .innerJoin(schema.conversations, eq(schema.conversations.id, schema.messages.conversationId))
     .innerJoin(schema.conversationMembers, and(eq(schema.conversationMembers.conversationId, schema.messages.conversationId), eq(schema.conversationMembers.userId, userId)))
-    .where(and(eq(schema.messages.organizationId, organizationId), inArray(schema.messages.id, savedIds), isNull(schema.messages.deletedAt)));
+    .where(and(eq(schema.messages.organizationId, organizationId), inArray(schema.messages.id, savedIds), isNull(schema.messages.deletedAt), notBlockedBy(userId, sql`${schema.messages.authorId}`)));
   const payloads = await toPayloads(tx, rows.map((r) => r.m));
   const order = new Map(savedIds.map((id, i) => [id, i]));
   return payloads
@@ -1164,8 +1174,9 @@ export async function setConversationSection(tx: Tx, fx: ChatEffects, organizati
  */
 export async function postRichMessage(tx: Tx, fx: ChatEffects, input: { conversationId: string; authorId: string; body: string; data: Record<string, unknown> }) {
   const { conv } = await requireMember(tx, input.conversationId, input.authorId);
-  const seq = await nextSeq(tx, conv.id);
   const memberIds = await memberIdsOf(tx, conv.id);
+  if (conv.kind === "dm") await assertNotBlocked(tx, conv.organizationId, input.authorId, memberIds.find((u) => u !== input.authorId));
+  const seq = await nextSeq(tx, conv.id);
   const [msg] = await tx
     .insert(schema.messages)
     .values({ organizationId: conv.organizationId, conversationId: conv.id, seq, authorId: input.authorId, kind: "card", body: input.body.slice(0, MAX_MESSAGE_LENGTH), data: input.data })

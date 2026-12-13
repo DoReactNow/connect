@@ -416,3 +416,22 @@ export const contentReports = pgTable(
   },
   (t) => [index("content_reports_org_idx").on(t.organizationId, t.createdAt), index("content_reports_reporter_idx").on(t.reporterId, t.createdAt)],
 );
+
+/**
+ * Blocked people (App Store 1.2, 2026-12-13): userId no longer sees messages from blockedId, per organisation.
+ * Rules in chat/blocks.ts.
+ */
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    organizationId: orgId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.userId, t.blockedId] }), index("user_blocks_blocked_idx").on(t.organizationId, t.blockedId)],
+);

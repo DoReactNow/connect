@@ -1,9 +1,15 @@
 "use server";
 
 import { getDb } from "@connect/db";
-import { PeopleError, requestAccountDeletion } from "@connect/db/people";
+import { deletionPlan, PeopleError, requestAccountDeletion } from "@connect/db/people";
 import { clientIp } from "@/lib/access";
 import { requireSession } from "@/lib/session";
+
+/** Shown before someone confirms: organisations that close (newOwner null) or get a new owner because they are the only owner. */
+export async function deletionPlanAction(): Promise<{ orgName: string; newOwner: string | null }[]> {
+  const s = await requireSession();
+  return (await deletionPlan(getDb(), s.user.id)).map((p) => ({ orgName: p.orgName, newOwner: p.newOwner?.name ?? null }));
+}
 
 /**
  * "Delete my account" (website Settings → Profile, app.jdconnect.in/delete-account, phone You tab).
