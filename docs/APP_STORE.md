@@ -3,7 +3,9 @@
 Same pattern as `docs/MICROSOFT_STORE.md`: one step at a time, Amit approves each step, Amit presses Submit.
 Click-by-click detail: `store/SUBMIT-STEPS.md` → Apple. Listing text: `docs/STORE_LISTING.md`.
 
-## Where we are (checked 2026-12-12)
+**Status: submitted 2026-12-12, waiting for Apple. The section below is how things stood before the work started.**
+
+## Where we were at the start (2026-12-12)
 - **Account:** Testorithm Apple Developer team `YN5CZT6KW4` (contact@testorithm.com). Bundle id `in.jdconnect.app`.
 - **App record already exists** in App Store Connect (builds up to 1.0.0 (5) went to TestFlight).
 - **Latest build:** `builds/Connect-1.1.0-6.ipa` (built 2026-12-10, production update channel). Not yet confirmed

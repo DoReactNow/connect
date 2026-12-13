@@ -1,15 +1,40 @@
-# In progress (2026-12-10): Windows app on the Microsoft Store
+# START HERE (saved 2026-12-13): store launch, waiting on Apple and Google
 
-Next: `docs/MICROSOFT_STORE.md`, step 5: submitted for certification 2026-12-10, waiting for Microsoft (1–3 working days).
-Then step 6 (office installs from https://apps.microsoft.com/detail/9P1LG3KTDL80) and remove the reviewer login. Latest phone builds: 1.0.0 (5),
-named "JD Connect", on TestFlight; Android `builds/Connect-1.0.0-5.apk`.
+| Platform | Status |
+|---|---|
+| Web | Live |
+| Windows | Live: Microsoft Store + installer (0.4.0) |
+| Mac | Live 2026-12-12: signed + notarised 0.4.0, Apple Silicon + Intel, app.jdconnect.in/download#mac (`docs/MAC_APP.md`) |
+| iPhone | 1.1.0 (6) submitted 2026-12-12, waiting for Apple. Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
+| Android | 6 (1.1.0) sent for review 2026-12-12, goes live by itself when approved (`docs/GOOGLE_PLAY.md`) |
+
+**When a store answers**
+- Approved: in `apps/web/src/lib/site/config.ts` (APPS) set `iphone` / `android` to `live: true` + store link, and change the
+  "iPhone and Android soon" wording (download page, landing page, company sign-up wizard `create-organisation/wizard.tsx`).
+  Ask Amit before deploying. Apple app id 6844761589.
+- Rejected: Amit pastes the message. Known weak spot: there is no "block a person" feature (Amit chose Report only).
+- After both approve: remove the reviewer login `store.review@testorithm.com` (`db/review-account.js --remove`).
+
+**Still open**
+- Amit: move `DeveloperID.p12` and `AuthKey_294C39CLQA.p8` out of Downloads into a password manager.
+- Amit: make sure the mailbox support@jdfusion.in exists and is read (privacy page, stores and reports all point to it).
+- App Store Connect → Pricing and Availability → switch off "iPhone and iPad Apps on Apple Silicon Macs", so Mac users get the
+  real Mac app (suggested, not done).
+- Next desktop version: check that the Mac app updates itself from 0.4.0 (not proved yet). Intel Mac never opened for real.
+- Next native phone build: add crash data, user ID and messages to `app.json` → `ios.privacyManifests`.
+- Mac App Store: optional, decided not now.
+
+**Good to know**
+- Every push to `main` deploys the website; changes in `apps/desktop/**` also build and publish the desktop apps.
+- Phone updates: `CHANNEL=production sh scripts/ota.sh "…"` (stores) and `sh scripts/ota.sh "…"` (office APK).
+- Clean demo data for screenshots: local database `connect_shots` (Docker `connect-db-1`).
 
 # Now: office trial (2026-11-26 → about 2026-12-26), then the public launch
 
 Amit (2026-11-26): "I want all my office to use this app for 1 month or so and then we will make it live for everyone else."
-Office builds are in `builds/` (iPhone 1.0.0 (3) for TestFlight, Android 1.0.0 (3) APK, Windows 0.3.5, Mac 0.3.5).
+Office builds: iPhone 1.1.0 (6) on TestFlight, Android `builds/Connect-1.1.0-6.apk`, Windows and Mac from app.jdconnect.in/download.
 Fix what the office reports one step at a time; phone JS changes go out with `ota.sh`. The public-launch plan below
-and in `docs/PUBLIC_LAUNCH.md` starts after the trial (Step 1 there is still to do).
+and in `docs/PUBLIC_LAUNCH.md` was started early: Amit submitted to the stores on 2026-12-12, during the trial.
 
 # Later: make Connect public on Android, iOS and Windows
 

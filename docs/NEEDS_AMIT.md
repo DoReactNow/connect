@@ -2,13 +2,13 @@
 
 ## After the full-platform QA (2026-12-10) — all fixes live (web e3e6ef7, desktop JD Connect 0.4.0, phone OTA ff727400)
 - **Google / Microsoft sign-in:** create the keys → `docs/SOCIAL_SIGN_IN_SETUP.md` (≈20 min), then Actions → Deploy → Run workflow.
-- **Microsoft Store:** GitHub variables `APPX_IDENTITY_NAME`, `APPX_PUBLISHER`, `APPX_PUBLISHER_DISPLAY_NAME` (Partner Center →
-  Product identity) → the Store package builds in "Desktop app" runs (download "Store-package-…"). Reviewer login: ask Claude.
-- **Privacy / support contact:** GitHub variables `LEGAL_ENTITY_NAME=JD Fusion`, `SUPPORT_EMAIL=support@jdfusion.in` (decided 2026-12-12; all stores require them).
-- **Report (live 2026-12-12):** long-press a message → Report message (phone + website), or Report on a profile (phone). Owners/admins get a notification, support@jdfusion.in an email (once SMTP is set on the server). Phone: close and reopen the app twice to get the update.
-- **App Store:** submitted 2026-12-12 (Waiting for Review). When Apple approves: press **Release This Version** (manual release), then Claude switches on the App Store badge on the website.
-- **Google Play:** sent for review 2026-12-12; goes live automatically when approved (1–7 days). Then Claude switches on the
-  Play badge. If rejected (most likely reason: no "Report" button for messages/users), paste Google's message. `docs/GOOGLE_PLAY.md`. If rejected: paste Apple's message to Claude. `docs/APP_STORE.md`.
+- **Stores:** current status and next actions are in `docs/NEXT_TASK.md` → START HERE. iPhone: when Apple approves, press
+  **Release This Version**. Android: goes live by itself. If either rejects, paste the message to Claude.
+- **Support mailbox:** make sure support@jdfusion.in exists and someone reads it (shown on the privacy page and in the stores;
+  gets an email for every report).
+- **Mac signing files:** move `DeveloperID.p12`, its password and `AuthKey_294C39CLQA.p8` from Downloads to a password manager.
+- **Report (live 2026-12-12):** long-press a message → Report message (phone + website), or Report on a profile (phone).
+  Owners/admins get a notification, support@jdfusion.in an email.
 - **Desktop update approval:** GitHub → Settings → Environments → `desktop-release` → add yourself as required reviewer.
 - **Phone build 1.1.0 (6) — built 2026-12-10:** `builds/Connect-1.1.0-6.ipa` (upload with Transporter → TestFlight),
   `builds/Connect-1.1.0-6.apk` (office phones), `builds/Connect-1.1.0-6.aab` (Google Play). Over-the-air updates now need:
@@ -27,7 +27,7 @@ delete user, office-lock fix for new staff, branded emails sent as "Connect" (de
 - **iPhone:** upload `builds/Connect-1.0.0-5.ipa` with Transporter (Testorithm account) → TestFlight (internal testers,
   or an external group with a public link — needs a reviewer login; Claude can add a "Create reviewer login" button).
 - **Android:** share `builds/Connect-1.0.0-5.apk`. **Windows:** share `builds/Connect-Setup-0.3.5.exe` (updates itself).
-- **Mac:** install `builds/Connect-0.3.5-arm64.dmg` by hand.
+- **Mac:** https://app.jdconnect.in/download#mac (signed 0.4.0; people on 0.3.5 install it once by hand, then it updates itself).
 - **Microsoft Store (Windows):** waiting for Microsoft's company check; then reserve "JD Connect" (`docs/MICROSOFT_STORE.md`).
 - **Store build 5 (2026-12-09):** the phone shows the name **JD Connect** (Apple refuses "Connect" alone, error 90129). invite links (`https://app.jdconnect.in/invite/…`) open the app. They only open the app
   once the website with the app-link files is live. If Google Play signs the app ("Play App Signing"), Claude must add Play's
@@ -46,14 +46,13 @@ company email domains (R3-4: jdfusion.in + tagoreautoparts.com), desktop over-th
 Still open from this round:
 - Delete Kashish's two test organisations ("Testing", "kashish-industries") in `/platform` → company → Delete organisation.
 - Managers in **no team** see only their own + unassigned leads — put each manager in their team (Settings → Teams & locations).
-- Mac app: install `builds/Connect-0.3.5-arm64.dmg` by hand (Mac can't update itself until signed).
 - Phone: duplicate-package warning (expo-doctor) to fix with phone build 1.1.0.
 
 ## Round 2 (built 2026-11-25 — Steps 1–5 of docs/COMPARE_SLACK_CLIQ.md)
 Built and tested locally; see docs/DECISIONS.md R2-1…R2-11 for the defaults chosen (change any).
 - **Keys (GitHub → Settings → Secrets):** `GIPHY_API_KEY` (GIF button stays hidden without it — free key at developers.giphy.com), `ANTHROPIC_API_KEY` (Translate + AI catch-up stay hidden without it).
 - **SSO:** an identity provider app (Okta / Microsoft Entra / Google Workspace) — paste its metadata URL or issuer + client id/secret in Settings → Single sign-on. The email domain must be in the organisation's verified domains. Test in a private window before "Require SSO".
-- **Signed desktop builds:** Apple Developer ID (Mac build + Mac auto-update) and a Windows code-signing certificate (no "Windows protected your PC" warning). Windows auto-update works unsigned once the desktop workflow has run once after publishing.
+- **Signed desktop builds:** Mac done 2026-12-12. Still open: a Windows code-signing certificate (no "Windows protected your PC" warning). Windows auto-update works unsigned once the desktop workflow has run once after publishing.
 - **Phone build 1.1.0 (store update):** voice-message recording on the phone, "share into Connect" from other apps, and home-screen widgets need native code → a new store build. Everything else reached phones as an over-the-air update.
 - **Hindi wording:** a native Hindi speaker should read through the app once (Settings → Appearance → Language). Admin settings pages, emails and push text are still English (R2-11).
 - **Accent colours:** Rose looks like the red used for errors — swap it if you prefer.
