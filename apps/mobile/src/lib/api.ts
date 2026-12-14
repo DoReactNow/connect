@@ -26,6 +26,8 @@ export function friendlyText(status: number, server?: string | null): string {
 }
 
 const TIMEOUT_MS = 30_000;
+/** Loading something (GET) is safe to repeat: give up sooner and ask once more, usually on a fresh connection. */
+const GET_TIMEOUT_MS = 12_000;
 
 type Listener = (state: "ok" | "blocked" | "signed-out" | "needs-2fa" | "2fa-done" | "no-org" | "org-ready") => void;
 const listeners = new Set<Listener>();
@@ -45,24 +47,27 @@ export const orgReady = () => listeners.forEach((l) => l("org-ready"));
 /** Call the Connect API with the signed-in session. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const cookie = await authClient.getCookie();
-  // No answer in 30 s (or no network at all) → one friendly "can't reach" message instead of "Network request failed"
-  const ctl = init.signal ? null : new AbortController();
-  const timer = ctl ? setTimeout(() => ctl.abort(), TIMEOUT_MS) : null;
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}${path}`, {
-      ...init,
-      ...(ctl ? { signal: ctl.signal } : {}),
-      credentials: "omit",
-      headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(init.headers as Record<string, string> | undefined) },
-    });
-  } catch (e) {
-    if (init.signal?.aborted) throw e; // the caller cancelled it on purpose
-    throw new ApiError(0, offlineText(), e instanceof Error ? e.message : undefined);
-
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+  // No answer in time (or no network at all) → one friendly "can't reach" message instead of "Network request failed"
+  const isGet = !init.method || init.method.toUpperCase() === "GET";
+  const send = async (last: boolean): Promise<Response> => {
+    const ctl = init.signal ? null : new AbortController();
+    const timer = ctl ? setTimeout(() => ctl.abort(), isGet && !last ? GET_TIMEOUT_MS : TIMEOUT_MS) : null;
+    try {
+      return await fetch(`${API_URL}${path}`, {
+        ...init,
+        ...(ctl ? { signal: ctl.signal } : {}),
+        credentials: "omit",
+        headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(init.headers as Record<string, string> | undefined) },
+      });
+    } catch (e) {
+      if (init.signal?.aborted) throw e; // the caller cancelled it on purpose
+      if (isGet && !last) return send(true);
+      throw new ApiError(0, offlineText(), e instanceof Error ? e.message : undefined);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  const res = await send(false);
   if (res.status === 401) listeners.forEach((l) => l("signed-out"));
   const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
   if (res.status === 403 && data.code === "2fa_required") listeners.forEach((l) => l("needs-2fa"));

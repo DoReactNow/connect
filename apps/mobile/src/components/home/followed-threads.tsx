@@ -7,6 +7,7 @@ import { T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { fmtListWhen } from "@/lib/dates";
 import { useT } from "@/lib/i18n";
+import { ApiError } from "@/lib/api";
 import { rpc } from "@/lib/rpc";
 import { CatchUpSummary } from "./catch-up-summary";
 
@@ -28,6 +29,7 @@ export function FollowedThreads({ threads, ai, tz, card, head, onChanged }: { th
     setGone((s) => new Set(s).add(rootId));
     void rpc("home.threadRead", rootId).then(onChanged, (e: unknown) => {
       setGone((s) => { const n = new Set(s); n.delete(rootId); return n; });
+      if (e instanceof ApiError && e.status === 0) return; // no connection: it just comes back to the list
       Alert.alert(t("homeExtras.couldntMarkRead"), e instanceof Error ? e.message : t("common.tryAgain"));
     });
   };

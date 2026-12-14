@@ -5,14 +5,14 @@
 | Web | Live |
 | Windows | Live: Microsoft Store + installer (0.4.0) |
 | Mac | Live 2026-12-12: signed + notarised 0.4.0, Apple Silicon + Intel, app.jdconnect.in/download#mac (`docs/MAC_APP.md`) |
-| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (both fixes built and tested locally, not published; then build 7, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
+| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (fixes live on the website; build 1.1.0 (8) made 2026-12-14; now: upload, try on the iPhone for crashes, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
 | Android | 6 (1.1.0) sent for review 2026-12-12, goes live by itself when approved (`docs/GOOGLE_PLAY.md`) |
 
 **When a store answers**
 - Approved: in `apps/web/src/lib/site/config.ts` (APPS) set `iphone` / `android` to `live: true` + store link, and change the
   "iPhone and Android soon" wording (download page, landing page, company sign-up wizard `create-organisation/wizard.tsx`).
   Ask Amit before deploying. Apple app id 6844761589.
-- Rejected: Amit pastes the message. Block a person was added 2026-12-13 (R3-12), not published yet.
+- Rejected: Amit pastes the message. Block a person was added 2026-12-13 (R3-12); on the website, and on iPhone from build 7.
 - After both approve: remove the reviewer login `store.review@testorithm.com` (`db/review-account.js --remove`).
 
 **Still open**
@@ -21,7 +21,6 @@
 - App Store Connect → Pricing and Availability → switch off "iPhone and iPad Apps on Apple Silicon Macs", so Mac users get the
   real Mac app (suggested, not done).
 - Next desktop version: check that the Mac app updates itself from 0.4.0 (not proved yet). Intel Mac never opened for real.
-- Next native phone build: add crash data, user ID and messages to `app.json` → `ios.privacyManifests`.
 - Mac App Store: optional, decided not now.
 
 **Good to know**

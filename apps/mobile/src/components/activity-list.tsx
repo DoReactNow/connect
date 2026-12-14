@@ -8,10 +8,9 @@ import { KeyboardLift } from "@/components/keyboard-lift";
 import { Empty, ListSkeleton, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
-import { badgesChanged } from "@/lib/badges";
+import { isReadPending, markActivityRead, markAllActivityRead, onActivityRead } from "@/lib/activity-read";
 import { useCan, useMe } from "@/lib/me";
 import { openUrl } from "@/lib/open-url";
-import { dismissNotificationIdsPush } from "@/lib/push";
 import { useRealtime } from "@/lib/realtime";
 import { rpc } from "@/lib/rpc";
 import { useApi } from "@/lib/use-api";
@@ -48,7 +47,9 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   // Unread only: filtered on the server, so older unread items show too (not just the latest 80)
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}${unreadOnly ? "&unread=1" : ""}`);
-  const [marking, setMarking] = useState(false);
+  // "Mark all read" tapped: the button rests until the server's new counts arrive
+  const [allRead, setAllRead] = useState(false);
+  useEffect(() => onActivityRead(() => { void refresh().then(() => setAllRead(false)); }), [refresh]);
   // Live updates arrive in bursts (new + read): reload once, 400 ms after the last one
   const soon = useDebounced(refresh);
   useRealtime(RealtimeEvent.NotificationNew, soon);
@@ -77,7 +78,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const yestK = dayKey(new Date(now - 86400000).toISOString());
   const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? t("time.today") : k === yestK ? t("time.yesterday") : fmtDate(iso, { weekday: "long", day: "numeric", month: "short" }, tz); };
   // Unread only: filtered by what the server says, so an item read by tapping it here stays in place until the next reload
-  const items = (data?.items ?? []).filter((n) => !unreadOnly || !n.read).map((n) => (readNow.has(n.id) ? { ...n, read: true } : n));
+  const items = (data?.items ?? []).filter((n) => !unreadOnly || !n.read).map((n) => (readNow.has(n.id) || isReadPending(n) ? { ...n, read: true } : n));
   const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
   const canTask = can("use_tasks");
   // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
@@ -86,16 +87,14 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const open = (n: Item) => {
     if (!n.read) {
       setReadNow((s) => new Set(s).add(n.id));
-      void dismissNotificationIdsPush([n.id]);
-      void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
+      markActivityRead(n.id);
     }
     if (n.url) openUrl(n.url, { fallback: false });
   };
   const markRead = (n: Item) => {
     if (n.read || readNow.has(n.id)) return;
     setReadNow((s) => new Set(s).add(n.id));
-    void dismissNotificationIdsPush([n.id]);
-    void rpc("activity.read", [n.id]).then(() => { void refresh(); badgesChanged(); });
+    markActivityRead(n.id);
   };
   const openReply = (n: Item) => {
     setReplyId((id) => (id === n.id ? null : n.id));
@@ -145,30 +144,15 @@ export function ActivityList({ tab }: { tab?: boolean }) {
       { text: t("activity.keep"), style: "cancel" },
       { text: t("activity.cancelReminder"), style: "destructive", onPress: () => void rpc("chat.cancelReminder", r.id).then(() => refresh()).catch((e: unknown) => Alert.alert(t("activity.couldntCancel"), e instanceof Error ? e.message : t("common.tryAgain"))) },
     ]);
-  const markAll = async () => {
-    setMarking(true);
-    try {
-      const markedIds: string[] = [];
-      // The server takes up to 200 ids at a time; a few rounds cover a long backlog.
-      for (let i = 0; i < 5; i++) {
-        const r = await api<{ items: Item[]; counts: Counts }>("/api/m/activity?type=all");
-        const ids = r.items.filter((x) => !x.read).map((x) => x.id);
-        if (!ids.length) break;
-        markedIds.push(...ids);
-        await rpc("activity.read", ids);
-      }
-      if (markedIds.length) void dismissNotificationIdsPush(markedIds);
-      await refresh();
-      badgesChanged();
-    } catch (e) {
-      Alert.alert(t("activity.couldntMarkRead"), e instanceof Error ? e.message : t("common.tryAgain"));
-    } finally {
-      setMarking(false);
-    }
+  // Shown as read at once, sent in the background and again until it gets through (lib/read-queue): no error box
+  const markAll = () => {
+    setReadNow((s) => new Set([...s, ...(data?.items ?? []).map((n) => n.id)]));
+    setAllRead(true);
+    markAllActivityRead();
   };
   const markBtn = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-      <Btn label={t("activity.markAllRead")} kind="g" height={36} disabled={!unread} busy={marking} onPress={() => void markAll()} />
+      <Btn label={t("activity.markAllRead")} kind="g" height={36} disabled={!unread || allRead} onPress={markAll} />
       {/* Unread only (website: the list icon beside Mark all read) */}
       <Pressable accessibilityRole="switch" accessibilityLabel={t("homeExtras.unreadOnly")} accessibilityState={{ checked: unreadOnly }} hitSlop={4} onPress={() => setUnreadOnly((v) => !v)}
         style={({ pressed }) => ({ width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: unreadOnly ? c.tint : pressed ? c.hover : "transparent" })}>

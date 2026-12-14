@@ -2,26 +2,33 @@
 
 Apple did not report a bug. It wants 7 answers and a screen recording made on a real iPhone.
 
-> **DON'T SEND YET.** The reply describes the app with the two fixes in section 1. They are built and tested
-> (2026-12-13) but not published. Send only after the website is live and build 7 is on TestFlight.
+> **DON'T SEND YET.** Website live 2026-12-13 (3f49cfa). Build 7 was on TestFlight 2026-12-14; Amit saw a "Couldn't mark
+> read" popup and crashes. **Build 8** (`builds/Connect-1.1.0-8.ipa`, 2026-12-14) replaces it:
+> - Popup: fixed. Marking as read shows at once and retries quietly (`apps/mobile/src/lib/read-queue.ts`); loading retries once.
+> - Crash: cause NOT confirmed (no crash report yet; not reproduced in the simulator). Libraries updated to versions with
+>   iPhone crash fixes (React Native 0.88.2, Expo 58.1.3). Needs a real-phone trial. To read a report from build 8 use
+>   `builds/Connect-1.1.0-8-dSYMs`.
 
-## 1. The two fixes (built 2026-12-13, not published)
+## 1. The two fixes (website live 2026-12-13; phone from build 7 on)
 
 | # | What was wrong | What it does now |
 |---|---|---|
 | 1 | The only owner of a company couldn't delete their account (this included the reviewer login). Someone who signed up but had no company had no delete button on the phone. | Everyone can delete. The app says first what happens to the company: **alone in it** → it closes, and is deleted after 30 days; **others there** → the longest-serving admin becomes owner, otherwise the longest-serving member (never a guest or client). With no company yet: "Delete my account" on Get started, deleted at once. The platform owner's account (Amit) can't be deleted this way. |
 | 2 | No way to block a person. | **Block / Unblock** on a profile and in the message menu (phone + website). No direct messages either way, the direct chat leaves your list, and their messages show as "Message from someone you blocked" (tap it to open the profile and unblock). No notifications, unread counts or search results from them. They aren't told. Tasks and leads still work. |
 
-**Next, in order:** commit and deploy the website (adds database table `user_blocks`, migration 0036) → iPhone build
-**1.1.0 (7)** (`expo.ios.buildNumber` 7, plus the privacy-list additions from `docs/STORE_LISTING.md`) → Amit installs it
-from TestFlight → recording → choose build 7 on the version page → reply. Use a new build, not only an over-the-air
-update: a fresh install opens with the code inside the build first, so the reviewer could miss the fixes.
-Android: same phone code; send it over the air (or in the next build) after Google answers.
+**Next, in order:** Amit uploads `builds/Connect-1.1.0-8.ipa` with Transporter → installs it from TestFlight →
+recording → choose build 8 on the version page → reply. The recording must show build 8.
+
+**Android (Google Play build 6):** don't send this code to it over the air. Build 8 uses newer native libraries than
+Android build 6 has, so it could crash. Android needs its own new build (after Google answers).
+
+**Building:** React Native's download server can be very slow from here. Before `sh scripts/ios-store.sh` run
+`export ENTERPRISE_REPOSITORY=https://maven-central.storage-download.googleapis.com/maven2` (about 5 minutes in all).
 
 ## 2. The recording (Amit, on the iPhone, about 4 minutes)
 
 Before you start:
-- Update the iPhone to the newest iOS. Install build 7 from TestFlight.
+- Update the iPhone to the newest iOS. Install build 8 from TestFlight.
 - Turn on Do Not Disturb, so no private notification appears in the video.
 - Sign out of JD Connect. **Never open the JD Fusion company in the video** (real customers and staff).
 - Have a new work email ready that has never used JD Connect. Not Gmail (refused), not @jdfusion.in (it would join JD Fusion).
