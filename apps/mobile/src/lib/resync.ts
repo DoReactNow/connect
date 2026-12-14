@@ -12,7 +12,7 @@ export function onResync(l: () => void) {
   };
 }
 export function resynced() {
-  // Reconnect and "app active" usually arrive together: run once
+  // Reconnect, "app active" and "network is back" usually arrive together: run once
   const now = Date.now();
   if (now - last < 1500) return;
   last = now;

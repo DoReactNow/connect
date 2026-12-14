@@ -472,6 +472,9 @@ export async function sendMessage(
   if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
 
   if (input.clientId) {
+    // The phone may send the same message over two connections at once (weak signal): one at a time, so the second
+    // finds the first instead of posting it again
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${conv.id}:${input.clientId.slice(0, 64)}`}, 0))`);
     const dup = await tx.query.messages.findFirst({ where: and(eq(schema.messages.conversationId, conv.id), eq(schema.messages.clientId, input.clientId.slice(0, 64))) });
     if (dup) return (await toPayloads(tx, [dup]))[0]!;
   }

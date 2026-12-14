@@ -11,7 +11,7 @@ import { pickEmoji } from "@/lib/emoji-pick";
 import { mobileQuotePreview } from "@/lib/message-menu-helper";
 import { Icon } from "@/components/icon";
 import { Btn, IconButton, PILL_MAX_SCALE, PresenceDot } from "@/components/kit";
-import { Empty, Screen, T } from "@/components/ui";
+import { ChatSkeleton, Empty, Screen, T } from "@/components/ui";
 import { showSheet } from "@/lib/sheet";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
@@ -20,6 +20,7 @@ import { onJumpRequest } from "@/lib/open-url";
 import { delivered, enqueue, isOfflineError, onQueuedSent, useOutbox, type Outgoing } from "@/lib/outbox";
 import { QueuedRow, queuedMenu } from "@/components/chat/queued-row";
 import { useCan, useMe, usePeople } from "@/lib/me";
+import { canRetry, retryPause } from "@/lib/use-api";
 import { presenceDetailLabel, useOoo, usePresence, usePresenceDetail, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
 import { canAddMembersToConversation } from "@/lib/add-members";
@@ -141,6 +142,7 @@ export default function Conversation() {
     meta.current = { kind: r.kind, name: r.name, memberIds: r.memberIds, memberCount: r.memberCount, myRole: r.myRole };
   }, []);
   const [serverLoaded, setServerLoaded] = useState(false);
+  const tries = useRef(0);
   // Scroll to a row once the list has it: a linked message, or the "New messages" line (n-<id>)
   const jumpTarget = useRef<string | null>(focusParam ?? null);
   const jumpPos = useRef(0.7); // where the jumped-to row lands (0.7 = a third of the way down)
@@ -159,7 +161,9 @@ export default function Conversation() {
     };
   }, [id, serverLoaded, kind]);
   useEffect(() => {
+    let current = true; // asked again since (Try again, reconnected): the newer answer counts
     void api<Page>(`/api/chat/conversations/${id}/messages`).then((r) => {
+      if (!current) return;
       fromServer.current = true;
       if (!detached.current) setMsgs(r.messages); // a window around a linked message stays until "Jump to newest"
       setLoadError(null);
@@ -184,7 +188,16 @@ export default function Conversation() {
       }
       void dismissConversationPush(id);
       setServerLoaded(true);
-    }).catch((e: unknown) => setLoadError(e instanceof Error ? e.message : t("errors.checkConnection")));
+    }).catch((e: unknown) => {
+      if (!current) return;
+      setLoadError(e instanceof Error ? e.message : t("errors.checkConnection"));
+      if (canRetry(e)) retry = setTimeout(() => setAttempt((n) => n + 1), retryPause(tries.current++)); // fills in by itself
+    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    return () => {
+      current = false;
+      clearTimeout(retry);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, markRead, uid, attempt, applyMeta]);
   // Keep the saved copy up to date (newest ~50, only while showing the newest)
@@ -304,7 +317,7 @@ export default function Conversation() {
       onResync(() => {
         if (detached.current) return; // reading older messages: newer ones load on scrolling down
         const lastSeq = msgsRef.current?.reduce((m, x) => Math.max(m, x.seq), 0) ?? 0;
-        if (!lastSeq) return setAttempt((n) => n + 1);
+        if (!lastSeq || !fromServer.current) return setAttempt((n) => n + 1); // never loaded: load, don't just catch up
         void api<{ messages: ChatMessagePayload[] }>(`/api/chat/conversations/${id}/messages?after=${lastSeq}`)
           .then((r) => {
             r.messages.forEach(upsertRef.current);
@@ -479,7 +492,7 @@ export default function Conversation() {
     setQuoting(null);
     if (r && r.id) upsert(r);
   };
-  const subtitle = [dotLabel ?? (memberCount ? t("common.members", { count: memberCount }) : null), oooLabel ? t("chat.oooUntil", { date: oooLabel }) : null, muted ? t("common.muted") : null].filter(Boolean).join(" · ") || null;
+  const subtitle = [dotLabel ?? (memberCount && !other ? t("common.members", { count: memberCount }) : null), oooLabel ? t("chat.oooUntil", { date: oooLabel }) : null, muted ? t("common.muted") : null].filter(Boolean).join(" · ") || null;
   const typingNames = typingIds.map((u) => people.name(u).split(" ")[0]!);
   const threadChannel = isChannel ? title : undefined;
   const fail = (e: unknown) => Alert.alert(t("common.couldntDoThat"), e instanceof Error ? e.message : t("common.tryAgain"));
@@ -585,7 +598,9 @@ export default function Conversation() {
               <Empty title={t("chat.couldntLoadChat")} body={loadError} action={{ label: t("common.tryAgain"), onPress: () => setAttempt((n) => n + 1) }} />
             ) : msgs ? (
               <Empty title={t("chats.noMessagesYet")} body={t("chat.sayHello")} />
-            ) : undefined
+            ) : (
+              <ChatSkeleton label={t("common.loading")} />
+            )
           }
           ListHeaderComponent={<TypingLine names={typingNames} />}
           renderItem={({ item }) => {

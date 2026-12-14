@@ -84,6 +84,9 @@ export default function RootLayout() {
 function Root({ themeReady }: { themeReady: boolean }) {
   const { scheme } = useAppearance();
   const { data: session, isPending, refetch } = authClient.useSession();
+  // The phone remembers who's signed in: open straight away and let the server confirm meanwhile (Amit 2026-12-14: on a
+  // bad connection the launch screen stayed up until the server answered)
+  const waiting = isPending && !session;
   const [blocked, setBlocked] = useState(false);
   const [needs2fa, setNeeds2fa] = useState(false); // the org requires two-step sign-in and it isn't set up
   const [noOrg, setNoOrg] = useState(false); // signed in but not in an organisation yet → Get started
@@ -103,9 +106,9 @@ function Root({ themeReady }: { themeReady: boolean }) {
     [refetch],
   );
   useEffect(() => {
-    if (!isPending && themeReady) SplashScreen.hideAsync();
-  }, [isPending, themeReady]);
-  if (isPending || !themeReady) return null;
+    if (!waiting && themeReady) SplashScreen.hideAsync();
+  }, [waiting, themeReady]);
+  if (waiting || !themeReady) return null;
   const signedIn = !!session;
   // First + last name required before using the app (Amit 2026-11-26)
   const needsName = signedIn && !hasFullName(session.user.name);

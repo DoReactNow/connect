@@ -1,5 +1,19 @@
 # Apple's "Information Needed" message (Guideline 2.1), received 2026-12-13
 
+> **Use build 9, not 8** (`builds/Connect-1.1.0-9.ipa`, 2026-12-14). Wherever this file says build 8, read build 9.
+> Amit's trial of build 8 found blank screens, endless loading and people shown offline while online. Causes and fixes:
+> - After the phone slept or changed network, iPhone kept using the dead connection (nearly 4 minutes in the test).
+>   New native piece `apps/mobile/modules/connect-net` + `src/lib/transport.ts`: a new connection on return to the app,
+>   on a network change, and when an answer is 3 s late (now about 1 s).
+> - An answer cut off half-way never timed out, and every reload joined the stuck request (`src/lib/use-api.ts`).
+> - The launch screen waited for the server; now it opens from the saved sign-in (`src/app/_layout.tsx`).
+> - Chats and threads showed nothing while loading, other placeholders were nearly invisible; errors retry by themselves.
+> - Online dots: "not known yet" was drawn as offline; the live connection is now checked every 20 s and on return.
+> - Server: the same message sent twice at the same instant was stored twice (`packages/db/src/chat/core.ts`).
+> Checked in the simulator only (all screens with dying connections, 60-step stress run: no crash). Needs a real-phone trial.
+> Android still uses the JavaScript-only version of this (two connections); not tested there.
+
+
 Apple did not report a bug. It wants 7 answers and a screen recording made on a real iPhone.
 
 > **DON'T SEND YET.** Website live 2026-12-13 (3f49cfa). Build 7 was on TestFlight 2026-12-14; Amit saw a "Couldn't mark

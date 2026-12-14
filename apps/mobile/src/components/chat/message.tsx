@@ -1,7 +1,7 @@
 import { fmtDuration, GIPHY_MEDIA_RE, isVoiceAttachment, type ChatMessagePayload } from "@connect/shared";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { Pressable, Text, View, type AccessibilityActionEvent } from "react-native";
 import ReanimatedSwipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from "react-native-reanimated";
@@ -10,7 +10,6 @@ import { Avatar } from "@/components/kit";
 import { useTheme } from "@/hooks/use-theme";
 import { showSheet } from "@/lib/sheet";
 import { canQuoteMobileMessage } from "@/lib/message-menu-helper";
-import { authedSource } from "@/lib/upload";
 import { MessageText, openLink, plainLine } from "./message-text";
 import { TaskCard } from "./task-card";
 import { fmtDate, fmtTime } from "@/lib/dates";
@@ -19,6 +18,7 @@ import { useMe } from "@/lib/me";
 import { t as tr } from "@/lib/i18n/core";
 import { CustomEmojiImage, go, hideTranslation, openAttachment, openFileInBrowser, useChatExtras, useTranslation } from "./round2";
 import { PollCard } from "./poll-card";
+import { AuthedImage } from "../authed-image";
 
 export const plainBody = (body: string, name: (id: string) => string) => body.replace(/<!team:[0-9a-f-]{36}\|([^>\n]{1,80})>/g, "@$1").replace(/<@([A-Za-z0-9_-]+)>/g, (_, id: string) => `@${name(id)}`).replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/(^|\s)_([^_\n]+)_(?=\s|$|[.,!?])/g, "$1$2").replace(/~([^~\n]+)~/g, "$1");
 /** "3:05 PM" or "15:05" (Settings → Appearance → Clock). */
@@ -26,13 +26,9 @@ export const timeOf = (iso: string) => fmtTime(iso);
 
 function Thumb({ id, name, onPress, onLongPress }: { id: string; name: string; onPress: () => void; onLongPress?: () => void }) {
   const t = useT();
-  const [src, setSrc] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
-  useEffect(() => {
-    void authedSource(`/api/chat/files/${id}`).then(setSrc);
-  }, [id]);
   return (
     <Pressable accessibilityRole="imagebutton" accessibilityLabel={t("chat.opensFull", { name })} onPress={onPress} onLongPress={onLongPress} delayLongPress={300}>
-      {src ? <Image source={src} style={{ width: 220, height: 150, borderRadius: 12 }} contentFit="cover" accessibilityIgnoresInvertColors /> : <View style={{ width: 220, height: 150, borderRadius: 12 }} />}
+      <AuthedImage path={`/api/chat/files/${id}`} width={220} height={150} radius={12} />
     </Pressable>
   );
 }

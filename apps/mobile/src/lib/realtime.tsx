@@ -1,11 +1,13 @@
 import { RealtimeEvent, type PresenceState } from "@connect/shared";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import * as Network from "expo-network";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { io, type Socket } from "socket.io-client";
 import { api, ApiError } from "./api";
 import { authClient } from "./auth-client";
 import { API_URL } from "./config";
 import { useMe } from "./me";
+import { onSilentConnection, transport } from "./net";
 import { flush as flushOutbox } from "./outbox";
 import { resynced } from "./resync";
 import { t } from "./i18n/core";
@@ -19,6 +21,16 @@ export type DotDetail = "online" | "away" | "busy" | "dnd" | "offline" | "invisi
 const PresenceCtx = createContext<(id: string | null | undefined) => Dot | null>(() => null);
 const DetailCtx = createContext<(id: string | null | undefined) => DotDetail | null>(() => null);
 const OooCtx = createContext<Record<string, string>>({});
+/**
+ * Is the live connection really alive? After the phone slept or changed network it can look connected for 45 s while
+ * nothing gets through: online dots go wrong and new messages don't arrive (Amit 2026-12-14). So the app asks the
+ * server who's online — when it returns to the front, when the network changes, and every PROBE_EVERY while in use —
+ * and reconnects when there's no answer in PROBE_WAIT. The answer also corrects any dot that was missed.
+ */
+const PROBE_EVERY = 20_000;
+const PROBE_WAIT = 3_000;
+/** Reconnecting for longer than this: we no longer know who's online, so show no dot instead of "offline". */
+const PRESENCE_KEEP = 8_000;
 const RT_URL = process.env.EXPO_PUBLIC_REALTIME_URL ?? (__DEV__ ? "http://localhost:4001" : API_URL);
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
@@ -28,6 +40,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     const socket: Socket = io(RT_URL, {
       autoConnect: false,
       transports: ["websocket"],
+      timeout: 8_000, // one try to connect; then a fresh one
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 5_000,
       auth: (cb) =>
         void api<{ token: string }>("/api/realtime/token?client=mobile")
           .then((r) => {
@@ -41,6 +56,26 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     });
     return { s: socket, tokenStatus: status };
   });
+  // Who's online, live from the server; null = not known (yet)
+  const [live, setLive] = useState<Record<string, PresenceState> | null>(null);
+  const probing = useRef(false);
+  const probe = useCallback(() => {
+    if (!s.connected) {
+      if (!s.active) s.connect();
+      return;
+    }
+    if (probing.current) return;
+    probing.current = true;
+    const conn = s.id;
+    s.timeout(PROBE_WAIT).emit(RealtimeEvent.PresenceList, null, (err: Error | null, p?: Record<string, PresenceState>) => {
+      if (!s.connected || s.id !== conn) return; // signed out, or already reconnected: not about this connection
+      probing.current = false;
+      if (!err) return setLive(p ?? {});
+      if (AppState.currentState !== "active") return; // the phone stopped us, not the connection: checked on return
+      s.disconnect();
+      s.connect();
+    });
+  }, [s]);
   useEffect(() => {
     if (__DEV__) {
       s.on("connect", () => console.log("[realtime] connected"));
@@ -57,7 +92,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         retryTimer = null;
         if (!s.connected) s.connect();
       }, retryIn);
-      retryIn = Math.min(retryIn * 2, 60_000);
+      retryIn = Math.min(retryIn * 2, 15_000);
     };
     s.on("connect_error", onError);
     // Back online after a drop (not the first connect): screens reload what they missed
@@ -74,22 +109,47 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     // Phones sleep: reconnect when the app comes back to the front; show "away" while it's in the background.
     let wasAway = false;
     const sub = AppState.addEventListener("change", (st) => {
-      if (st === "active" && !s.connected) s.connect();
       if (st === "background") wasAway = true;
-      if (st === "active" && wasAway) {
+      if (s.connected) s.emit(RealtimeEvent.PresenceSet, { state: st === "active" ? "online" : "idle" });
+      if (st !== "active") return;
+      if (wasAway) {
         wasAway = false;
+        transport.renew(); // whatever was open before the phone slept can't be trusted: start on a new connection
         resynced();
       }
-      if (s.connected) s.emit(RealtimeEvent.PresenceSet, { state: st === "active" ? "online" : "idle" });
+      probe();
     });
+    // Wi-Fi ↔ mobile data, or back from no signal: the old connection is usually dead
+    let net = "";
+    const netName = (e: Network.NetworkState) => (e.isConnected === false ? "none" : String(e.type));
+    void Network.getNetworkStateAsync().then((e) => (net ||= netName(e))).catch(() => {});
+    let netSub: { remove: () => void } | null = null;
+    try {
+      netSub = Network.addNetworkStateListener((e) => {
+        const now = netName(e);
+        const changed = net !== "" && net !== now;
+        net = now;
+        if (!changed || now === "none" || AppState.currentState !== "active") return;
+        transport.renew();
+        resynced();
+        probe();
+      });
+    } catch {
+      /* older native build without the listener: the regular check covers it */
+    }
+    const offSilent = onSilentConnection(probe);
+    const regular = setInterval(() => AppState.currentState === "active" && probe(), PROBE_EVERY);
     return () => {
       sub.remove();
+      netSub?.remove();
+      offSilent();
+      clearInterval(regular);
       if (retryTimer) clearTimeout(retryTimer);
       s.off("connect", onConnect);
       s.off("connect_error", onError);
       s.disconnect();
     };
-  }, [s, tokenStatus]);
+  }, [s, tokenStatus, probe]);
   // Switched organisation (You → Switch organisation, an invite, a notification from another organisation): the live
   // connection belongs to the old one — reconnect with a fresh token for the new one (QA 2026-12-10 P1-18).
   const { data: session } = authClient.useSession();
@@ -98,12 +158,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (connectedOrg.current === orgId) return;
     connectedOrg.current = orgId;
+    setLive(null); // the other organisation's people
     s.disconnect();
     s.connect();
   }, [orgId, s]);
   // Who's online (live, from the realtime server) + everyone's own status (Away / Do not disturb), like the website.
   const { me } = useMe();
-  const [live, setLive] = useState<Record<string, PresenceState>>({});
   const [own, setOwn] = useState<Record<string, string>>({});
   const [ooo, setOoo] = useState<Record<string, string>>({});
   // New statuses from the server replace ours — adjusted during render (React's "derive from props" pattern)
@@ -115,9 +175,18 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }
   const meId = me?.user?.id;
   useEffect(() => {
-    const load = () => s.emit(RealtimeEvent.PresenceList, null, (p: Record<string, PresenceState>) => setLive(p ?? {}));
+    let forget: ReturnType<typeof setTimeout> | null = null;
+    const onConnect = () => {
+      if (forget) clearTimeout(forget);
+      forget = null;
+      probing.current = false; // a question to the old connection won't be answered
+      probe();
+    };
+    const onDisconnect = () => {
+      forget ??= setTimeout(() => setLive(null), PRESENCE_KEEP);
+    };
     const onUpdate = (p: { userId: string; state?: PresenceState; custom?: { status?: string; oooLabel?: string | null } }) => {
-      if (p.state) setLive((prev) => ({ ...prev, [p.userId]: p.state! }));
+      if (p.state) setLive((prev) => (prev ? { ...prev, [p.userId]: p.state! } : prev)); // the full list is on its way
       if (p.custom?.status) setOwn((prev) => ({ ...prev, [p.userId]: p.custom!.status! }));
       if (p.custom && "oooLabel" in p.custom)
         setOoo((prev) => {
@@ -127,19 +196,23 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           return n;
         });
     };
-    s.on("connect", load);
+    s.on("connect", onConnect);
+    s.on("disconnect", onDisconnect);
     s.on(RealtimeEvent.PresenceUpdate, onUpdate);
-    if (s.connected) load();
+    if (s.connected) onConnect();
     return () => {
-      s.off("connect", load);
+      if (forget) clearTimeout(forget);
+      s.off("connect", onConnect);
+      s.off("disconnect", onDisconnect);
       s.off(RealtimeEvent.PresenceUpdate, onUpdate);
     };
-  }, [s]);
+  }, [s, probe]);
   const detailOf = (id: string | null | undefined): DotDetail | null => {
     if (!id) return null;
     if (own[id] === "invisible" && id === meId) return "invisible"; // others never get "invisible" (the server masks it)
     if (own[id] === "dnd") return "dnd";
     if (own[id] === "busy") return "busy";
+    if (!live) return null; // not known yet: no dot, rather than a wrong "offline"
     const p = live[id] ?? "offline";
     if (p === "offline") return "offline";
     return own[id] === "away" || p === "idle" ? "away" : "online";

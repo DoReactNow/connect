@@ -39,6 +39,7 @@ export const hi: typeof en = {
     couldntUpdate: "अपडेट नहीं हो सका",
     couldntSave: "सेव नहीं हो सका",
     loading: "लोड हो रहा है",
+    stillLoading: "कनेक्शन धीमा है — अभी लोड हो रहा है…",
     someone: "कोई",
     you: "आप",
     bot: "Bot",

@@ -11,10 +11,11 @@ import { Chip } from "@/components/kit";
 import { messageMenu } from "@/components/chat/message-actions";
 import { pickEmoji } from "@/lib/emoji-pick";
 import { mobileQuotePreview } from "@/lib/message-menu-helper";
-import { Empty, Screen, T } from "@/components/ui";
+import { ChatSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api";
 import { useCan, useMe, usePeople } from "@/lib/me";
+import { canRetry, retryPause } from "@/lib/use-api";
 import { delivered, enqueue, isOfflineError, onQueuedSent, useOutbox, type Outgoing } from "@/lib/outbox";
 import { usePresence, useRealtime, useTyping } from "@/lib/realtime";
 import { onResync } from "@/lib/resync";
@@ -60,6 +61,7 @@ export default function Thread() {
   const [alsoSend, setAlsoSend] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const tries = useRef(0);
   const { typingIds, ping } = useTyping(root?.conversationId, uid, id);
   const upsert = useCallback((m: ChatMessagePayload) => setReplies((l) => upsertIn(l, m)), []);
   const apply = useCallback((r: ThreadPage, replace: boolean) => {
@@ -71,7 +73,19 @@ export default function Thread() {
     void dismissThreadPush(id);
   }, [id]);
   useEffect(() => {
-    void api<ThreadPage>(`/api/chat/threads/${id}`).then((r) => apply(r, true)).catch((e: unknown) => setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : t("thread.gone")));
+    let current = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    void api<ThreadPage>(`/api/chat/threads/${id}`)
+      .then((r) => current && apply(r, true))
+      .catch((e: unknown) => {
+        if (!current) return;
+        setLoadError(e instanceof Error && !/not found|deleted or moved/i.test(e.message) ? e.message : t("thread.gone"));
+        if (canRetry(e)) retry = setTimeout(() => setAttempt((n) => n + 1), retryPause(tries.current++)); // fills in by itself
+      });
+    return () => {
+      current = false;
+      clearTimeout(retry);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, attempt]);
   // Phone woke up / connection came back: fetch what was said meanwhile
@@ -228,7 +242,7 @@ export default function Thread() {
             // Upside down: the header is at the bottom (typing line), the footer at the top (the first message)
             contentContainerStyle={{ paddingTop: 10 }}
             ListHeaderComponent={<TypingLine names={typingIds.map((u) => people.name(u).split(" ")[0]!)} />}
-            ListFooterComponent={rootBlock}
+            ListFooterComponent={rootBlock ?? <ChatSkeleton label={t("common.loading")} />}
             renderItem={({ item }) =>
               item.type === "pending" ? (
                 <QueuedRow o={item.o} me={uid} name={people.name} onPress={() => queuedMenu(item.o)} />

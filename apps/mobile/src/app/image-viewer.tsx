@@ -1,12 +1,11 @@
-import { Image } from "expo-image";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Dimensions, Platform, Pressable, ScrollView, View } from "react-native";
 import { openFileInBrowser } from "@/components/chat/round2";
 import { Icon } from "@/components/icon";
 import { T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
-import { authedSource } from "@/lib/upload";
+import { AuthedImage } from "@/components/authed-image";
 import { useT } from "@/lib/i18n";
 import { t as tr } from "@/lib/i18n/core";
 
@@ -37,13 +36,9 @@ export default function ImageViewer() {
 }
 
 function Zoomable({ id, width, height }: { id: string; width: number; height: number }) {
-  const [src, setSrc] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [lastTap, setLastTap] = useState(0);
-  useEffect(() => {
-    void authedSource(`/api/chat/files/${id}`).then(setSrc);
-  }, [id]);
-  const img = src ? <Image source={src} style={{ width, height }} contentFit="contain" accessibilityLabel={tr("chat.photo")} /> : <View style={{ width, height }} />;
+  const img = <AuthedImage bare path={`/api/chat/files/${id}`} width={width} height={height} fit="contain" label={tr("chat.photo")} />;
   if (Platform.OS === "ios")
     return (
       <ScrollView keyboardShouldPersistTaps="handled" style={{ width, height }} maximumZoomScale={4} minimumZoomScale={1} centerContent showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>

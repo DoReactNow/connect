@@ -38,6 +38,7 @@ export const en = {
     couldntUpdate: "Couldn't update",
     couldntSave: "Couldn't save",
     loading: "Loading",
+    stillLoading: "Slow connection — still loading…",
     someone: "Someone",
     you: "You",
     bot: "Bot",

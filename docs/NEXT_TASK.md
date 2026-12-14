@@ -5,7 +5,7 @@
 | Web | Live |
 | Windows | Live: Microsoft Store + installer (0.4.0) |
 | Mac | Live 2026-12-12: signed + notarised 0.4.0, Apple Silicon + Intel, app.jdconnect.in/download#mac (`docs/MAC_APP.md`) |
-| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (fixes live on the website; build 1.1.0 (8) made 2026-12-14; now: upload, try on the iPhone for crashes, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
+| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (fixes live on the website; build 1.1.0 (9) made 2026-12-14, replaces 8; now: upload, try on the iPhone for crashes, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
 | Android | 6 (1.1.0) sent for review 2026-12-12, goes live by itself when approved (`docs/GOOGLE_PLAY.md`) |
 
 **When a store answers**

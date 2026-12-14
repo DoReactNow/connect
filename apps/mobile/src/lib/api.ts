@@ -1,6 +1,7 @@
 import { API_URL } from "./config";
 import { authClient } from "./auth-client";
 import { t } from "./i18n/core";
+import { transport } from "./net";
 
 export class ApiError extends Error {
   /** `raw`: the server's own error text (e.g. "not found"), kept for code that checks it; `message` is for people. */
@@ -25,10 +26,6 @@ export function friendlyText(status: number, server?: string | null): string {
   return t("errors.generic");
 }
 
-const TIMEOUT_MS = 30_000;
-/** Loading something (GET) is safe to repeat: give up sooner and ask once more, usually on a fresh connection. */
-const GET_TIMEOUT_MS = 12_000;
-
 type Listener = (state: "ok" | "blocked" | "signed-out" | "needs-2fa" | "2fa-done" | "no-org" | "org-ready") => void;
 const listeners = new Set<Listener>();
 /** Screens can react when the server says "not on this network" (IP rules) or the session ended. */
@@ -44,36 +41,40 @@ export const twoFactorDone = () => listeners.forEach((l) => l("2fa-done"));
 /** The Get started screen says when the person has joined or opened an organisation. */
 export const orgReady = () => listeners.forEach((l) => l("org-ready"));
 
-/** Call the Connect API with the signed-in session. */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** `repeatable`: a POST that does no harm when it arrives twice (lib/rpc.ts). */
+type Init = { method?: string; body?: string; headers?: Record<string, string>; signal?: AbortSignal; repeatable?: boolean };
+
+/** Call the Connect API with the signed-in session. Time limits and the second connection: lib/transport.ts. */
+export async function api<T>(path: string, init: Init = {}): Promise<T> {
   const cookie = await authClient.getCookie();
-  // No answer in time (or no network at all) → one friendly "can't reach" message instead of "Network request failed"
-  const isGet = !init.method || init.method.toUpperCase() === "GET";
-  const send = async (last: boolean): Promise<Response> => {
-    const ctl = init.signal ? null : new AbortController();
-    const timer = ctl ? setTimeout(() => ctl.abort(), isGet && !last ? GET_TIMEOUT_MS : TIMEOUT_MS) : null;
-    try {
-      return await fetch(`${API_URL}${path}`, {
-        ...init,
-        ...(ctl ? { signal: ctl.signal } : {}),
-        credentials: "omit",
-        headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(init.headers as Record<string, string> | undefined) },
-      });
-    } catch (e) {
-      if (init.signal?.aborted) throw e; // the caller cancelled it on purpose
-      if (isGet && !last) return send(true);
-      throw new ApiError(0, offlineText(), e instanceof Error ? e.message : undefined);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+  const method = (init.method ?? "GET").toUpperCase();
+  const req = {
+    url: `${API_URL}${path}`,
+    method,
+    headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...init.headers },
+    body: init.body,
   };
-  const res = await send(false);
+  let res: { status: number; text: string };
+  try {
+    res = await (method === "GET" || init.repeatable ? transport.get(req, init.signal) : transport.write(req, init.signal));
+  } catch (e) {
+    if (init.signal?.aborted) throw e; // the caller cancelled it on purpose
+    // No answer in time (or no network at all) → one friendly "can't reach" message instead of "Network request failed"
+    throw new ApiError(0, offlineText(), e instanceof Error ? e.message : undefined);
+  }
+  const ok = res.status >= 200 && res.status < 300;
+  let data: { error?: string; code?: string } = {};
+  try {
+    data = (JSON.parse(res.text) ?? {}) as typeof data;
+  } catch {
+    // An "OK" that isn't our JSON (a Wi-Fi sign-in page, a proxy's error page) must not reach a screen as data
+    if (ok && res.text.trim()) throw new ApiError(0, offlineText(), "not JSON");
+  }
   if (res.status === 401) listeners.forEach((l) => l("signed-out"));
-  const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
   if (res.status === 403 && data.code === "2fa_required") listeners.forEach((l) => l("needs-2fa"));
   else if (res.status === 403 && data.code === "no_org") listeners.forEach((l) => l("no-org")); // signed in, no organisation yet
   else if (res.status === 403 && /network/i.test(data.error ?? "")) listeners.forEach((l) => l("blocked"));
-  if (res.ok) listeners.forEach((l) => l("ok"));
-  if (!res.ok) throw new ApiError(res.status, friendlyText(res.status, data.error), data.error);
+  if (!ok) throw new ApiError(res.status, friendlyText(res.status, data.error), data.error);
+  listeners.forEach((l) => l("ok"));
   return data as T;
 }

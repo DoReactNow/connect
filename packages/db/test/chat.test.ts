@@ -95,6 +95,10 @@ test("direct messages are unique per pair, private to members, and notify", asyn
   // same clientId → no duplicate
   await withOrg(A, (tx) => sendMessage(tx, newChatEffects(), { conversationId: dm.id, authorId: amit, body: "private note", clientId: "c1" }));
   assert.equal((await withOrg(A, (tx) => loadMessages(tx, dm.id))).length, 1);
+  // the phone sent it over several connections at the same instant → still one message, the same answer to all
+  const twins = await Promise.all(Array.from({ length: 6 }, () => withOrg(A, (tx) => sendMessage(tx, newChatEffects(), { conversationId: dm.id, authorId: amit, body: "private twin", clientId: "c2" }))));
+  assert.equal(new Set(twins.map((m) => m.id)).size, 1);
+  assert.equal((await withOrg(A, (tx) => loadMessages(tx, dm.id))).length, 2);
   await assert.rejects(withOrg(A, (tx) => sendMessage(tx, newChatEffects(), { conversationId: dm.id, authorId: neha, body: "let me in" })), ChatError);
   assert.equal((await withOrg(A, (tx) => searchMessages(tx, A, neha, { text: "private" }))).length, 0);
 });
