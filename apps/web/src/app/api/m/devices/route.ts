@@ -1,11 +1,27 @@
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { apiAuth } from "@/lib/access";
+import { rateLimit, tooMany } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Phone app 1.1.0 builds from 2026-12-10 re-register in an endless loop (lib/push.ts watchPushToken, fixed 2026-12-16)
+ * — several calls a second per open phone. Until every phone has the fix, turn repeats away before any database work:
+ * one Redis counter per sign-in (the session cookie), 6 a minute is far more than a real phone needs.
+ */
+async function tooOften(req: Request) {
+  const cookie = req.headers.get("cookie") ?? "";
+  const session = cookie.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^.;]+)/)?.[1];
+  if (!session) return null;
+  const r = await rateLimit(`devices:${session.slice(0, 64)}`, 6, 60);
+  return r.ok ? null : tooMany(r.retryAfter);
+}
+
 /** Register this phone for push (Expo push token). A token moves to whoever signs in on that phone. */
 export async function POST(req: Request) {
+  const limited = await tooOften(req);
+  if (limited) return limited;
   const a = await apiAuth();
   if (a instanceof Response) return a;
   const b = (await req.json().catch(() => ({}))) as { token?: string; platform?: string; deviceName?: string; appVersion?: string };

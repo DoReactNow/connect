@@ -71,8 +71,18 @@ async function registerCategories() {
   ]);
 }
 
+// One registration at a time: the root layout, You and Notification settings all ask on start-up.
+let registering: Promise<PushHealth> | null = null;
+
 /** Ask permission, set up Android channels + the notification buttons, and register this phone with Connect. */
-export async function registerForPush(): Promise<PushHealth> {
+export function registerForPush(): Promise<PushHealth> {
+  registering ??= registerOnce().finally(() => {
+    registering = null;
+  });
+  return registering;
+}
+
+async function registerOnce(): Promise<PushHealth> {
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("leads", { name: "New leads", importance: AndroidImportance.MAX, vibrationPattern: [0, 300, 200, 300] }); // no `sound`: the channel uses the phone's default sound ("default" was read as a missing custom file)
     await Notifications.setNotificationChannelAsync("default", { name: "Messages and tasks", importance: AndroidImportance.HIGH });
@@ -124,9 +134,19 @@ export async function unregisterPush(opts: { server?: boolean } = {}) {
 /**
  * The phone's push token changed (Apple / Google rotate them, e.g. after a restore): register the new one, or
  * notifications silently stop. Call once while signed in; returns the unsubscribe.
+ *
+ * iOS and Android announce the token every time it's *fetched*, not only when it changes — and registerForPush fetches
+ * it. Re-registering on every announcement was an endless loop (2026-12-10 → 12-16: each open phone called
+ * /api/m/devices several times a second). So: ignore announcements while registering, and any for a token we've
+ * already seen.
  */
+let lastDeviceToken: string | null = null;
 export function watchPushToken() {
-  const sub = Notifications.addPushTokenListener(() => {
+  const sub = Notifications.addPushTokenListener((t) => {
+    const token = typeof t.data === "string" ? t.data : JSON.stringify(t.data);
+    const seen = token === lastDeviceToken;
+    lastDeviceToken = token;
+    if (seen || registering) return;
     lastToken = null;
     void registerForPush();
   });
