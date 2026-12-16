@@ -19,9 +19,13 @@ x-app: &app
   restart: unless-stopped
   env_file: .env
   logging: *logging
-  environment:
+  environment: &app-env
     DATABASE_URL: postgres://connect:${DB_PASSWORD}@db:5432/connect
     REDIS_URL: redis://redis:6379
+    # Memory (2026-12-16 outage): on the shared 8 GB VPS, Node assumed it could use GBs and let freed memory pile up
+    # (connect-app-web reached 1.6 GB and the whole server ran out). 512 MB makes it clean up early; a load test of
+    # 10,000 requests stayed at ~250 MB after clean-up, so this is plenty. Each service also has a hard mem_limit below.
+    NODE_OPTIONS: --max-old-space-size=512
   depends_on:
     db: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -57,6 +61,16 @@ services:
   web:
     <<: *app
     container_name: connect-app-web
+    # Hard cap: if it ever goes past this, Docker restarts only this container instead of the whole server choking.
+    # memswap_limit = mem_limit: no swap, so it can't slow the server down by swapping either.
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      <<: *app-env
+      # The website gets more room than the others: right after a restart every phone, desktop app and browser tab
+      # reconnects at once (it reached 1.36 GB in 15 minutes on 2026-12-16, then settled at ~270 MB). 768 + Node's own
+      # overhead still fits under mem_limit.
+      NODE_OPTIONS: --max-old-space-size=768
     volumes:
       - files:/data/files          # chat uploads (decision D07: on the VPS for now)
       - ${DEPLOY_PATH:-/opt/connect-app}/desktop-updates:/data/desktop-updates:ro   # desktop auto-update files (desktop.yml uploads them)
@@ -89,6 +103,8 @@ services:
     <<: *app
     container_name: connect-app-realtime
     command: ["node", "realtime/dist/index.js"]
+    mem_limit: 768m
+    memswap_limit: 768m
     depends_on:
       redis: { condition: service_healthy }
     healthcheck:
@@ -111,6 +127,8 @@ services:
     <<: *app
     container_name: connect-app-worker
     command: ["node", "worker/dist/index.js"]
+    mem_limit: 768m
+    memswap_limit: 768m
     volumes:
       - files:/data/files          # export ZIPs (Settings → Export data) are written here and served by the website
     networks: [internal]

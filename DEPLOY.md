@@ -119,6 +119,13 @@ Every service writes one JSON line per error. On the VPS:
 `docker logs --since 24h connect-app-web 2>&1 | grep '"level":"error"'` (same for `connect-app-realtime`, `connect-app-worker`).
 Logs rotate at 10 MB × 5 files per container.
 
+## Memory (since the 2026-12-16 outage)
+The website can use at most 1 GB (realtime and worker 768 MB): if one goes over, Docker restarts only that container,
+not the whole server (`docker-compose.prod.yml`, `mem_limit`). The website writes one memory line a minute, and a
+"memory high" line with the busiest and still-running requests when it passes 600 MB (`apps/web/src/lib/memory-watch.ts`):
+`docker logs --since 1h connect-app-web 2>&1 | grep '"memory'`
+Restarted because of the limit? `docker inspect -f 'restarts={{.RestartCount}} oom={{.State.OOMKilled}}' connect-app-web`
+
 ## Leads go-live (Phase 1)
 
 Do this **one website at a time**, starting with Junkyard Gold. Nothing reaches customers differently: the site keeps

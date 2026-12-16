@@ -5,6 +5,9 @@ export async function register() {
     // logError() also stores a "server" row in client_errors (best effort, never throws)
     const { installServerErrorReporting } = await import("@connect/db/client-errors");
     installServerErrorReporting("web");
+    // One "memory" log line a minute, plus details when memory is high (2026-12-16 outage; lib/memory-watch.ts)
+    const { startMemoryWatch } = await import("./lib/memory-watch");
+    startMemoryWatch("web");
   }
   // Loud startup warning when sign-in emails can't be sent (codes would silently never arrive).
   if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV === "production") {
