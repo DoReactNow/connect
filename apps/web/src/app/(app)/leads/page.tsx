@@ -7,6 +7,7 @@ import { ReplyTimer } from "@/components/leads/timer";
 import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { Icon } from "@/components/icons";
 import { LeadFilterBar } from "@/components/leads/lead-filters";
+import { LeadSearch } from "@/components/leads/lead-search";
 import { LeadSeen } from "@/components/leads/lead-seen";
 import {
   assignableMembers,
@@ -165,13 +166,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           </div>
           <div className="mt-3">
             <LeadFilterBar path="/leads" keep={{ view: sp.view, q: sp.q }} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, status: sp.status, st: sp.st, from: sp.from, to: sp.to }} options={{ ...options, teams: scope.level === "own" ? [] : options.teams, locations: scope.level === "own" ? [] : options.locations, agents: scope.level === "own" ? [] : options.agents }}>
-              <form action="/leads" className="relative min-w-0 flex-1">
-                {sp.view && <input type="hidden" name="view" value={sp.view} />}
-                {(["source", "team", "loc", "agent", "status", "st", "from", "to"] as const).map((k) => sp[k] && <input key={k} type="hidden" name={k} value={sp[k]} />)}
-                <label htmlFor="q" className="sr-only">{t("leads.search")}</label>
-                <Icon name="search" size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-                <input id="q" name="q" defaultValue={sp.q} placeholder={t("leads.searchPh")} className="h-9 w-full rounded-[10px] border border-border bg-well pr-3 pl-8 text-[13px] outline-none focus:border-brand" />
-              </form>
+              <LeadSearch />
             </LeadFilterBar>
           </div>
         </div>
