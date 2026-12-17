@@ -154,7 +154,7 @@ export default async function LeadSourcesPage() {
                   </table>
                 </div>
                 <p className="mt-2.5 text-[12px] text-muted">
-                  {last ? `Values from the latest lead (${fmtTime(last.receivedAt, tz, true, clock)}${last.test ? ", test" : ""}).` : "No leads yet — values appear after the first one."} The same customer (phone or email) within 24 hours is linked to the earlier lead and kept with the same salesperson.
+                  {last ? `Values from the latest lead (${fmtTime(last.receivedAt, tz, true, clock)}${last.test ? ", test" : ""}).` : "No leads yet — values appear after the first one."} The same customer (phone or email) within 24 hours is linked to the earlier lead.
                 </p>
               </Section>
 
@@ -193,10 +193,10 @@ export default async function LeadSourcesPage() {
                 })}
                 {members.length === 0 && <li className="py-3 text-[13px] text-muted">No one to assign yet — invite your sales team in Members.</li>}
               </ul>
-              <SRow label="Rotation" desc={s.assignmentMode === "round_robin" ? "Round-robin among the ticked people" : "New leads stay Unassigned until someone assigns them"}>
+              <SRow label="Rotation" desc={s.assignmentMode === "round_robin" ? "Round-robin among the ticked people. A customer who already has an agent here (same phone number) goes back to that agent." : "New leads stay Unassigned until someone assigns them"}>
                 <SaveSegment label={`Assignment for ${s.name}`} options={[["round_robin", "Round-robin"], ["manual", "Manual"]]} value={s.assignmentMode} action={setSourceMode.bind(null, s.id)} />
               </SRow>
-              <SRow label="Only people on shift" desc="Round-robin always skips anyone Away or outside shift hours">
+              <SRow label="Only people on shift" desc="Round-robin skips anyone Away or outside shift hours (a returning customer stays with their own agent)">
                 <Switch checked disabled label="Only people on shift (always on)" title="Always on" />
               </SRow>
               <SRow label="Shift hours" desc={<>For all websites · change in <Link href="/settings/leads" className="font-semibold text-brand-text">Leads settings</Link></>}>

@@ -21,6 +21,7 @@ import {
   newEffects,
   nextLeadNumber,
   pickNext,
+  repeatCustomerAgent,
   type Effects,
   type Lead,
   type LeadSource,
@@ -123,7 +124,7 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   const timed = settings.timedKinds.includes(c.kind) && status === "new";
   const replyDueAt = timed ? new Date(receivedAt.getTime() + settings.replyLimitMinutes * 60_000) : null;
 
-  // Same customer (phone or email) in the last 24 h → link it, keep the same salesperson.
+  // Same customer (phone or email) in the last 24 h → shown as linked ("Same customer as …"). Who gets it is below.
   const since = new Date(receivedAt.getTime() - 24 * 3600_000);
   const sameCustomer = [c.phone ? eq(schema.leads.phone, c.phone) : null, c.email ? eq(schema.leads.email, c.email) : null].filter(Boolean);
   const dup = sameCustomer.length
@@ -171,16 +172,23 @@ async function createLead(tx: Tx, fx: Effects, source: LeadSource, c: CleanLead,
   await addEvent(tx, lead!, "received", { actorLabel: source.name, data: { kind: c.kind, ref: c.ref, test: opts.test || undefined } });
   if (dup) await addEvent(tx, lead!, "duplicate", { actorLabel: "system", data: { of: dup.id, label: leadLabel(dup) } });
 
-  // Who gets it (decision D03): nobody, unless this website is set to round-robin. Earlier leads from the same
-  // customer and names typed on the website never assign the lead — admins assign from the inbox.
+  // Who gets it (decisions D03, D06): nobody, unless this website is set to round-robin. Then a customer who already
+  // has an agent on this website (same phone number, any earlier lead) goes back to that agent — even off shift —
+  // without moving the rotation; everyone else gets the next person in the rotation. Names typed on the website
+  // never assign the lead. Two leads from one phone arriving together are safe: the lead-number lock above makes
+  // the second wait until the first is saved with its agent.
   let assignee: string | null = null;
-  let reason: "manual" | "round_robin" = "manual";
+  let reason: "manual" | "round_robin" | "repeat_customer" = "manual";
   if (source.assignmentMode === "round_robin") {
-    assignee = await pickNext(tx, source, settings, null, now);
-    reason = "round_robin";
+    assignee = await repeatCustomerAgent(tx, source, c.phone, lead!.id);
+    if (assignee) reason = "repeat_customer";
+    else {
+      assignee = await pickNext(tx, source, settings, null, now);
+      reason = "round_robin";
+    }
   }
   let current = lead!;
-  if (assignee) current = await assignLead(tx, fx, current, assignee, { label: reason === "round_robin" ? "Round-robin" : "system", reason });
+  if (assignee) current = await assignLead(tx, fx, current, assignee, { label: reason === "round_robin" ? "Round-robin" : reason === "repeat_customer" ? "Same customer" : "system", reason });
 
   if (settings.notifyAdminsOnNew && !opts.test) {
     for (const uid of await filterCanSee(tx, source.organizationId, await adminIds(tx, source.organizationId), current)) {

@@ -3,7 +3,7 @@
  * They only touch the database; side effects (push delivery, sync to the site, live refresh) are collected in
  * `Effects` and run by the caller.
  */
-import { and, asc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, max, ne, sql } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import { isOnShift } from "./shift";
@@ -133,6 +133,36 @@ export async function pickNext(db: DbLike, source: LeadSource, settings: LeadSet
   return next;
 }
 
+/**
+ * Round-robin websites: the agent who already has this customer (decision D06, changed 2026-12-17 by Amit).
+ * The newest earlier lead from the same phone number on the same website that has someone assigned — any age.
+ * Kept with that person even when they're off shift or Away; only someone no longer an active member of the
+ * organisation (removed, deactivated, guest) is skipped, since they couldn't open the lead at all. Test leads don't count.
+ */
+export async function repeatCustomerAgent(db: DbLike, source: LeadSource, phone: string | null, excludeLeadId: string) {
+  if (!phone) return null;
+  const [row] = await db
+    .select({ userId: schema.leads.assignedTo })
+    .from(schema.leads)
+    .innerJoin(schema.members, and(eq(schema.members.userId, schema.leads.assignedTo), eq(schema.members.organizationId, schema.leads.organizationId)))
+    .where(
+      and(
+        eq(schema.leads.organizationId, source.organizationId),
+        eq(schema.leads.sourceId, source.id),
+        eq(schema.leads.phone, phone),
+        ne(schema.leads.id, excludeLeadId),
+        isNull(schema.leads.deletedAt),
+        eq(schema.leads.test, false),
+        isNotNull(schema.leads.assignedTo),
+        isNull(schema.members.deactivatedAt),
+        ne(schema.members.role, "guest"),
+      ),
+    )
+    .orderBy(desc(schema.leads.receivedAt))
+    .limit(1);
+  return row?.userId ?? null;
+}
+
 /** "11:45 PM IST" / "1:15 PM EST". India spelled out as IST because Intl only gives "GMT+5:30" for it. */
 export function replyByTime(at: Date, timeZone: string) {
   const ist = (d: Date) => `${d.toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST`;
@@ -150,7 +180,7 @@ export async function assignLead(
   fx: Effects,
   lead: Lead,
   userId: string | null,
-  actor: { userId?: string | null; label: string; reason: "manual" | "round_robin" | "reassigned_after_miss" | "self" },
+  actor: { userId?: string | null; label: string; reason: "manual" | "round_robin" | "repeat_customer" | "reassigned_after_miss" | "self" },
 ) {
   if (lead.assignedTo === userId) return lead;
   const [updated] = await db

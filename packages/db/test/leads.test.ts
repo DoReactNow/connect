@@ -220,3 +220,46 @@ test("missed limit: the next person gets a fresh reply limit; each person gets o
   assert.ok(notes2.some((n) => n.kind === "lead.missed" && n.userId === owner));
   await db.update(schema.leads).set({ deletedAt: new Date() }).where(eq(schema.leads.id, m1.id));
 });
+
+test("round-robin: a repeat customer (same phone, same website) goes back to their agent — any age, even off shift", async () => {
+  await db.update(schema.leadSources).set({ assignmentMode: "round_robin" }).where(eq(schema.leadSources.id, SRC));
+  await db.delete(schema.memberStatus).where(and(eq(schema.memberStatus.organizationId, A), eq(schema.memberStatus.userId, karan))); // both on shift
+  const get = async (id: string, source = SRC) => (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, source), eq(schema.leads.externalId, id)) }))!;
+  const six = 42 * 864e5; // six weeks later: also a Monday, 9 PM IST (on shift)
+
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "C1", kind: "quote", name: "Cust", phone: "(312) 555-7001" }), onShift);
+  const agent = (await get("C1")).assignedTo!;
+  assert.ok(agent);
+  const other = agent === ravi ? karan : ravi;
+  // a different customer: the rotation moves on
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "N1", kind: "quote", name: "New", phone: "+13125557002" }), onShift);
+  assert.equal((await get("N1")).assignedTo, other);
+
+  // same customer six weeks later, number typed differently → back to their agent, labelled, rotation untouched
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "C2", kind: "quote", name: "Cust", phone: "+1 312-555-7001" }), new Date(onShift.getTime() + six));
+  const c2 = await get("C2");
+  assert.equal(c2.assignedTo, agent);
+  const assignedEv = await db.query.leadEvents.findFirst({ where: and(eq(schema.leadEvents.leadId, c2.id), eq(schema.leadEvents.type, "assigned")) });
+  assert.equal((assignedEv!.data as { reason?: string }).reason, "repeat_customer");
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "N2", kind: "quote", name: "New 2", phone: "+13125557003" }), new Date(onShift.getTime() + six));
+  assert.equal((await get("N2")).assignedTo, agent); // the rotation continued after `other`, as if C2 never happened
+
+  // off shift: still their agent (a brand-new customer would get nobody)
+  const offShift = ist("2026-11-24T12:00:00");
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "C3", kind: "quote", name: "Cust", phone: "+13125557001" }), offShift);
+  assert.equal((await get("C3")).assignedTo, agent);
+
+  // another website: not matched — its own rotation decides
+  const SRC2 = `src2_${run}`;
+  await db.insert(schema.leadSources).values({ id: SRC2, organizationId: A, name: "Tagore Fusion", short: "TF", domain: "tagorefusion.com", secret: "s3cret2", assignmentMode: "round_robin" });
+  await db.insert(schema.leadSourceMembers).values({ organizationId: A, sourceId: SRC2, userId: other });
+  const src2 = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, SRC2) }))!;
+  await handleSiteEvent(db, src2, ev("lead.created", { id: "T1", kind: "quote", name: "Cust", phone: "+13125557001" }), onShift);
+  assert.equal((await get("T1", SRC2)).assignedTo, other);
+
+  // the agent was deactivated: the next lead from this customer goes to the rotation instead
+  await db.update(schema.members).set({ deactivatedAt: new Date() }).where(and(eq(schema.members.organizationId, A), eq(schema.members.userId, agent)));
+  await handleSiteEvent(db, await src(), ev("lead.created", { id: "C4", kind: "quote", name: "Cust", phone: "+13125557001" }), new Date(onShift.getTime() + 2 * six));
+  assert.equal((await get("C4")).assignedTo, other);
+  await db.update(schema.members).set({ deactivatedAt: null }).where(and(eq(schema.members.organizationId, A), eq(schema.members.userId, agent)));
+});

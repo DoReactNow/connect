@@ -57,7 +57,7 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
     case "duplicate":
       return t("leads.ev.duplicate", { label: String(d.label ?? "") });
     case "assigned":
-      return t("leads.ev.assigned", { name: String(d.toName ?? t("leads.ev.someone")) }) + (d.reason === "round_robin" ? t("leads.ev.roundRobin") : d.reason === "reassigned_after_miss" ? t("leads.ev.afterMiss") : t("leads.ev.by", { name: who }));
+      return t("leads.ev.assigned", { name: String(d.toName ?? t("leads.ev.someone")) }) + (d.reason === "round_robin" ? t("leads.ev.roundRobin") : d.reason === "repeat_customer" ? t("leads.ev.repeatCustomer") : d.reason === "reassigned_after_miss" ? t("leads.ev.afterMiss") : t("leads.ev.by", { name: who }));
     case "unassigned":
       return t("leads.ev.unassigned", { name: who });
     case "replied":
@@ -129,11 +129,13 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
       ? t("leads.nobodyYet")
       : reason === "round_robin"
         ? t("leads.autoAssigned")
-        : reason === "reassigned_after_miss"
-          ? t("leads.movedAfterMiss")
-          : lastAssign
-            ? t("leads.assignedBy", { name: lastAssign.actorName || lastAssign.actor || t("leads.aManager") })
-            : t("leads.assigned");
+        : reason === "repeat_customer"
+          ? t("leads.sameCustomerAgent")
+          : reason === "reassigned_after_miss"
+            ? t("leads.movedAfterMiss")
+            : lastAssign
+              ? t("leads.assignedBy", { name: lastAssign.actorName || lastAssign.actor || t("leads.aManager") })
+              : t("leads.assigned");
   const chip = (on: boolean) => `inline-flex h-[30px] items-center whitespace-nowrap gap-1.5 rounded-full px-[11px] text-[12px] font-semibold ${on ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover hover:text-text"}`;
 
   return (
