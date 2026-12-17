@@ -13,6 +13,7 @@ import { Icon } from "@/components/icons";
 import { requireOrg } from "@/lib/session";
 import { localToUtc, userTimezone } from "@/lib/tasks";
 import { SearchFilters } from "./filters";
+import { SearchBox } from "./search-box";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { fmtTime as fmtClock } from "@/lib/time-format";
 import { getT } from "@/lib/i18n/server";
@@ -117,18 +118,11 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     <div className="flex flex-col gap-4">
       <EscBack />
       {/* Design board "Search · results": big search field + Close, result tabs with counts, filter chips */}
-      <form action="/search" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <label htmlFor="sq" className="sr-only">{t("search.search")}</label>
-          <div className="relative flex-1">
-            <Icon name="search" size={18} className="absolute top-1/2 left-3.5 -translate-y-1/2 text-muted" />
-            <input id="sq" name="q" type="search" defaultValue={q} autoFocus placeholder={`${t("search.placeholder")}${res.types.includes("tasks") ? t("search.placeholderTasks") : ""}${res.types.includes("leads") ? t("search.placeholderLeads") : ""}`}
-              className="h-12 w-full rounded-xl border-2 border-brand bg-surface pr-4 pl-11 text-[15px] outline-none ring-[3px] ring-tint" />
-          </div>
+          <SearchBox placeholder={`${t("search.placeholder")}${res.types.includes("tasks") ? t("search.placeholderTasks") : ""}${res.types.includes("leads") ? t("search.placeholderLeads") : ""}`} />
           <Link href="/" className="inline-flex items-center gap-2 text-[13px] font-semibold text-text2 hover:text-text">{t("search.close")} <kbd className="rounded-md border border-border2 bg-surface px-1.5 font-sans text-[11px]">Esc</kbd></Link>
         </div>
-        {tab !== "all" && <input type="hidden" name="type" value={tab} />}
-        {(["from", "in", "date", "after", "before", "has", "mentions", "sort"] as const).map((k) => (sp[k] ? <input key={k} type="hidden" name={k} value={sp[k]} /> : null))}
         <nav aria-label={t("search.resultTypes")} className="flex gap-6 overflow-x-auto border-b border-border">
           {types.map((t) => (
             <Link key={t} href={link({ type: t === "all" ? "" : t })} title={tr(LABEL[t])} aria-current={tab === t ? "page" : undefined} className={`-mb-px inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-0.5 text-[14px] font-semibold ${tab === t ? "border-brand text-text" : "border-transparent text-text2 hover:text-text"}`}>
@@ -143,7 +137,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           convs={convs.map((c) => ({ id: c.id, label: convName(c.id) }))}
           summary={summary}
         />
-      </form>
+      </div>
 
       {!anything ? (
         <p className="p-8 text-center text-[13px] text-muted">{t("search.tip")}</p>
