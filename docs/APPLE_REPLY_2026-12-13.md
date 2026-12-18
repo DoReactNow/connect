@@ -4,6 +4,10 @@
 > must use another distribution). Answer 2 below now says plainly that JD Connect is a public product anyone can sign up
 > for. Use **build 10** (`builds/Connect-1.1.0-10.ipa`: build 9 + the 2026-12-16 push-loop fix). Steps: upload build 10 → build 10 on the version page → recording on build 10 → reply below with the video → same text in
 > App Review Information → Notes → submit.
+>
+> **Done 2026-12-18:** build 10 uploaded (processed, in TestFlight) and attached to version 1.1.0 instead of build 6;
+> the reply text is in App Review Information → Notes (password line points to Sign-In Information). Left for Amit:
+> the recording on build 10 → reply to Apple's message with the video (and/or Attachment field) → Resubmit to App Review.
 
 > **Use build 9, not 8** (`builds/Connect-1.1.0-9.ipa`, 2026-12-14). Wherever this file says build 8, read build 9.
 > Amit's trial of build 8 found blank screens, endless loading and people shown offline while online. Causes and fixes:
