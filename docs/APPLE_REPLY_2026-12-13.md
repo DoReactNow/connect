@@ -1,4 +1,9 @@
-# Apple's "Information Needed" message (Guideline 2.1), received 2026-12-13
+# Apple's "Information Needed" message (Guideline 2.1), received 2026-12-13 — and again 2026-12-18
+
+> **2026-12-18: Apple sent the same 7 questions again**, now also pointing at Guideline 3.2 (apps meant for one company
+> must use another distribution). Answer 2 below now says plainly that JD Connect is a public product anyone can sign up
+> for. Use **build 10** (`builds/Connect-1.1.0-10.ipa`: build 9 + the 2026-12-16 push-loop fix). Steps: upload build 10 → build 10 on the version page → recording on build 10 → reply below with the video → same text in
+> App Review Information → Notes → submit.
 
 > **Use build 9, not 8** (`builds/Connect-1.1.0-9.ipa`, 2026-12-14). Wherever this file says build 8, read build 9.
 > Amit's trial of build 8 found blank screens, endless loading and people shown offline while online. Causes and fixes:
@@ -30,8 +35,8 @@ Apple did not report a bug. It wants 7 answers and a screen recording made on a 
 | 1 | The only owner of a company couldn't delete their account (this included the reviewer login). Someone who signed up but had no company had no delete button on the phone. | Everyone can delete. The app says first what happens to the company: **alone in it** → it closes, and is deleted after 30 days; **others there** → the longest-serving admin becomes owner, otherwise the longest-serving member (never a guest or client). With no company yet: "Delete my account" on Get started, deleted at once. The platform owner's account (Amit) can't be deleted this way. |
 | 2 | No way to block a person. | **Block / Unblock** on a profile and in the message menu (phone + website). No direct messages either way, the direct chat leaves your list, and their messages show as "Message from someone you blocked" (tap it to open the profile and unblock). No notifications, unread counts or search results from them. They aren't told. Tasks and leads still work. |
 
-**Next, in order:** Amit uploads `builds/Connect-1.1.0-8.ipa` with Transporter → installs it from TestFlight →
-recording → choose build 8 on the version page → reply. The recording must show build 8.
+**Next, in order:** Amit uploads `builds/Connect-1.1.0-10.ipa` with Transporter → installs it from TestFlight →
+recording → choose build 10 on the version page → reply. The recording must show build 10.
 
 **Android (Google Play build 6):** don't send this code to it over the air. Build 8 uses newer native libraries than
 Android build 6 has, so it could crash. Android needs its own new build (after Google answers).
@@ -42,7 +47,7 @@ Android build 6 has, so it could crash. Android needs its own new build (after G
 ## 2. The recording (Amit, on the iPhone, about 4 minutes)
 
 Before you start:
-- Update the iPhone to the newest iOS. Install build 8 from TestFlight.
+- Update the iPhone to the newest iOS. Install build 10 from TestFlight.
 - Turn on Do Not Disturb, so no private notification appears in the video.
 - Sign out of JD Connect. **Never open the JD Fusion company in the video** (real customers and staff).
 - Have a new work email ready that has never used JD Connect. Not Gmail (refused), not @jdfusion.in (it would join JD Fusion).
@@ -79,7 +84,7 @@ JD Connect is a work app for small and medium businesses. Many teams keep chat, 
 - Chat: channels, direct messages, threads, photos and files
 - Tasks: projects, due dates and reminders
 - Leads: enquiries from a company's own website, with a reply timer
-It is for business owners, managers and their staff. It is not limited to one company: any business can register in the app and create its own organisation.
+It is for business owners, managers and their staff in any company. It is a public product, not an internal app for one business: anyone with a work email can download it, register in the app and create their own organisation, free of charge. Each organisation's data is kept separate. JD Fusion, the developer's own company, was simply the first business to use it.
 
 3. HOW TO ACCESS THE APP
 Demo login (tap sign in with email and password):
