@@ -14,6 +14,7 @@ import { queueOutgoing } from "../integrations/outbox";
 import { isPlatformOwnerUser } from "../platform";
 import { isAdminRole } from "../roles";
 import { assertNotBlocked, blockersOf, notBlockedBy } from "./blocks";
+import { cleanText } from "@connect/shared/moderation";
 
 export type Conversation = typeof schema.conversations.$inferSelect;
 export type Message = typeof schema.messages.$inferSelect;
@@ -246,14 +247,14 @@ export async function createChannel(
   if (settings.whoCanCreateChannels === "admins" && !["owner", "admin"].includes(input.creatorRole)) throw new ChatError("Only admins can create channels in this organisation", 403);
   if (input.creatorRole === "guest") throw new ChatError("Guests can't create channels", 403);
   const name = normalizeChannelName(input.name);
-  if (!name) throw new ChatError("Channel names use 2–40 letters, numbers or dashes");
+  if (!name) throw new ChatError("Channel names use 2–40 letters, numbers or dashes, and no offensive words");
   const exists = await tx.query.conversations.findFirst({
     where: and(eq(schema.conversations.organizationId, input.organizationId), eq(schema.conversations.name, name), inArray(schema.conversations.kind, ["channel", "private"])),
   });
   if (exists) throw new ChatError(`#${name} already exists${exists.archivedAt ? " (archived)" : ""}`, 409);
   const [conv] = await tx
     .insert(schema.conversations)
-    .values({ organizationId: input.organizationId, kind: input.kind, name, topic: input.topic?.slice(0, 250) || null, createdBy: input.createdBy, isDefault: Boolean(input.isDefault) && input.kind === "channel" })
+    .values({ organizationId: input.organizationId, kind: input.kind, name, topic: cleanText(input.topic?.slice(0, 250) ?? "") || null, createdBy: input.createdBy, isDefault: Boolean(input.isDefault) && input.kind === "channel" })
     .returning();
   await addMembers(tx, conv!, [input.createdBy], "admin");
   await addMembers(tx, conv!, (input.memberIds ?? []).filter((u) => u !== input.createdBy));
@@ -466,7 +467,7 @@ export async function sendMessage(
   },
 ): Promise<ChatMessagePayload> {
   const { conv } = await requireMember(tx, input.conversationId, input.authorId);
-  const body = input.body.replace(/\r\n/g, "\n").replace(/\s+$/g, "").replace(/^\n+/, "");
+  const body = cleanText(input.body.replace(/\r\n/g, "\n").replace(/\s+$/g, "").replace(/^\n+/, "")); // offensive words hidden (App Store 1.2)
   const attachmentIds = [...new Set(input.attachmentIds ?? [])].slice(0, 10);
   if (!body && !attachmentIds.length && !input.forward) throw new ChatError("Write a message or attach a file");
   if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
@@ -629,7 +630,7 @@ export async function editMessage(tx: Tx, fx: ChatEffects, messageId: string, us
   if (!msg || msg.deletedAt) throw new ChatError("Message not found", 404);
   if (msg.authorId !== userId || msg.kind !== "text") throw new ChatError("You can only edit your own messages", 403);
   await requireMember(tx, msg.conversationId, userId);
-  const clean = body.replace(/\r\n/g, "\n").trim();
+  const clean = cleanText(body.replace(/\r\n/g, "\n").trim());
   const old = (msg.data ?? {}) as Record<string, unknown>;
   // A forward's note may be emptied: the forwarded message itself is still there
   if (!clean && !old.forwarded) throw new ChatError("A message can't be empty — delete it instead");
@@ -933,7 +934,7 @@ export async function postBotMessage(tx: Tx, fx: ChatEffects, input: { conversat
   const conv = await tx.query.conversations.findFirst({ where: eq(schema.conversations.id, input.conversationId) });
   if (!conv || conv.kind === "dm" || conv.kind === "group") throw new ChatError("Channel not found", 404);
   if (conv.archivedAt) throw new ChatError("This channel is archived", 409);
-  const body = input.text.replace(/\r\n/g, "\n").trim();
+  const body = cleanText(input.text.replace(/\r\n/g, "\n").trim());
   if (!body) throw new ChatError('"text" is required');
   if (body.length > MAX_MESSAGE_LENGTH) throw new ChatError(`Messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
   const memberIds = await memberIdsOf(tx, conv.id);

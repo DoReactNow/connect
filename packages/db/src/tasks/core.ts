@@ -2,6 +2,7 @@
  * Task actions shared by the web app and the worker. Database only; side effects are collected in TaskEffects.
  * User actions run inside withOrg(orgId, …) (tenant guard).
  */
+import { cleanText } from "@connect/shared/moderation";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { RealtimeEvent, rooms } from "@connect/shared";
 import * as schema from "../schema/index";
@@ -216,7 +217,7 @@ export async function createTask(
   actor: Actor,
   input: TaskInput & { title: string; checklist?: string[]; sourceMessageId?: string | null; sourceConversationId?: string | null; leadId?: string | null },
 ) {
-  const title = input.title.trim().slice(0, 300);
+  const title = cleanText(input.title.trim().slice(0, 300));
   if (!title) throw new TaskError("Give the task a title");
   if (input.priority && !TASK_PRIORITIES.includes(input.priority)) throw new TaskError("Unknown priority");
   if (input.projectId) {
@@ -235,7 +236,7 @@ export async function createTask(
       projectId: input.projectId ?? null,
       parentId: input.parentId ?? null,
       title,
-      description: input.description?.slice(0, 20000) || null,
+      description: cleanText(input.description?.slice(0, 20000) ?? "") || null,
       status: input.status && TASK_STATUSES.includes(input.status) ? input.status : "todo",
       priority: input.priority ?? "none",
       dueAt: input.dueAt ?? null,
@@ -278,11 +279,11 @@ export async function updateTask(tx: Tx, fx: TaskEffects, task: Task, actor: Act
   const patch: Partial<typeof schema.tasks.$inferInsert> = {};
   const hist: [string, Record<string, unknown>][] = [];
   if (input.title !== undefined) {
-    const t = input.title.trim().slice(0, 300);
+    const t = cleanText(input.title.trim().slice(0, 300));
     if (!t) throw new TaskError("Give the task a title");
     if (t !== task.title) (patch.title = t), hist.push(["title", { from: task.title, to: t }]);
   }
-  if (input.description !== undefined && (input.description || null) !== task.description) (patch.description = input.description?.slice(0, 20000) || null), hist.push(["description", {}]);
+  if (input.description !== undefined && (input.description || null) !== task.description) (patch.description = cleanText(input.description?.slice(0, 20000) ?? "") || null), hist.push(["description", {}]);
   if (input.priority !== undefined && input.priority !== task.priority) {
     if (!TASK_PRIORITIES.includes(input.priority)) throw new TaskError("Unknown priority");
     (patch.priority = input.priority), hist.push(["priority", { from: task.priority, to: input.priority }]);
@@ -484,7 +485,7 @@ export async function deleteTask(tx: Tx, fx: TaskEffects, task: Task, actor: Act
 // ---------- comments, checklist, dependencies, watchers ----------
 
 export async function addComment(tx: Tx, fx: TaskEffects, task: Task, actor: Actor, body: string) {
-  const clean = body.replace(/\r\n/g, "\n").trim();
+  const clean = cleanText(body.replace(/\r\n/g, "\n").trim());
   if (!clean) throw new TaskError("Write a comment");
   if (clean.length > 8000) throw new TaskError("Comments can be up to 8000 characters");
   const mentions = [...new Set([...clean.matchAll(MENTION_RE)].map((m) => m[1]!))];

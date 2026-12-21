@@ -1,3 +1,4 @@
+import { hasOffensiveWords } from "@connect/shared/moderation";
 /** Message text helpers. Mentions are stored as <@userId>; @channel and @here notify everyone. */
 
 export const MENTION_RE = /<@([A-Za-z0-9_-]{1,64})>/g;
@@ -36,6 +37,7 @@ export function normalizeChannelName(raw: string): string | null {
     .replace(/[^a-z0-9-]/g, "")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
+  if (hasOffensiveWords(n.replace(/-/g, " "))) return null; // App Store 1.2: no offensive channel names
   return n.length >= 2 && n.length <= 40 ? n : null;
 }
 

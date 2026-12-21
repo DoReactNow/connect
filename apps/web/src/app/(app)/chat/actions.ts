@@ -1,5 +1,6 @@
 "use server";
 
+import { cleanText } from "@connect/shared/moderation";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { audit, getDb, isAdminRole, schema } from "@connect/db";
 import { hasPermission } from "@connect/db/people";
@@ -174,15 +175,15 @@ async function updateConversation(conversationId: string, input: { name?: string
     const patch: Partial<typeof schema.conversations.$inferInsert> = {};
     if (input.name !== undefined && conv.kind !== "group") {
       const n = normalizeChannelName(input.name);
-      if (!n) throw new ChatError("Channel names use 2–40 letters, numbers or dashes");
+      if (!n) throw new ChatError("Channel names use 2–40 letters, numbers or dashes, and no offensive words");
       if (n !== conv.name) {
         const clash = await tx.query.conversations.findFirst({ where: and(eq(schema.conversations.organizationId, ctx.org.id), eq(schema.conversations.name, n)) });
         if (clash) throw new ChatError(`#${n} already exists`, 409);
         patch.name = n;
       }
     }
-    if (input.name !== undefined && conv.kind === "group") patch.name = input.name.trim().slice(0, 60) || null;
-    if (input.topic !== undefined) patch.topic = input.topic.trim().slice(0, 250) || null;
+    if (input.name !== undefined && conv.kind === "group") patch.name = cleanText(input.name.trim().slice(0, 60)) || null;
+    if (input.topic !== undefined) patch.topic = cleanText(input.topic.trim().slice(0, 250)) || null;
     if (input.isDefault !== undefined) {
       if (!isAdminRole(ctx.role)) throw new ChatError("Only owners and admins choose default channels", 403);
       if (conv.kind !== "channel") throw new ChatError("Only public channels can be default channels");

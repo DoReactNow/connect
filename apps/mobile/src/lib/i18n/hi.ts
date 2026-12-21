@@ -1004,6 +1004,7 @@ export const hi: typeof en = {
     helpRow: "मदद, सपोर्ट और सुझाव",
     helpHint: "JD Connect टीम से कैसे संपर्क करें — बताएँ क्या ख़राब है या आप क्या चाहते हैं",
     privacy: "प्राइवेसी",
+    terms: "सेवा की शर्तें",
     versionLine: "JD Connect {version} · अपडेट {update}",
     connectedTo: "{host} से जुड़ा",
     builtIn: "बिल्ट-इन",

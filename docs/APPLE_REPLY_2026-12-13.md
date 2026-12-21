@@ -2,12 +2,13 @@
 
 > **2026-12-18: Apple sent the same 7 questions again**, now also pointing at Guideline 3.2 (apps meant for one company
 > must use another distribution). Answer 2 below now says plainly that JD Connect is a public product anyone can sign up
-> for. Use **build 10** (`builds/Connect-1.1.0-10.ipa`: build 9 + the 2026-12-16 push-loop fix). Steps: upload build 10 → build 10 on the version page → recording on build 10 → reply below with the video → same text in
+> for. Use **build 11** (see `IOS_GUIDELINE_AUDIT_2026-12-21.md`) (`builds/Connect-1.1.0-10.ipa`: build 9 + the 2026-12-16 push-loop fix). Steps: upload build 10 → build 10 on the version page → recording on build 10 → reply below with the video → same text in
 > App Review Information → Notes → submit.
 >
 > **Done 2026-12-18:** build 10 uploaded (processed, in TestFlight) and attached to version 1.1.0 instead of build 6;
 > the reply text is in App Review Information → Notes (password line points to Sign-In Information). Left for Amit:
 > the recording on build 10 → reply to Apple's message with the video (and/or Attachment field) → Resubmit to App Review.
+> **2026-12-19:** Amit chose to submit without the recording. Item 1 in the Notes field now reads: "Not attached to this submission. Build 10 is ready, and every feature listed below can be tried directly with the demo login in item 3. If you still need a recording, please tell us and we will send one." Resubmit stays disabled until the reply to Apple's message is sent.
 
 > **Use build 9, not 8** (`builds/Connect-1.1.0-9.ipa`, 2026-12-14). Wherever this file says build 8, read build 9.
 > Amit's trial of build 8 found blank screens, endless loading and people shown offline while online. Causes and fixes:
@@ -97,11 +98,12 @@ Password: <PASSWORD>
 This account is the owner of the demo organisation "App Review", with sample people, chats, tasks and leads. No sample files are needed.
 - Chat: Chats tab > #general
 - Tasks: Tasks tab
-- Leads: Leads tab. Leads is switched on per organisation and is on in the demo.
+- Leads: Leads tab. Leads is optional per organisation and on in the demo; a new organisation switches it on in Settings > General on the website.
 - Report: hold a message > Report message, or open a person's profile > Report. The organisation's owners and admins are notified and our support team gets an email.
 - Block: hold a message > Block, or open a person's profile > Block. Their messages are hidden and neither person can send the other a direct message. Unblock on the profile.
 - Register: enter a work email and choose an email code, then create an organisation. Free email addresses such as Gmail are not accepted.
 - Delete account: You tab > Delete my account. This signs the user out everywhere at once. Personal data is removed by the organisation's admin, or automatically after 30 days. If the user is the only person in an organisation, it is closed and deleted too. If you delete the demo account, please tell us and we will create it again.
+- Content safety: on the sign-in screen users accept the Terms of Service (zero tolerance for objectionable content and abusive users). Offensive words are hidden automatically (a swear word shows as s***). Reports reach the organisation's admins and our support team; we act within 24 hours.
 Roles (owner, admin, manager, member, guest) use the same app. The owner login above sees every feature.
 
 4. EXTERNAL SERVICES

@@ -37,7 +37,7 @@ export default function Privacy() {
       <h2>Your choices</h2>
       <ul>
         <li>Change your notifications, theme, time zone and password any time (My profile / You).</li>
-        <li>Ask your admin, or us, to see, correct or delete your personal data.</li>
+        <li>Ask your admin, or us, to see, correct or delete your personal data. You can also delete your account yourself at any time: in the app, You → Delete my account; on the website, Settings → Profile → Delete my account.</li>
       </ul>
 
       <h2>Contact</h2>

@@ -8,9 +8,6 @@ export const metadata: Metadata = { title: "Terms · JD Connect" };
 export default function Terms() {
   return (
     <>
-      <p role="note" className="rounded-xl border border-warning bg-warn-tint px-4 py-3 text-[14px] font-semibold !text-warning">
-        Draft — to be reviewed. These terms haven’t been checked by a lawyer yet and may change.
-      </p>
       <h1>Terms of Service</h1>
       <p>
         Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for desktop, iPhone and Android) is provided by {legal.entity} (“we”). These terms
@@ -33,6 +30,13 @@ export default function Terms() {
         <li>copy, resell, or build a competing product from JD Connect itself.</li>
       </ul>
       <p>We may pause an account or organisation that breaks these rules, and we’ll tell the organisation’s owners why unless the law stops us.</p>
+      <p>
+        <strong>Zero tolerance for objectionable content and abusive users.</strong> Harassment, threats, hate speech, sexual or violent content, and
+        bullying are not allowed anywhere in JD Connect. Offensive words are hidden automatically when they are posted. Anyone can report a message or a
+        person (hold a message, or open their profile, and choose Report) and block a person so they can no longer contact them. Reports go to the
+        organisation’s owners and admins and to us. We review every report within 24 hours, remove content that breaks these terms, and remove the
+        person who posted it from the service.
+      </p>
 
       <h2>3. Your data belongs to you</h2>
       <ul>
@@ -42,26 +46,22 @@ export default function Terms() {
         <li>Owners can ask us for an export of their data at any time. After your organisation leaves, we delete its data within 90 days unless the law requires us to keep it.</li>
       </ul>
 
-      <h2>4. Plans and payment</h2>
-      <p>If your organisation is on a paid plan:</p>
-      <ul>
-        <li>We bill monthly in arrears — after the month ends — for the people who were active that month, at the plan’s published price.</li>
-        <li>Prices are in Indian rupees and exclude GST, which is added to the invoice as the law requires. Invoices are due within 15 days.</li>
-        <li>We’ll tell owners at least 30 days before a price change.</li>
-        <li>Free plans and free periods can change or end; we’ll give notice first.</li>
-      </ul>
+      <h2>4. Price</h2>
+      <p>
+        JD Connect is free. If we ever offer paid plans, we’ll tell owners at least 30 days before, and nothing is charged unless the owner agrees to it.
+      </p>
 
       <h2>5. Ending</h2>
       <ul>
-        <li>Your organisation can stop using JD Connect at any time. You pay for months already used.</li>
-        <li>We can end the service for an organisation with 30 days’ notice, or straight away for a serious breach of these terms (such as unpaid invoices after reminders, or misuse).</li>
+        <li>Your organisation can stop using JD Connect at any time.</li>
+        <li>We can end the service for an organisation with 30 days’ notice, or straight away for a serious breach of these terms (such as misuse).</li>
         <li>After it ends, owners have 30 days to ask for an export before the data is deleted.</li>
       </ul>
 
       <h2>6. The service</h2>
       <p>
         We work to keep JD Connect available and secure, and we fix problems as fast as we can, but we can’t promise it will never be interrupted. Features may change;
-        we won’t remove a major feature your organisation pays for without notice.
+        we’ll give notice before removing a major feature.
       </p>
 
       <h2>7. Liability</h2>

@@ -3,6 +3,7 @@
  * the message payload (data.poll, see toPayloads). Every vote re-sends the message so open chats update live.
  * Call inside withOrg(orgId, …).
  */
+import { cleanText } from "@connect/shared/moderation";
 import { and, eq } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Tx } from "../leads/core";
@@ -16,7 +17,7 @@ export const POLL_OPTION_MAX = 120;
 export const POLL_MAX_OPEN_MS = 30 * 864e5;
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const clean = (s: unknown, max: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const clean = (s: unknown, max: number) => cleanText(String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max));
 
 export type PollInput = { conversationId: string; authorId: string; question: string; options: string[]; multiple?: boolean; anonymous?: boolean; closesAt?: string | null; now?: Date };
 

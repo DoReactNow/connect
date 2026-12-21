@@ -148,6 +148,13 @@ export default function SignIn() {
               </>
             )}
             {error ? <T tone="danger" accessibilityRole="alert">{error}</T> : null}
+            {/* App Store 1.2: everyone who signs in or registers here accepts the Terms (no offensive content, no abuse) */}
+            <T tone="muted" size={12} style={{ textAlign: "center" }}>
+              By continuing you agree to the{" "}
+              <T tone="brandText" size={12} weight="600" accessibilityRole="link" onPress={() => void Linking.openURL(`${API_URL}/terms`)}>Terms of Service</T>
+              {" "}— no offensive content and no abusive behaviour — and the{" "}
+              <T tone="brandText" size={12} weight="600" accessibilityRole="link" onPress={() => void Linking.openURL(`${API_URL}/privacy`)}>Privacy Policy</T>.
+            </T>
           </ScrollView>
         </KeyboardLift>
       </SafeAreaView>

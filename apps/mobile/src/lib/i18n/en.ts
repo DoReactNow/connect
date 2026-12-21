@@ -1003,6 +1003,7 @@ export const en = {
     helpRow: "Help, support and feedback",
     helpHint: "How to reach the JD Connect team — tell us what’s broken or what you’d like",
     privacy: "Privacy",
+    terms: "Terms of Service",
     versionLine: "JD Connect {version} · update {update}",
     connectedTo: "Connected to {host}",
     builtIn: "built-in",

@@ -2,5 +2,5 @@
 export const legal = {
   entity: process.env.LEGAL_ENTITY_NAME?.trim() || "the company that runs your JD Connect workspace",
   email: process.env.SUPPORT_EMAIL?.trim() || null,
-  updated: "24 November 2026",
+  updated: "21 December 2026",
 };

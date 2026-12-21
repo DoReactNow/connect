@@ -5,6 +5,7 @@
  */
 
 import type { DeviceKind } from "./devices";
+import { hasOffensiveWords } from "./moderation";
 export * from "./devices";
 
 export const PROTOCOL_VERSION = 1;
@@ -18,6 +19,7 @@ export function fullNameProblem(raw: string | null | undefined): string | null {
   if (!name) return "Enter your first and last name.";
   if (/@|https?:\/\//i.test(name)) return "Use your name, not an email or link.";
   if (name.length > 60) return "Keep it under 60 characters.";
+  if (hasOffensiveWords(name)) return "Please use your real name.";
   const parts = name.split(" ").filter((p) => /\p{L}/u.test(p));
   if (parts.length < 2) return "Enter your first and last name (e.g. Ravi Kumar).";
   return null;

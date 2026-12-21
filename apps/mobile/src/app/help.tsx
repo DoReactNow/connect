@@ -18,7 +18,8 @@ export default function Help() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}>
         <Group>
           <Row icon="help" label={t("settings.helpRow")} hint={t("settings.helpHint")} onPress={() => void Linking.openURL(`${API_URL}/support`)} />
-          <Row icon="shield" label={t("settings.privacy")} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} last />
+          <Row icon="shield" label={t("settings.privacy")} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} />
+          <Row icon="file" label={t("settings.terms")} onPress={() => void Linking.openURL(`${API_URL}/terms`)} last />
         </Group>
         <T tone="muted" size={12} style={{ textAlign: "center", paddingHorizontal: 24 }}>{t("settings.versionLine", { version, update })}{"\n"}{t("settings.connectedTo", { host: API_URL.replace(/^https?:\/\//, "") })}</T>
 

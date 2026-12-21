@@ -20,16 +20,16 @@
           "tel",
           "telprompt"
         ],
-        "NSFaceIDUsageDescription": "Connect uses Face ID to unlock the app when you switch on App lock.",
-        "NSCameraUsageDescription": "Connect uses the camera so you can send photos in chat.",
-        "NSPhotoLibraryUsageDescription": "Connect lets you share photos from your library in chat.",
+        "NSFaceIDUsageDescription": "JD Connect uses Face ID to unlock the app when you switch on App lock.",
+        "NSCameraUsageDescription": "JD Connect uses the camera so you can send photos in chat.",
+        "NSPhotoLibraryUsageDescription": "JD Connect lets you share photos from your library in chat.",
         "UIViewControllerBasedStatusBarAppearance": false
       },
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true
       },
       "appleTeamId": "YN5CZT6KW4",
-      "buildNumber": "10",
+      "buildNumber": "11",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -180,14 +180,14 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Connect uses Face ID to unlock the app when you switch on App lock."
+          "faceIDPermission": "JD Connect uses Face ID to unlock the app when you switch on App lock."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Connect lets you share photos from your library in chat.",
-          "cameraPermission": "Connect uses the camera so you can send photos in chat.",
+          "photosPermission": "JD Connect lets you share photos from your library in chat.",
+          "cameraPermission": "JD Connect uses the camera so you can send photos in chat.",
           "microphonePermission": false
         }
       ],
