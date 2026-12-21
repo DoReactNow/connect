@@ -1,3 +1,4 @@
+import { APP_NAME } from "@/lib/brand";
 import { ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { hasUnsavedBackupCodes, TwoFactorPanel } from "@/components/two-factor";
@@ -18,7 +19,7 @@ export default function SetupTwoFactor() {
       <SafeAreaView style={{ flex: 1 }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 48 }}>
           <T size={26} weight="700" style={{ marginTop: 16 }}>Set up two-step sign-in</T>
-          <T tone="text2">Your organisation requires it to keep using JD Connect. It takes about a minute with an authenticator app.</T>
+          <T tone="text2">Your organisation requires it to keep using {APP_NAME}. It takes about a minute with an authenticator app.</T>
           <TwoFactorPanel onEnabled={twoFactorDone} />
           <Button kind="secondary" label="Sign out" onPress={() => void endSession()} />
         </ScrollView>

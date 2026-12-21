@@ -1,3 +1,4 @@
+import "@/lib/brand"; // sets the app name in all texts before any screen ("Connect" on Android)
 import * as Notifications from "expo-notifications";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";

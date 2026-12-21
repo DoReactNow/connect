@@ -62,3 +62,97 @@ support@jdfusion.in, name "JD Connect — Team Chat & Leads", free).
    notes, saved as draft. Play's app-signing SHA-256 A2:BE:39:…:8A:15 added to assetlinks.json (needs a website deploy).*
 5. **Amit: Send for review.** *Sent 2026-12-12 — "Changes in review" (production 6 (1.1.0), 178 countries, listing,
    app content). Live on approval (managed publishing off).* First review usually 1–7 days.
+
+## Round 2 — checked against Google Play policy (2026-12-21)
+
+Build 6 (built 2026-12-10, in review since 2026-12-12) is **older than** Report (12-12), Block (12-13), the Terms line on
+sign-in, the connection / blank-screen fixes (builds 9–11 on iPhone) and the push-loop fix. Google's User Generated Content
+policy (answer 9876937) requires all of these:
+
+| Google rule | Build 6 | Current code |
+|---|---|---|
+| Users accept terms that define objectionable content **before** posting | missing | sign-in line + Terms (zero tolerance) |
+| In-app **report** of content and users | missing | yes |
+| In-app **block** of users (needed because of direct messages) | missing | yes |
+| Act on reports / moderation | — | filter + 24-hour review in Terms |
+| Account deletion in the app + web link | yes | yes |
+| Privacy policy in listing and in app, with retention and deletion | yes | yes (deletion wording added) |
+| Reviewer login that doesn't expire and needs no emailed code | yes (password) | yes |
+| Content rating answers match the app | **wrong now** ("no report", "can't block") | change both to Yes |
+
+Permissions in build 6 are fine (no photo-library, location or microphone access; target SDK 36).
+
+### Plan
+1. Amit: say what Play Console shows for release 6 (still in review / rejected / live).
+2. Claude: Android **build 7** (versionCode 7) from the current code; test on the emulator: Terms line, chat on a bad
+   connection, report, block, delete account, photos, notifications.
+3. Amit + Claude: Play Console → new production release with 7 (replaces 6), release notes; App content → Content rating:
+   report = Yes, block = Yes; check Data safety still matches. Amit presses Send for review.
+
+### Rejected 2026-12-19 — Impersonation policy (seen in Play Console 2026-12-21)
+Only issue in Policy status: "Your app's store listing ... appears to use copyrighted or proprietary assets ... from a
+third-party without permission". Evidence: **app name** "JD Connect — Team Chat & Leads" and the **app icon**.
+Fix offered by Google: appeal with signed proof of permission (agreement / authorisation letter signed by both
+parties; screenshots and emails not accepted), 5–8 days.
+Likely reason: on Google Play "JD" is a big Indian brand (Just Dial Ltd.: "JD - Search, Shop, Travel, B2B", "JD Lite",
+"Jd Omni") and also JD Sports; our app is published by the developer account **Testorithm**, so nothing ties "JD" to us.
+
+### Fix chosen (Amit 2026-12-21): rename on Android
+- Play listing name **"Connect — Team Chat & Leads"** (27 characters). Android app shows **"Connect"** everywhere
+  (under the icon: plugin `withDisplayName.js`; in the app: `src/lib/brand.ts` replaces "JD Connect" in all texts).
+  iPhone and the website stay "JD Connect". Privacy, Terms and Delete-account pages name the Play listing.
+- **Build 7** (versionCode 7) has the new name plus Report, Block, Terms on sign-in, filter and all fixes since build 6.
+
+### Play Console steps (Amit)
+1. **Grow users → Store presence → Main store listing**
+   - App name: `Connect — Team Chat & Leads`
+   - Short description: `Team chat, tasks and customer leads in one app for your company.`
+   - Full description: the text below. Save.
+2. **Test and release → Production → Create new release** → upload `builds/Connect-1.1.0-7.aab` (it replaces 6),
+   release name `7 (1.1.0)`, release notes below → Next → Save.
+3. **Policy → App content → Content rating → Edit**: users can **report** content and people = **Yes**; users can
+   **block** others = **Yes** (everything else unchanged). Save, check the new rating.
+4. **App content → Data safety**: unchanged (it already lists messages, photos, files, name, email, phone, IDs, crash logs).
+5. **Publishing overview → Send for review.** In the box for the reviewer, paste the note below.
+
+**Full description:**
+```text
+Connect brings your team's chat, tasks and customer leads together in one app.
+
+CHAT
+• Channels, direct messages and group chats
+• Threads, reactions, mentions and polls
+• Share photos and files
+• Search everything, save messages, schedule a message for later
+
+TASKS
+• My Tasks, projects and due dates
+• Quick add: type "Call Sarah @Ravi tomorrow 10am" and it's done
+• Reviews, reminders and swipe to finish, in your own time zone
+
+LEADS (optional, switch on in Settings)
+• Connect your website's enquiry form and new enquiries arrive in seconds, with a reply timer
+• Call or text the customer, log the call and update the status
+• If nobody replies in time, the lead moves to the next person and the admin is told
+
+YOUR WORKSPACE, YOUR RULES
+• Create your company in a minute and invite your team with a link
+• Roles and permissions, and access only from your office network if you want it
+• Fingerprint lock, two-step sign-in, light and dark mode, English and Hindi
+
+SAFE FOR WORK
+• Offensive words are filtered automatically
+• Report a message or a person, and block anyone
+
+Free. Sign in with your work email: a password or a one-time code. No ads, no tracking.
+```
+
+**Release notes (en-US):**
+```text
+New name on Google Play: Connect. Report and block people, offensive-word filter, Terms on the sign-in screen, faster and more reliable loading on weak connections, and many fixes.
+```
+
+**Note for the reviewer (Send for review box):**
+```text
+Fix for the Impersonation policy rejection of 19 Dec 2026: the app is now called "Connect — Team Chat & Leads" on Google Play and "Connect" inside the app, with no third-party names or logos. The icon is our own design (a "C" with a dot). Version 7 also adds reporting and blocking of users and an offensive-word filter (User Generated Content policy). Demo login is in App access.
+```

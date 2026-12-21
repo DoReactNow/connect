@@ -37,6 +37,13 @@ function lookup(lang: Lang, key: string): Leaf | undefined {
   return typeof v === "string" || (v && typeof v === "object" && "other" in v) ? (v as Leaf) : undefined;
 }
 
+// The app's name in the texts below ("JD Connect"); Android shows "Connect" (lib/brand.ts, Google Play naming rule).
+let brandName = "JD Connect";
+export function setBrandName(name: string) {
+  brandName = name;
+}
+const branded = (s: string) => (brandName === "JD Connect" ? s : s.replace(/JD Connect/g, brandName));
+
 export function translate(lang: Lang, key: TKey, vars?: TVars): string {
   const leaf = lookup(lang, key) ?? lookup("en", key) ?? key;
   let s: string;
@@ -46,6 +53,7 @@ export function translate(lang: Lang, key: TKey, vars?: TVars): string {
     // Hindi treats 0 and 1 as singular; English only 1
     s = (lang === "hi" ? n === 0 || n === 1 : n === 1) ? leaf.one : leaf.other;
   }
+  s = branded(s);
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] == null ? m : String(vars[k]))) : s;
 }
 

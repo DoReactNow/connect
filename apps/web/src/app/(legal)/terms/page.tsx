@@ -10,7 +10,7 @@ export default function Terms() {
     <>
       <h1>Terms of Service</h1>
       <p>
-        Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for desktop, iPhone and Android) is provided by {legal.entity} (“we”). These terms
+        Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for desktop, iPhone and Android; on Google Play the Android app is called “Connect — Team Chat &amp; Leads”) is provided by {legal.entity} (“we”). These terms
         are between us and the organisation that uses JD Connect (“your organisation”, the customer). By signing in you agree to them on your organisation’s behalf
         or as one of its users.
       </p>

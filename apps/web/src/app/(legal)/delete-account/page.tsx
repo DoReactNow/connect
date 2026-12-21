@@ -14,6 +14,7 @@ export default async function DeleteAccountPage() {
   return (
     <>
       <h1>Delete your JD Connect account</h1>
+      <p>For JD Connect on iPhone, the website and desktop, and for “Connect — Team Chat &amp; Leads” on Google Play (Android).</p>
       <p>You can delete your account from the app (You → Delete my account), from the website (Settings → My profile), or here.</p>
       <h2>What happens</h2>
       <ul>

@@ -7,7 +7,7 @@ export default function Privacy() {
   return (
     <>
       <h1>Privacy policy</h1>
-      <p>Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for iPhone and Android) is operated by {legal.entity}. JD Connect is a work tool: your organisation invites you and decides who can see what.</p>
+      <p>Last updated {legal.updated}. JD Connect (app.jdconnect.in and the JD Connect apps for iPhone and Android) is operated by {legal.entity}. On Google Play the Android app is called “Connect — Team Chat &amp; Leads”. JD Connect is a work tool: your organisation invites you and decides who can see what.</p>
 
       <h2>What we store</h2>
       <ul>
