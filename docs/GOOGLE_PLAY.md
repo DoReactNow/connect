@@ -156,3 +156,13 @@ New name on Google Play: Connect. Report and block people, offensive-word filter
 ```text
 Fix for the Impersonation policy rejection of 19 Dec 2026: the app is now called "Connect — Team Chat & Leads" on Google Play and "Connect" inside the app, with no third-party names or logos. The icon is our own design (a "C" with a dot). Version 7 also adds reporting and blocking of users and an offensive-word filter (User Generated Content policy). Demo login is in App access.
 ```
+
+### Done in Play Console (2026-12-22, by Claude in the browser; nothing sent for review)
+- Production release **7 (1.1.0)** with release notes, build 6 not included, 100% roll-out — saved to Publishing overview.
+- Store listing: name "Connect — Team Chat & Leads", new description (no "JD"), new feature graphic
+  `store/play/feature-graphic-connect.png` (the old one said "JD Connect"); AI asset declaration "Don't label" — saved.
+- Content rating: new questionnaire (Communication; location No; digital goods No; block Yes; report Yes; chat
+  moderation Yes; invited only Yes) → Everyone / 12+ as before. IARC terms ticked by Amit. Saved.
+- Website legal pages naming the Play listing are live (commit b1fa948, deploy needed 3 tries: GitHub → VPS SSH timeouts).
+- **Left for Amit:** Publishing overview → "Send 12 changes for review" (after the quick checks finish), with the reviewer
+  note above.
