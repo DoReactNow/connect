@@ -162,8 +162,9 @@ The app stays on app.jdconnect.in (built into the phone apps, desktop apps and t
    Order matters: DNS first, then step 2, or Traefik can't get the certificate. Expect some minutes with a warning page.
 2. **Push `main`** (routers in docker-compose.prod.yml, rules in apps/web/src/lib/site/hosts.ts). Check all three names.
    Undo: point the two DNS records back to 82.29.165.21.
-3. **HRM first, then Zulip.** From the HRM's code (KashishKami/jd_connect_v2, read 2026-12-22): existing staff can sign in
-   and clock in/out without Zulip, but a NEW employee gets "Employee chat profile not linked" at clock-in, because that
-   number comes from creating a Zulip account. Also stop the daily `#attendance` message (zulip-bot).
-4. **Zulip:** on 82.29.165.21, back up its data and copy it off the server, then stop only the Zulip containers (never the
-   HRM ones). Delete its data only after Amit confirms the backup.
+3. **Zulip AND the HRM go (Amit 2026-12-22: "we don't need that anymore").** On 82.29.165.21: list the containers, back up
+   both databases and Zulip's uploads, copy the backups off the server, then stop only those containers. Then remove the
+   DNS records `api` and `hrm`. Delete the data only after Amit confirms the backups open.
+4. **NEVER cancel, reset or reinstall that server:** it also runs mrremind.com (+ api.), hustleforever.com,
+   boringscholars.com, piggieai.com, tomorrowstrip.com, billsdaddy.com and n8n (checked 2026-12-22, all live), behind one
+   shared Traefik. Don't stop Traefik or run a server-wide `docker prune`.
