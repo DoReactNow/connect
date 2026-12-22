@@ -1,7 +1,8 @@
 import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { DESKTOP_UPDATES_PATH, SITE_URL } from "./config";
+import { DESKTOP_UPDATES_PATH } from "./config";
+import { APP_ORIGIN } from "./hosts";
 import { parseLatestMacYml, parseLatestYml, type DesktopRelease, type MacRelease } from "./latest-yml";
 
 export type ReleaseLink = DesktopRelease & { href: string };
@@ -14,7 +15,7 @@ async function readFeed<T>(name: string, parse: (text: string) => T | null): Pro
     if (r) return { r, base: DESKTOP_UPDATES_PATH };
   } catch {}
   try {
-    const base = `${SITE_URL}${DESKTOP_UPDATES_PATH}`;
+    const base = `${APP_ORIGIN}${DESKTOP_UPDATES_PATH}`;
     const res = await fetch(`${base}/${name}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(4000) });
     const r = res.ok ? parse(await res.text()) : null;
     return r ? { r, base } : null;

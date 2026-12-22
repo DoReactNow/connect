@@ -40,7 +40,7 @@ const GROUPS: { id: string; title: string; lead: string; items: Item[] }[] = [
     items: [
       { icon: "list", name: "Audit log", text: "Sign-ins, invites, role and access changes, exports and other admin actions are recorded with who and when." },
       { icon: "download", name: "Full export", text: "Owners can download everything as a ZIP: channels and messages, tasks, leads and members as spreadsheets." },
-      { icon: "x", name: "Delete an account", text: <>Anyone can ask for their account to be deleted from inside the app or on the <Link href="/delete-account" className="font-semibold text-brand-text"><span className="site-link">delete account</span></Link> page.</> },
+      { icon: "x", name: "Delete an account", text: <>Anyone can ask for their account to be deleted from inside the app or on the <a href="/delete-account" className="font-semibold text-brand-text"><span className="site-link">delete account</span></a> page.</> },
       { icon: "alert", name: "No advertising", text: "Your data is used to run JD Connect. No ads, no selling or renting of data, no tracking across other apps or websites." },
     ],
   },

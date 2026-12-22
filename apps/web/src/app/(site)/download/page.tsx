@@ -12,7 +12,7 @@ export const revalidate = 300; // latest.yml is read again at most every 5 minut
 
 export const metadata = siteMeta({
   title: "Download JD Connect for Windows and Mac",
-  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. Also for Mac (Apple Silicon and Intel). It updates itself. iPhone and Android apps are coming soon.",
+  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. Also for Mac (Apple Silicon and Intel). It updates itself. Android on Google Play; iPhone coming soon.",
   path: "/download",
 });
 
@@ -45,7 +45,7 @@ export default async function DownloadPage() {
                   <a href={installerHref} download={release ? true : undefined} className={`${cta.primary} h-12 px-6 text-[16px]`}>
                     <Icon name="download" size={18} /> Download for Windows
                   </a>
-                  <Link href="/sign-in" className={`${cta.secondary} h-12 px-6 text-[16px]`}>Use it in the browser</Link>
+                  <a href="/sign-in" className={`${cta.secondary} h-12 px-6 text-[16px]`}>Use it in the browser</a>
                 </>
               )}
             </div>
@@ -54,7 +54,7 @@ export default async function DownloadPage() {
             </p>
             {store.live && (
               <p className="mt-2 max-w-[560px] text-[13.5px] leading-6 text-muted">
-                Both are the same app. Install only one of them: the Microsoft Store is the easiest, and Windows won&apos;t warn you. Or <Link href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">use it in the browser</span></Link>.
+                Both are the same app. Install only one of them: the Microsoft Store is the easiest, and Windows won&apos;t warn you. Or <a href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">use it in the browser</span></a>.
               </p>
             )}
           </div>
@@ -96,7 +96,7 @@ export default async function DownloadPage() {
                 <p className="mt-4 text-[13.5px] text-muted">Version {mac.version}{formatSize(mac.arm64.size) ? ` · ${formatSize(mac.arm64.size)}` : ""} · macOS 13 or newer</p>
               </>
             ) : (
-              <p className="mt-7 text-[15px] text-text2">The Mac download isn&apos;t available right now. <Link href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">Use it in the browser</span></Link> meanwhile.</p>
+              <p className="mt-7 text-[15px] text-text2">The Mac download isn&apos;t available right now. <a href="/sign-in" className="font-semibold text-brand-text"><span className="site-link">Use it in the browser</span></a> meanwhile.</p>
             )}
           </div>
           <ol className="flex flex-col gap-3 rounded-[18px] border border-border bg-surface p-6 text-[15px] leading-6">
@@ -139,7 +139,7 @@ export default async function DownloadPage() {
 
       <section aria-labelledby="other-title" className="py-20">
         <div className="site-wrap">
-          <SectionHead id="other-title" eyebrow="Other devices" title="Web today; iPhone and Android soon" />
+          <SectionHead id="other-title" eyebrow="Other devices" title="Android and web today; iPhone soon" />
           <div className="mt-10"><AppCards only={["web", "mac", "iphone", "android"]} /></div>
         </div>
       </section>

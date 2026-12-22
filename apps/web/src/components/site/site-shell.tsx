@@ -25,8 +25,8 @@ function SiteHeader() {
           ))}
         </nav>
         <div className="hidden items-center gap-2 md:flex">
-          <Link href="/sign-in" className={`${btn.ghost} site-btn h-10 px-4 text-[14px]`}>Sign in</Link>
-          <Link href="/sign-up" className={`${btn.primary} site-btn h-10 px-4 text-[14px]`}>Get started</Link>
+          <a href="/sign-in" className={`${btn.ghost} site-btn h-10 px-4 text-[14px]`}>Sign in</a>
+          <a href="/sign-up" className={`${btn.primary} site-btn h-10 px-4 text-[14px]`}>Get started</a>
         </div>
         {/* Phones: a full-width menu, no script needed */}
         <details className="site-menu md:hidden">
@@ -40,8 +40,8 @@ function SiteHeader() {
               ))}
             </nav>
             <div className="mt-5 grid gap-2">
-              <Link href="/sign-up" className={`${cta.primary} w-full`}>Get started</Link>
-              <Link href="/sign-in" className={`${cta.secondary} w-full`}>Sign in</Link>
+              <a href="/sign-up" className={`${cta.primary} w-full`}>Get started</a>
+              <a href="/sign-in" className={`${cta.secondary} w-full`}>Sign in</a>
             </div>
           </div>
         </details>
@@ -56,6 +56,8 @@ const FOOT = [
   { title: "Legal", links: [{ href: "/privacy", label: "Privacy" }, { href: "/terms", label: "Terms" }, { href: "/delete-account", label: "Delete account" }] },
 ];
 
+const FOOT_LINK = "inline-flex min-h-11 items-center text-[14px] font-medium text-text2 hover:text-text";
+
 function SiteFooter() {
   return (
     <footer className="border-t border-border bg-surface">
@@ -69,15 +71,20 @@ function SiteFooter() {
             <h2 className="text-[13px] font-bold uppercase tracking-[.06em] text-muted">{col.title}</h2>
             <ul className="mt-3 flex flex-col">
               {col.links.map((l) => (
-                <li key={l.href}><Link href={l.href} className="inline-flex min-h-11 items-center text-[14px] font-medium text-text2 hover:text-text"><span className="site-link">{l.label}</span></Link></li>
+                <li key={l.href}>
+                  {/* Delete account is on app.jdconnect.in (it needs the sign-in): a plain link, see lib/site/hosts.ts */}
+                  {l.href === "/delete-account"
+                    ? <a href={l.href} className={FOOT_LINK}><span className="site-link">{l.label}</span></a>
+                    : <Link href={l.href} className={FOOT_LINK}><span className="site-link">{l.label}</span></Link>}
+                </li>
               ))}
             </ul>
           </div>
         ))}
       </div>
       <div className="site-wrap flex flex-wrap justify-between gap-2 border-t border-border py-6 text-[13px] text-muted">
-        <span>JD Connect · app.jdconnect.in</span>
-        <Link href="/sign-in" className="hover:text-text"><span className="site-link">Sign in to your workspace</span></Link>
+        <span>JD Connect · jdconnect.in</span>
+        <a href="/sign-in" className="hover:text-text"><span className="site-link">Sign in to your workspace</span></a>
       </div>
     </footer>
   );

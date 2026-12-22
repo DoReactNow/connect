@@ -234,7 +234,7 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
                   <strong className="text-[14px] text-brand-text">{tr("auth.org.web")}</strong>
                   <span className="text-[12px] text-text2">{tr("auth.org.webSub", { host })}</span>
                 </div>
-                <AppCard name="Android" sub="Google Play" icon="phone" note={tr("auth.org.storesSoon")} />
+                <AppCard name="Android" sub="Google Play" icon="phone" note={tr("auth.org.storesLive")} tone="info" />
                 <AppCard name="iPhone" sub="App Store" icon="phone" note={tr("auth.org.storesSoon")} />
                 <AppCard name="Windows" sub={tr("auth.org.windowsSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
                 <AppCard name="Linux" sub={tr("auth.org.linuxSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />

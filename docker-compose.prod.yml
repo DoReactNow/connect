@@ -1,10 +1,12 @@
 # Production stack on the VPS: /opt/connect-app  (same Traefik as Junkyard Gold: root_default / websecure / mytlschallenge)
 #
 #   https://app.jdconnect.in            → web       (Next.js: pages, sign-in, API)
+#   https://jdconnect.in (and www)      → web       (public website only; rules in apps/web/src/lib/site/hosts.ts)
 #   https://app.jdconnect.in/socket.io  → realtime  (live connection, same address so no CORS / cookie issues)
 #
-# Connect claims ONLY app.jdconnect.in. jdconnect.in, www, api and hrm belong to the existing Zulip /
-# other services and must not be routed here until the planned cutover (docs/DECISIONS.md, D01).
+# api.jdconnect.in and hrm.jdconnect.in are the HRM, on another server (82.29.165.21): never route them here.
+# jdconnect.in + www moved here from Zulip (Amit 2026-12-22, docs/DECISIONS.md D01). Their DNS must point to this
+# server BEFORE these labels go live, or Traefik can't get the certificate.
 # Every name below is prefixed "connect-app" so it can't collide with Zulip's containers, volumes or routers.
 #
 # Postgres and Redis sit on a private network: not reachable from Traefik or the internet.
@@ -91,6 +93,16 @@ services:
       - traefik.http.routers.connectapp-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
       - traefik.http.routers.connectapp-web.service=connectapp-web
       - traefik.http.services.connectapp-web.loadbalancer.server.port=3000
+      # The public website: its own router, so a certificate problem there can never touch the app's address
+      - traefik.http.routers.connectapp-site.rule=Host(`jdconnect.in`) || Host(`www.jdconnect.in`)
+      - traefik.http.routers.connectapp-site.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.connectapp-site.tls=true
+      - traefik.http.routers.connectapp-site.tls.certresolver=${TRAEFIK_CERTRESOLVER:-mytlschallenge}
+      - traefik.http.routers.connectapp-site.service=connectapp-web
+      - traefik.http.routers.connectapp-site-http.rule=Host(`jdconnect.in`) || Host(`www.jdconnect.in`)
+      - traefik.http.routers.connectapp-site-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
+      - traefik.http.routers.connectapp-site-http.middlewares=connectapp-https
+      - traefik.http.routers.connectapp-site-http.service=connectapp-web
       # http://app.jdconnect.in → https:// (this Traefik has no global redirect; own middleware, not Zulip's)
       - traefik.http.routers.connectapp-web-http.rule=Host(`${APP_HOST:-app.jdconnect.in}`)
       - traefik.http.routers.connectapp-web-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}

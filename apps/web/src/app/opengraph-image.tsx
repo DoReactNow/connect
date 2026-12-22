@@ -26,7 +26,7 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 68, fontWeight: 800, color: TEXT, lineHeight: 1.08, letterSpacing: -1.5 }}>Team chat, tasks and website leads in one app</div>
           <div style={{ fontSize: 30, color: TEXT2 }}>Every new lead goes to someone on shift, with a 15-minute reply timer.</div>
         </div>
-        <div style={{ fontSize: 26, color: BRAND, fontWeight: 700 }}>app.jdconnect.in</div>
+        <div style={{ fontSize: 26, color: BRAND, fontWeight: 700 }}>jdconnect.in</div>
       </div>
     ),
     size,

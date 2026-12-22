@@ -10,6 +10,7 @@ function Mark({ k }: { k: keyof typeof APPS }) {
   return <Icon name={icon} size={26} />;
 }
 
+const CARD = "site-card flex w-full flex-col rounded-[18px] border border-border bg-surface p-6";
 const ORDER: (keyof typeof APPS)[] = ["windows", "web", "mac", "iphone", "android"];
 
 /** One card per platform; "Coming soon" until APPS (lib/site/config.ts) gives it a link. */
@@ -32,8 +33,11 @@ export function AppCards({ only }: { only?: (keyof typeof APPS)[] }) {
         );
         return (
           <li key={k} className="flex">
-            {a.live && a.href ? (
-              <Link href={a.href} className="site-card flex w-full flex-col rounded-[18px] border border-border bg-surface p-6">{body}</Link>
+            {a.live && a.href && (k === "web" || a.href.startsWith("http")) ? (
+              // the app itself (app.jdconnect.in) or a store: a plain link, not a page of this website
+              <a href={a.href} {...(k === "web" ? {} : { target: "_blank", rel: "noopener noreferrer" })} className={CARD}>{body}</a>
+            ) : a.live && a.href ? (
+              <Link href={a.href} className={CARD}>{body}</Link>
             ) : (
               <div className="flex w-full flex-col rounded-[18px] border border-dashed border-border2 p-6">{body}</div>
             )}

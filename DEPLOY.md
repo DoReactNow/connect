@@ -154,11 +154,16 @@ re-run step 1 for that site and redeploy both.
 - Push goes to `https://exp.host/--/api/v2/push/send` from the worker. Optional `EXPO_ACCESS_TOKEN` in `.env`.
 - Phones use the same Traefik routes (`/api/*` and `/socket.io`) — nothing new to open on the VPS.
 
-## Later: moving off Zulip (cutover)
-Only after Connect is fully built and tested (Phase 2 exit), and only with Amit's go-ahead:
-1. Export what's needed from Zulip, announce a date, run both side by side for a week.
-2. **Re-point the HRM backend (`api.jdconnect.in`)**: today it creates Zulip users and posts attendance to a Zulip
-   stream. Before Zulip goes, those calls must go to Connect (Connect's API/webhooks — Phase 3 developer platform).
-3. Decide what `jdconnect.in` / `www` show (marketing site or redirect to `app.`), then add those routers here.
-4. Retire Zulip; keep its last backup.
-Until then nothing in this repo touches `jdconnect.in`, `www`, `api` or `hrm`.
+## Moving off Zulip: jdconnect.in becomes the public website (approved by Amit 2026-12-22, NOT done yet)
+Two servers: Connect is on 191.215.53.227; Zulip and the HRM (`api.` + `hrm.jdconnect.in`) are on 82.29.165.21.
+The app stays on app.jdconnect.in (built into the phone apps, desktop apps and the lead websites).
+
+1. **DNS (Hostinger):** A records `jdconnect.in` and `www` → `191.215.53.227`. Leave `app`, `api` and `hrm` alone.
+   Order matters: DNS first, then step 2, or Traefik can't get the certificate. Expect some minutes with a warning page.
+2. **Push `main`** (routers in docker-compose.prod.yml, rules in apps/web/src/lib/site/hosts.ts). Check all three names.
+   Undo: point the two DNS records back to 82.29.165.21.
+3. **HRM first, then Zulip.** From the HRM's code (KashishKami/jd_connect_v2, read 2026-12-22): existing staff can sign in
+   and clock in/out without Zulip, but a NEW employee gets "Employee chat profile not linked" at clock-in, because that
+   number comes from creating a Zulip account. Also stop the daily `#attendance` message (zulip-bot).
+4. **Zulip:** on 82.29.165.21, back up its data and copy it off the server, then stop only the Zulip containers (never the
+   HRM ones). Delete its data only after Amit confirms the backup.

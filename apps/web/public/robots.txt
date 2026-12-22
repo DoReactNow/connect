@@ -17,4 +17,4 @@ Allow: /_next/static/
 Allow: /_next/image
 Disallow: /
 
-Sitemap: https://app.jdconnect.in/sitemap.xml
+Sitemap: https://jdconnect.in/sitemap.xml

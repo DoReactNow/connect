@@ -4,7 +4,7 @@
  * Apps: to switch a "coming soon" app to live, set `live: true` and its `href` (the store link). Amit tells us when
  * the App Store / Google Play / Microsoft Store / Mac builds are live — only this object needs to change.
  */
-export const SITE_URL = "https://app.jdconnect.in";
+export const SITE_URL = "https://jdconnect.in";
 
 /** Where the desktop update feed lives (apps/web/src/app/desktop/updates/[file]/route.ts serves it). */
 export const DESKTOP_UPDATES_PATH = "/desktop/updates";
@@ -17,10 +17,10 @@ export const APPS = {
   web: { name: "Web", detail: "Chrome, Edge, Safari or Firefox", live: true, href: "/sign-in" },
   mac: { name: "Mac", detail: "macOS 13 or newer", live: true, href: "/download#mac" },
   iphone: { name: "iPhone", detail: "App Store", live: false, href: null },
-  android: { name: "Android", detail: "Google Play", live: false, href: null },
+  android: { name: "Android", detail: "Google Play", live: true, href: "https://play.google.com/store/apps/details?id=in.jdconnect.app" },
 } satisfies Record<string, AppLink>;
 
-/** Public pages: listed in app/sitemap.ts and allowed in public/robots.txt (keep the two in step). */
-export const PUBLIC_PAGES = ["/", "/download", "/security", "/contact", "/support", "/privacy", "/terms", "/delete-account", "/sign-up", "/sign-in"] as const;
+/** Public pages on jdconnect.in: listed in app/sitemap.ts, allowed in public/robots.txt and served by lib/site/hosts.ts. */
+export const PUBLIC_PAGES = ["/", "/download", "/security", "/contact", "/support", "/privacy", "/terms"] as const;
 
 export const supportEmail = () => process.env.SUPPORT_EMAIL?.trim() || null;

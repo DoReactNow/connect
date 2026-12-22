@@ -26,7 +26,7 @@ export default function ContactPage() {
             ) : (
               <Link href="/support" className={cta.primary}>Go to support</Link>
             )}
-            <Link href="/sign-up" className={cta.secondary}>Get started</Link>
+            <a href="/sign-up" className={cta.secondary}>Get started</a>
           </div>
           {email && <p className="mt-4 text-[13.5px] text-muted">We reply within one working day.</p>}
         </div>

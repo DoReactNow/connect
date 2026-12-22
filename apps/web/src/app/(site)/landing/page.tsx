@@ -51,10 +51,10 @@ export default function LandingPage() {
               JD Connect gives your office channels, direct messages and projects, and sends every new lead from your websites to someone on shift, with a 15-minute reply timer.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/sign-up" className={cta.primary}>Get started</Link>
-              <Link href="/sign-in" className={cta.secondary}>Sign in</Link>
+              <a href="/sign-up" className={cta.primary}>Get started</a>
+              <a href="/sign-in" className={cta.secondary}>Sign in</a>
             </div>
-            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows, Mac and web today; iPhone and Android coming soon.</p>
+            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows, Mac, Android and web today; iPhone coming soon.</p>
           </div>
           <div className="mt-14" data-enter>
             <div><ChatWindow /></div>
@@ -185,7 +185,7 @@ export default function LandingPage() {
           <h2 id="close-title" className="mx-auto max-w-[760px] text-balance text-[36px] font-extrabold leading-[1.08] tracking-[-.02em] sm:text-[52px]">Bring your team and your leads onto JD Connect</h2>
           <p className="mx-auto mt-5 max-w-[540px] text-[17px] leading-7 text-text2">Create your company in a couple of minutes, then invite people by email or with a link.</p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href="/sign-up" className={cta.primary}>Get started</Link>
+            <a href="/sign-up" className={cta.primary}>Get started</a>
             <Link href="/contact" className={cta.secondary}>Talk to us</Link>
           </div>
         </div>

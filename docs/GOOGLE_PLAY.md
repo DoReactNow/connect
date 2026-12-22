@@ -166,3 +166,6 @@ Fix for the Impersonation policy rejection of 19 Dec 2026: the app is now called
 - Website legal pages naming the Play listing are live (commit b1fa948, deploy needed 3 tries: GitHub → VPS SSH timeouts).
 - **Left for Amit:** Publishing overview → "Send 12 changes for review" (after the quick checks finish), with the reviewer
   note above.
+
+### Approved: live on Google Play (Amit, 2026-12-22)
+https://play.google.com/store/apps/details?id=in.jdconnect.app — the website cards link to it.
