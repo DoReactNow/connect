@@ -154,7 +154,7 @@ re-run step 1 for that site and redeploy both.
 - Push goes to `https://exp.host/--/api/v2/push/send` from the worker. Optional `EXPO_ACCESS_TOKEN` in `.env`.
 - Phones use the same Traefik routes (`/api/*` and `/socket.io`) — nothing new to open on the VPS.
 
-## Moving off Zulip: jdconnect.in becomes the public website (approved by Amit 2026-12-22, NOT done yet)
+## Moving off Zulip: jdconnect.in becomes the public website (steps 1–2 done 2026-12-22; Zulip and the HRM still run, step 3)
 Two servers: Connect is on 191.215.53.227; Zulip and the HRM (`api.` + `hrm.jdconnect.in`) are on 82.29.165.21.
 The app stays on app.jdconnect.in (built into the phone apps, desktop apps and the lead websites).
 
