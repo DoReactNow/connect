@@ -165,6 +165,9 @@ The app stays on app.jdconnect.in (built into the phone apps, desktop apps and t
 3. **Zulip AND the HRM go (Amit 2026-12-22: "we don't need that anymore").** On 82.29.165.21: list the containers, back up
    both databases and Zulip's uploads, copy the backups off the server, then stop only those containers. Then remove the
    DNS records `api` and `hrm`. Delete the data only after Amit confirms the backups open.
+   Script: `scripts/retire-zulip-hrm.sh` (rehearsed 2026-12-22 on stand-in containers; it stops things only after the backup
+   passes its checks, and deletes nothing). Undo: `docker start` the 8 containers named in it. A push to the HRM repo could
+   deploy the HRM again: its developer must switch that off.
 4. **NEVER cancel, reset or reinstall that server:** it also runs mrremind.com (+ api.), hustleforever.com,
    boringscholars.com, piggieai.com, tomorrowstrip.com, billsdaddy.com and n8n (checked 2026-12-22, all live), behind one
    shared Traefik. Don't stop Traefik or run a server-wide `docker prune`.
