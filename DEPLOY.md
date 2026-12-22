@@ -154,7 +154,7 @@ re-run step 1 for that site and redeploy both.
 - Push goes to `https://exp.host/--/api/v2/push/send` from the worker. Optional `EXPO_ACCESS_TOKEN` in `.env`.
 - Phones use the same Traefik routes (`/api/*` and `/socket.io`) — nothing new to open on the VPS.
 
-## Moving off Zulip: jdconnect.in becomes the public website (steps 1–2 done 2026-12-22; Zulip and the HRM still run, step 3)
+## Moving off Zulip: jdconnect.in becomes the public website (steps 1–2 done 2026-12-22; Zulip + HRM backed up and stopped the same day, data still on the server)
 Two servers: Connect is on 191.215.53.227; Zulip and the HRM (`api.` + `hrm.jdconnect.in`) are on 82.29.165.21.
 The app stays on app.jdconnect.in (built into the phone apps, desktop apps and the lead websites).
 
@@ -168,6 +168,8 @@ The app stays on app.jdconnect.in (built into the phone apps, desktop apps and t
    Script: `scripts/retire-zulip-hrm.sh` (rehearsed 2026-12-22 on stand-in containers; it stops things only after the backup
    passes its checks, and deletes nothing). Undo: `docker start` the 8 containers named in it. A push to the HRM repo could
    deploy the HRM again: its developer must switch that off.
+   **Ran 2026-12-22:** backup in `/opt/backups/zulip-hrm-20261222-1549` (HRM 19 tables, Zulip 100 tables, 18,842 files; 4.9 GB).
+   Left: copy it to Amit's Mac, remove the `api` + `hrm` DNS records, later delete the old data (only on Amit's word).
 4. **NEVER cancel, reset or reinstall that server:** it also runs mrremind.com (+ api.), hustleforever.com,
    boringscholars.com, piggieai.com, tomorrowstrip.com, billsdaddy.com and n8n (checked 2026-12-22, all live), behind one
    shared Traefik. Don't stop Traefik or run a server-wide `docker prune`.
