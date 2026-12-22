@@ -16,9 +16,9 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "JD Connect", statusBarStyle: "default" },
 };
 
-export const viewport = { themeColor: "#5B4FE9", colorScheme: "light dark" };
+export const viewport = { themeColor: "#5B4FE9", colorScheme: "light" };
 
-// Apply saved theme (light / dark / follow the computer) and density before first paint (no flash).
+// Apply saved theme (light unless the person chose dark / follow the computer) and density before first paint (no flash).
 const prefs = themeBootScript;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

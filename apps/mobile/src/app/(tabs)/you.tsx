@@ -81,7 +81,7 @@ export default function You() {
           { text: t("you.openSettings"), onPress: () => void Linking.openSettings() },
         ]);
   const themeSheet = () =>
-    showSheet(t("you.appearance"), (["system", "light", "dark"] as ThemePref[]).map((v) => ({
+    showSheet(t("you.appearance"), (["light", "dark", "system"] as ThemePref[]).map((v) => ({
       label: themeName(v),
       icon: v === "dark" ? "moon" as const : v === "light" ? "smile" as const : "monitor" as const,
       checked: appearance.pref === v,

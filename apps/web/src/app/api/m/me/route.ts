@@ -39,7 +39,7 @@ export async function GET() {
     orgs,
     role: a.role,
     timezone: data.tz,
-    theme: up?.theme ?? "system",
+    theme: up?.theme ?? "light",
     // Settings → Appearance → Clock and Week starts on (additive)
     clock: up?.clock === "24h" ? "24h" : "12h",
     weekStart: up?.weekStart === "sun" ? "sun" : "mon",

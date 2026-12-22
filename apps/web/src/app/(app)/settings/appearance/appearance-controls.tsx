@@ -29,7 +29,7 @@ function Preview({ c }: { c: Pal }) {
 /** Theme tiles: Light / Dark / System. Applies at once and is saved to the account (the phone app follows it). */
 export function ThemeTiles() {
   const t = useT();
-  const [pref, setPref] = useState<ThemePref>("system");
+  const [pref, setPref] = useState<ThemePref>("light");
   const [, start] = useTransition();
   useEffect(() => {
     setPref(readTheme());

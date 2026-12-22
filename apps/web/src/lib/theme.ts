@@ -1,14 +1,20 @@
 export type ThemePref = "system" | "light" | "dark";
-const KEY = "connect.theme";
+/**
+ * Light is the default (Amit 2026-12-22); Dark and System only when the person picks them. The key is "v2" because the
+ * old one was filled with "system" for everybody, chosen or not. An old "light" / "dark" was a real choice: kept.
+ */
+const KEY = "connect.theme.v2";
+const OLD_KEY = "connect.theme";
 
 const systemDark = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 
 export function readTheme(): ThemePref {
   try {
     const t = localStorage.getItem(KEY);
-    return t === "light" || t === "dark" ? t : "system";
+    if (t === "light" || t === "dark" || t === "system") return t;
+    return localStorage.getItem(OLD_KEY) === "dark" ? "dark" : "light";
   } catch {
-    return "system";
+    return "light";
   }
 }
 
@@ -31,4 +37,4 @@ export function applyTheme(pref: ThemePref) {
 }
 
 /** Runs before first paint (in <head>) so there's no flash of the wrong colours. */
-export const themeBootScript = `try{var t=localStorage.getItem("${KEY}");if(t!=="light"&&t!=="dark")t=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";document.documentElement.dataset.theme=t;var d=localStorage.getItem("connect.density");if(d)document.documentElement.dataset.density=d}catch(e){}`;
+export const themeBootScript = `try{var t=localStorage.getItem("${KEY}");if(!t)t=localStorage.getItem("${OLD_KEY}")==="dark"?"dark":"light";if(t==="system")t=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light";if(t!=="dark")t="light";document.documentElement.dataset.theme=t;var d=localStorage.getItem("connect.density");if(d)document.documentElement.dataset.density=d}catch(e){}`;

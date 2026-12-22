@@ -19,7 +19,7 @@ export const userPrefs = pgTable("user_prefs", {
     .primaryKey()
     .references(() => users.id, { onDelete: "cascade" }),
   timezone: text("timezone").notNull().default("Asia/Kolkata"), // shown + entered dates, reminders
-  theme: text("theme").$type<"system" | "light" | "dark">().notNull().default("system"), // web + phone app
+  theme: text("theme").$type<"system" | "light" | "dark">().notNull().default("light"), // web + phone app; light unless the person picks another
   clock: text("clock").$type<"12h" | "24h">().notNull().default("12h"), // Settings → Appearance → Clock
   weekStart: text("week_start").$type<"mon" | "sun">().notNull().default("mon"), // Settings → Appearance → Week starts on
   // Round 2 (R2-10) Settings → Appearance: web + phone

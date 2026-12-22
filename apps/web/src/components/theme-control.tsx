@@ -6,12 +6,12 @@ import { applyTheme, readTheme, type ThemePref } from "@/lib/theme";
 import { useT } from "@/lib/i18n/client";
 import type { TKey } from "@/lib/i18n/core";
 
-const OPTIONS: [ThemePref, TKey][] = [["system", "nav.themeSystem"], ["light", "nav.themeLight"], ["dark", "nav.themeDark"]];
+const OPTIONS: [ThemePref, TKey][] = [["light", "nav.themeLight"], ["dark", "nav.themeDark"], ["system", "nav.themeSystem"]];
 
 /** Light / Dark / System switch — applies at once and is saved to the account (follows you to the phone app). */
 export function ThemeControl({ size = "sm" }: { size?: "sm" | "md" }) {
   const t = useT();
-  const [pref, setPref] = useState<ThemePref>("system");
+  const [pref, setPref] = useState<ThemePref>("light");
   const [, start] = useTransition();
   useEffect(() => {
     setPref(readTheme());

@@ -19,7 +19,7 @@ type Value = {
   fontScale: number;
   prefs: AppearancePrefs;
 };
-const Ctx = createContext<Value>({ pref: "system", scheme: "light", setPref: () => {}, palette: Colors.light, fontScale: 1, prefs: getAppearancePrefs() });
+const Ctx = createContext<Value>({ pref: "light", scheme: "light", setPref: () => {}, palette: Colors.light, fontScale: 1, prefs: getAppearancePrefs() });
 
 /**
  * Light / Dark / System for the whole app. Our colours come from this (so they're always right); iOS / Android are
@@ -38,7 +38,7 @@ export function AppearanceProvider({ children, onReady }: { children: React.Reac
     void SecureStore.getItemAsync(KEY)
       .catch(() => null)
       .then((v) => {
-        const p: ThemePref = v === "light" || v === "dark" ? v : "system";
+        const p: ThemePref = v === "dark" || v === "system" ? v : "light"; // light unless the person picked another
         nativeApply(p);
         setPrefState(p);
         onReady?.();
@@ -55,7 +55,7 @@ export function AppearanceProvider({ children, onReady }: { children: React.Reac
     setPrefState(p);
     void SecureStore.setItemAsync(KEY, p).catch(() => {});
   }, []);
-  const p = pref ?? "system";
+  const p = pref ?? "light";
   const scheme = p === "system" ? (system === "dark" ? "dark" : "light") : p;
   if (!pref) return null;
   const palette = { ...Colors[scheme], ...accentOverride(prefs.accent, scheme) } as Palette;

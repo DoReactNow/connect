@@ -59,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const leadsOn = Boolean(leadScope && leadScope.level !== "none");
   // My own status as I see it (expired → Available; Invisible stays Invisible; out of office while it runs)
   const status = await withOrg(org.id, (tx) => myStatus(tx, org.id, user.id));
-  const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "system";
+  const theme = (await getDb().query.userPrefs.findFirst({ where: eq(schema.userPrefs.userId, user.id), columns: { theme: true } }))?.theme ?? "light";
   // Time zone too: chat times are drawn on the server and again in the browser — both in the person's own zone
   const timePrefs = { ...(await getTimePrefs(user.id)), tz: await getUserTz(user.id) };
   const badges = await railBadges(org.id, user.id, leadsOn, leadScope).catch(() => ({ tasks: 0, leads: 0 }));

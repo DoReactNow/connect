@@ -260,6 +260,13 @@
       "when": 1797181401665,
       "tag": "0036_user_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797951183897,
+      "tag": "0037_light_theme_default",
+      "breakpoints": true
     }
   ]
 }
