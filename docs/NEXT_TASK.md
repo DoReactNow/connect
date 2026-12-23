@@ -1,19 +1,20 @@
-# START HERE (saved 2026-12-13): store launch, waiting on Apple and Google
+# START HERE (saved 2026-12-23): live everywhere
 
 | Platform | Status |
 |---|---|
-| Web | Live |
+| Web | Live: public website jdconnect.in, app app.jdconnect.in |
 | Windows | Live: Microsoft Store + installer (0.4.0) |
 | Mac | Live 2026-12-12: signed + notarised 0.4.0, Apple Silicon + Intel, app.jdconnect.in/download#mac (`docs/MAC_APP.md`) |
-| iPhone | 1.1.0 (6) submitted 2026-12-12. **2026-12-13: Apple asked for more information — see `docs/APPLE_REPLY_2026-12-13.md` (fixes live on the website; build 1.1.0 (10) made 2026-12-18 (9 + push-loop fix), replaces 8 and 9; now: upload, try on the iPhone for crashes, recording, reply).** Manual release: Amit presses "Release This Version" (`docs/APP_STORE.md`) |
-| Android | 6 (1.1.0) sent for review 2026-12-12, goes live by itself when approved (`docs/GOOGLE_PLAY.md`) |
+| iPhone | Live 2026-12-23: 1.1.0 (11), https://apps.apple.com/app/id6844761589. Manual release: Amit presses "Release This Version" |
+| Android | Live 2026-12-22: 7 (1.1.0) as "Connect — Team Chat & Leads" (`docs/GOOGLE_PLAY.md`) |
 
-**When a store answers**
-- Approved: in `apps/web/src/lib/site/config.ts` (APPS) set `iphone` / `android` to `live: true` + store link, and change the
-  "iPhone and Android soon" wording (download page, landing page, company sign-up wizard `create-organisation/wizard.tsx`).
-  Ask Amit before deploying. Apple app id 6844761589.
-- Rejected: Amit pastes the message. Block a person was added 2026-12-13 (R3-12); on the website, and on iPhone from build 7.
-- After both approve: remove the reviewer login `store.review@testorithm.com` (`db/review-account.js --remove`).
+**Store updates from here**
+- The reviewer login `store.review@testorithm.com` is still there: both stores use it again for every update. Remove it
+  (`db/review-account.js --remove`) only if Amit wants that.
+- Phone updates over the air (`CHANNEL=production sh scripts/ota.sh`): Android build 7 matches the code. iPhone build 11 does
+  NOT (its runtime is `6ef7131e74027b8895bed22772846cc145fd9d0d`; the display-name plugin and versionCode changed after it was
+  built, nothing native on iPhone). Until the next iPhone build, a JS-only iPhone update must be sent for that runtime
+  (CONNECT_RUNTIME, see `scripts/ota.sh`) and tried on a phone. Not needed or tested yet.
 
 **Still open**
 - Amit: move `DeveloperID.p12` and `AuthKey_294C39CLQA.p8` out of Downloads into a password manager.

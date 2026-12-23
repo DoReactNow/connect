@@ -21,7 +21,7 @@ export default async function CreateOrganisationPage({ searchParams }: { searchP
   const origin = (process.env.BETTER_AUTH_URL ?? "https://app.jdconnect.in").replace(/\/$/, "");
   return (
     <I18nProvider lang={await getLang()}>
-      <Wizard needsName={!hasFullName(user.name)} appUrl={origin.replace(/^https?:\/\//, "")} appOrigin={origin} />
+      <Wizard needsName={!hasFullName(user.name)} appUrl={origin.replace(/^https?:\/\//, "")} />
     </I18nProvider>
   );
 }

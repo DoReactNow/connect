@@ -18,6 +18,8 @@ import { inviteEmails } from "../(app)/settings/people-actions";
 import { checkSlug, createOrgAction } from "./actions";
 import { hasFullName, joinName } from "@connect/shared";
 import { useT } from "@/lib/i18n/client";
+import { APPS, SITE_URL } from "@/lib/site/config";
+import { SITE_HOST } from "@/lib/site/hosts";
 
 const STEPS = ["org", "template", "invite", "apps"] as const;
 const TEMPLATE_ICON: Record<OrgTemplate, IconName> = { sales: "flag", support: "help", engineering: "code", hr: "users", general: "chat", empty: "plus" };
@@ -54,7 +56,7 @@ function Stepper({ step }: { step: number }) {
 
 type Created = { id: string; slug: string; name: string; generalChannelId: string };
 
-export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; appUrl: string; appOrigin: string }) {
+export function Wizard({ needsName, appUrl }: { needsName: boolean; appUrl: string }) {
   const tr = useT();
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -234,18 +236,18 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
                   <strong className="text-[14px] text-brand-text">{tr("auth.org.web")}</strong>
                   <span className="text-[12px] text-text2">{tr("auth.org.webSub", { host })}</span>
                 </div>
-                <AppCard name="Android" sub="Google Play" icon="phone" note={tr("auth.org.storesLive")} tone="info" />
-                <AppCard name="iPhone" sub="App Store" icon="phone" note={tr("auth.org.storesSoon")} />
-                <AppCard name="Windows" sub={tr("auth.org.windowsSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
+                <AppCard name="Android" sub="Google Play" icon="phone" note={tr("auth.org.storesLive")} tone="info" href={APPS.android.href} />
+                <AppCard name="iPhone" sub="App Store" icon="phone" note={tr("auth.org.storesLive")} tone="info" href={APPS.iphone.href} />
+                <AppCard name="Windows" sub="Microsoft Store" icon="monitor" note={tr("auth.org.storesLive")} tone="info" href={APPS.microsoftStore.href} />
+                <AppCard name="Mac" sub={APPS.mac.detail} icon="monitor" note={tr("auth.org.storesLive")} tone="info" href={APPS.mac.href} />
                 <AppCard name="Linux" sub={tr("auth.org.linuxSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
-                <AppCard name="macOS" sub={tr("auth.org.macSub")} icon="monitor" note={tr("auth.org.beta")} tone="info" />
               </div>
               <div className="flex flex-none flex-col items-center gap-2.5 rounded-[14px] border border-border p-[18px] text-center md:w-[200px]">
                 <div className="rounded-[10px] border border-border p-2.5" style={{ background: tokens.color.light.surface }}>
-                  <QRCodeSVG value={appOrigin} size={120} fgColor={tokens.color.light.text} bgColor={tokens.color.light.surface} title={tr("auth.org.qrTitle")} />
+                  <QRCodeSVG value={`${SITE_URL}/download`} size={120} fgColor={tokens.color.light.text} bgColor={tokens.color.light.surface} title={tr("auth.org.qrTitle")} />
                 </div>
                 <span className="text-[13px] font-semibold">{tr("auth.org.scan")}</span>
-                <span className="text-[12px] text-text2">{tr("auth.org.opens", { host })}</span>
+                <span className="text-[12px] text-text2">{tr("auth.org.opens", { host: `${SITE_HOST}/download` })}</span>
               </div>
             </div>
             {foot(
@@ -259,17 +261,20 @@ export function Wizard({ needsName, appUrl, appOrigin }: { needsName: boolean; a
   );
 }
 
-function AppCard({ name, sub, icon, note, tone }: { name: string; sub: string; icon: IconName; note: string; tone?: "info" }) {
-  return (
-    <div className="flex flex-col gap-2.5 rounded-[14px] border border-border p-4">
+/** With `href` the whole card opens the store / download page in a new tab, so this step stays where it is. */
+function AppCard({ name, sub, icon, note, tone, href }: { name: string; sub: string; icon: IconName; note: string; tone?: "info"; href?: string }) {
+  const body = (
+    <>
       <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-hover text-text2"><Icon name={icon} size={18} /></span>
       <div>
         <strong className="block text-[14px]">{name}</strong>
         <span className="text-[12px] text-text2">{sub}</span>
       </div>
       <Pill small tone={tone} className="self-start">{note}</Pill>
-    </div>
+    </>
   );
+  const box = "flex flex-col gap-2.5 rounded-[14px] border border-border p-4";
+  return href ? <a href={href} target="_blank" rel="noopener noreferrer" className={`${box} hover:border-brand`}>{body}</a> : <div className={box}>{body}</div>;
 }
 
 /** Step 3 (board OrgWizard3): email chips with typo warnings, role, a dashed CSV card. */

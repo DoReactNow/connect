@@ -11,8 +11,8 @@ import { latestMacRelease, latestWindowsRelease } from "@/lib/site/release";
 export const revalidate = 300; // latest.yml is read again at most every 5 minutes
 
 export const metadata = siteMeta({
-  title: "Download JD Connect for Windows and Mac",
-  description: "Get the JD Connect desktop app for Windows 10 and 11 from the Microsoft Store, or download the installer. Also for Mac (Apple Silicon and Intel). It updates itself. Android on Google Play; iPhone coming soon.",
+  title: "Download JD Connect for iPhone, Android, Windows and Mac",
+  description: "JD Connect for iPhone on the App Store and for Android on Google Play. For Windows 10 and 11 from the Microsoft Store or as an installer, and for Mac (Apple Silicon and Intel).",
   path: "/download",
 });
 
@@ -30,6 +30,10 @@ export default async function DownloadPage() {
             <p className="text-[13px] font-bold uppercase tracking-[.08em] text-brand-text">Desktop app</p>
             <h1 id="dl-title" className="mt-3 text-balance text-[40px] font-extrabold leading-[1.05] tracking-[-.03em] sm:text-[56px]">Download JD Connect for Windows</h1>
             <p className="mt-5 max-w-[560px] text-[18px] leading-7 text-text2">Chat, tasks and leads in their own window, with a badge for unread messages and updates that install themselves.</p>
+            {/* People often open this page on their phone (invites, "install the app" messages) */}
+            <p className="mt-4 text-[15px] text-text2">
+              On your phone? Get it for <a href={APPS.iphone.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-text"><span className="site-link">iPhone</span></a> or <a href={APPS.android.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-brand-text"><span className="site-link">Android</span></a>.
+            </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
               {store.live && store.href ? (
                 <>
@@ -139,8 +143,8 @@ export default async function DownloadPage() {
 
       <section aria-labelledby="other-title" className="py-20">
         <div className="site-wrap">
-          <SectionHead id="other-title" eyebrow="Other devices" title="Android and web today; iPhone soon" />
-          <div className="mt-10"><AppCards only={["web", "mac", "iphone", "android"]} /></div>
+          <SectionHead id="other-title" eyebrow="Other devices" title="On your phone, Mac or in the browser" />
+          <div className="mt-10"><AppCards only={["iphone", "android", "mac", "web"]} /></div>
         </div>
       </section>
     </>

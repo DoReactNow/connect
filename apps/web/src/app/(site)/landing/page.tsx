@@ -13,7 +13,7 @@ import { siteMeta } from "@/lib/site/meta";
  */
 export const metadata = siteMeta({
   title: "JD Connect: team chat, tasks and website leads for your company",
-  description: "Channels, direct messages, tasks and leads from your websites in one app. New leads go to someone on shift with a 15-minute reply timer. English and Hindi, on Windows and the web.",
+  description: "Channels, direct messages, tasks and leads from your websites in one app. New leads go to someone on shift with a 15-minute reply timer. English and Hindi, on iPhone, Android, Windows, Mac and the web.",
   path: "/",
 });
 
@@ -54,7 +54,7 @@ export default function LandingPage() {
               <a href="/sign-up" className={cta.primary}>Get started</a>
               <a href="/sign-in" className={cta.secondary}>Sign in</a>
             </div>
-            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. Windows, Mac, Android and web today; iPhone coming soon.</p>
+            <p className="mt-4 text-[13.5px] text-muted">Sign up with your work email. For iPhone, Android, Windows, Mac and the web.</p>
           </div>
           <div className="mt-14" data-enter>
             <div><ChatWindow /></div>
@@ -173,7 +173,7 @@ export default function LandingPage() {
       {/* Apps */}
       <section aria-labelledby="apps-title" className="py-20 sm:py-28">
         <div className="site-wrap">
-          <SectionHead id="apps-title" eyebrow="Apps" title="On the computer today, on phones soon" lead="Get the Windows app from the Microsoft Store; it updates itself. Any modern browser works too." />
+          <SectionHead id="apps-title" eyebrow="Apps" title="On your phone and on the computer" lead="Get it from the App Store, Google Play or the Microsoft Store, or download it for Mac. Any modern browser works too." />
           <div className="mt-12"><AppCards /></div>
         </div>
       </section>

@@ -59,3 +59,6 @@ Click-by-click detail: `store/SUBMIT-STEPS.md` → Apple. Listing text: `docs/ST
    the age rating — check "Add for Review" errors and re-save.*
 5. **Amit: Add for Review → Submit.** *Submitted 2026-12-12 — status "Waiting for Review".* Review usually 1–3 days. Then switch the App Store badge on
    (`apps/web/src/lib/site/config.ts` → APPS) and remove the reviewer login once all stores approve.
+
+## Approved and live (2026-12-23)
+1.1.0 (11): https://apps.apple.com/app/id6844761589 (checked in the India, US and UK stores).

@@ -11,7 +11,7 @@ function Mark({ k }: { k: keyof typeof APPS }) {
 }
 
 const CARD = "site-card flex w-full flex-col rounded-[18px] border border-border bg-surface p-6";
-const ORDER: (keyof typeof APPS)[] = ["windows", "web", "mac", "iphone", "android"];
+const ORDER: (keyof typeof APPS)[] = ["iphone", "android", "windows", "mac", "web"];
 
 /** One card per platform; "Coming soon" until APPS (lib/site/config.ts) gives it a link. */
 export function AppCards({ only }: { only?: (keyof typeof APPS)[] }) {
