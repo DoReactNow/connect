@@ -111,7 +111,7 @@ export default function LeadDetail() {
     if (call !== "1" || !data || autoStarted.current) return;
     if (data.call) {
       autoStarted.current = true;
-      if (data.canEdit && !data.call.dueAt) void act(() => rpc("lead.callStart", id));
+      if (data.canEdit && !data.call.dueAt) setTimeout(() => void act(() => rpc("lead.callStart", id)), 0);
     } else if (lead?.phone && data.canEdit) {
       autoStarted.current = true;
       void callNumber(lead.phone, afterCall);
