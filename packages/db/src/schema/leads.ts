@@ -280,6 +280,7 @@ export const leadSales = pgTable(
     matchedBy: text("matched_by").$type<"phone" | "email">().notNull(),
     amount: numeric("amount", { precision: 12, scale: 2, mode: "number" }).notNull().default(0), // USD charged
     orderDay: date("order_day").notNull(),
+    soldAt: ts("sold_at").notNull(), // which period the sale counts in
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
   },

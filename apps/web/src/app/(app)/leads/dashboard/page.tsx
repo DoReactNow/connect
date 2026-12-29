@@ -7,8 +7,9 @@ import { Icon } from "@/components/icons";
 import { Avatar } from "@/components/settings-ui";
 import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { filterOptions, filtersFrom, fmtTime, requireLeads } from "@/lib/leads";
+import { CustomDates } from "@/components/leads/custom-dates";
 import { LeadFilterBar } from "@/components/leads/lead-filters";
-import { fmtDuration, fmtUsd, leadStats, pct, RANGES, type Range } from "@/lib/lead-stats";
+import { fmtDuration, fmtUsd, leadStats, pct, periodFrom, RANGES } from "@/lib/lead-stats";
 import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
@@ -30,18 +31,20 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
   // Lead access: the dashboard is for anyone who sees more than their own leads; numbers only cover what they see
   if (scope.level === "own") redirect("/leads");
   const canManage = true;
-  const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
+  const chosen = periodFrom(sp);
+  const { range } = chosen;
   const filters = { ...filtersFrom(sp), q: undefined, status: undefined };
   const { stats, limit, options } = await withOrg(org.id, async (tx) => {
     const settings = await getLeadSettings(tx, org.id);
-    return { stats: await leadStats(tx, range, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, org.id, scope) };
+    return { stats: await leadStats(tx, chosen, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, org.id, scope) };
   });
-  const fq = (["source", "team", "loc", "agent", "st", "from", "to"] as const).map((k) => (sp[k] ? `&${k}=${encodeURIComponent(sp[k]!)}` : "")).join("");
+  const fq = (["source", "team", "loc", "agent", "st"] as const).map((k) => (sp[k] ? `&${k}=${encodeURIComponent(sp[k]!)}` : "")).join("");
   const t = stats.totals;
-  const period = range === "shift" ? "tonight" : range === "week" ? "this week" : "this month";
+  const period = { shift: "tonight", week: "this week", month: "this month", quarter: "last 90 days", year: "last 12 months", all: "all time", custom: "these dates" }[range];
   const th = "px-3 py-2 text-left text-[12px] font-semibold text-text2";
   const td = "border-t border-border px-3 py-2.5 tnum";
-  const exportHref = `/leads/export?range=${range}${fq}`;
+  const dates = range === "custom" ? `${chosen.from ? `&from=${chosen.from}` : ""}${chosen.to ? `&to=${chosen.to}` : ""}` : "";
+  const exportHref = `/leads/export?range=${range}${dates}${fq}`;
   const cardCls = "rounded-2xl border border-border bg-surface";
   const seg = (on: boolean) => `inline-flex h-8 items-center rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-surface text-text shadow-sm" : "text-text2 hover:text-text"}`;
   const subPill = (tone: "neutral" | "danger" | "success", text: string) =>
@@ -53,19 +56,20 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
     // Design board "Lead dashboard"
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1">
+        <div className="min-w-[240px] flex-1">
           <h1 className="text-[24px] leading-[30px] font-bold">Lead dashboard</h1>
-          <p className="tnum mt-0.5 text-[13px] text-text2">{range === "shift" ? "Tonight’s shift · live · " : ""}{fmtTime(stats.window.start, TZ, true, clock)} – {fmtTime(range === "shift" ? stats.window.end : new Date(), TZ, true, clock)} IST</p>
+          <p className="tnum mt-0.5 text-[13px] text-text2">{range === "shift" ? "Tonight’s shift · live · " : ""}{stats.window.start.getTime() === 0 ? "Up to " : `${fmtTime(stats.window.start, TZ, true, clock)} – `}{fmtTime(stats.window.end, TZ, true, clock)} IST</p>
         </div>
         <LeadsTabs active="dashboard" canManage={canManage} />
-        <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-[10px] bg-hover p-0.5">
-          {(Object.keys(RANGES) as Range[]).map((r) => (
+        <div role="group" aria-label="Period" className="inline-flex flex-wrap gap-0.5 rounded-[10px] bg-hover p-0.5">
+          {(Object.keys(RANGES) as (keyof typeof RANGES)[]).map((r) => (
             <Link key={r} href={`/leads/dashboard?range=${r}${fq}`} aria-current={range === r ? "true" : undefined} className={seg(range === r)}>{RANGES[r]}</Link>
           ))}
+          <CustomDates key={dates} from={chosen.from} to={chosen.to} keep={fq} on={range === "custom"} />
         </div>
         {scope.canExport && <a href={exportHref} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><Icon name="download" size={15} />Export</a>}
       </div>
-      <LeadFilterBar align="left" path="/leads/dashboard" keep={{ range: sp.range }} showStatus={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st, from: sp.from, to: sp.to }} options={options} />
+      <LeadFilterBar align="left" path="/leads/dashboard" keep={{ range, from: chosen.from, to: chosen.to }} showStatus={false} showDates={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st }} options={options} />
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {([
@@ -73,8 +77,8 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
           ["Unanswered past limit", String(stats.pastLimit.length), subPill(stats.pastLimit.length ? "danger" : "success", stats.pastLimit.length ? "Needs action now" : "All clear")],
           ["Median first reply", fmtDuration(t.median), subPill("success", `Limit ${limit} min`)],
           ["Quoted", String(t.quoted), subPill("neutral", t.total ? `${Math.round((t.quoted / t.total) * 100)}% of ${period}` : "")],
-          [`Won ${period}`, String(t.won), subPill("success", t.total ? `Lead to sale ${pct(t.won, t.total)}` : "")],
-          [`Revenue ${period}`, fmtUsd(t.revenue), subPill("neutral", "From these leads")],
+          [`Sales ${period}`, String(t.won), subPill("success", t.total ? `${pct(t.converted, t.total)} of new leads bought` : "")],
+          [`Revenue ${period}`, fmtUsd(t.revenue), subPill("neutral", "From website leads")],
         ] as const).map(([k, v, sub], i) => (
           <div key={k} className={`${cardCls} p-4`}>
             <dt className="text-[13px] font-semibold text-text2">{k}</dt>
@@ -111,14 +115,14 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
             <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">Sales by website · {period}</h2>
             <div className="overflow-x-auto px-2 pb-2">
               <table className="w-full text-[14px]">
-                <thead><tr><th className={th}>Website</th><th className={th}>Leads</th><th className={th}>Sales</th><th className={th}>Lead to sale</th><th className={th}>Revenue</th></tr></thead>
+                <thead><tr><th className={th}>Website</th><th className={th}>New leads</th><th className={th}>Of those, bought</th><th className={th}>Sales</th><th className={th}>Revenue</th></tr></thead>
                 <tbody>
                   {stats.bySource.map((b) => (
                     <tr key={b.sourceId}>
                       <td className={`${td} font-semibold`}><span className="inline-flex items-center gap-2"><SiteBadge short={b.short} name={b.name} size={20} />{b.name}</span></td>
                       <td className={td}>{b.total}</td>
+                      <td className={td}>{b.converted}{b.total ? ` · ${pct(b.converted, b.total)}` : ""}</td>
                       <td className={td}>{b.won}</td>
-                      <td className={td}>{pct(b.won, b.total)}</td>
                       <td className={td}>{fmtUsd(b.revenue)}</td>
                     </tr>
                   ))}
@@ -126,13 +130,14 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
                 </tbody>
               </table>
             </div>
+            <p className="border-t border-border px-5 py-3 text-[12px] text-text2">Sales and revenue count on the day the customer bought, even if the lead came in earlier. “Of those, bought” is how many of the new leads have bought so far.</p>
           </section>
 
           <section className={`${cardCls} overflow-hidden`}>
             <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">By salesperson · {period}</h2>
             <div className="overflow-x-auto px-2 pb-2">
               <table className="w-full text-[14px]">
-                <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th><th className={th}>Revenue</th></tr></thead>
+                <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Sales</th><th className={th}>Revenue</th></tr></thead>
                 <tbody>
                   {stats.byPerson.map((p) => (
                     <tr key={p.userId ?? "none"}>

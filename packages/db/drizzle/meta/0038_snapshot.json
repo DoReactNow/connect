@@ -1,5 +1,5 @@
 {
-  "id": "454bdf55-931d-4eee-9a74-760a75255e6b",
+  "id": "76077b72-fd15-4e5a-b886-c76735daf9ff",
   "prevId": "29ea2bff-b4e6-4fc9-92bc-81c74eeff863",
   "version": "7",
   "dialect": "postgresql",
@@ -2381,6 +2381,12 @@
         "order_day": {
           "name": "order_day",
           "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sold_at": {
+          "name": "sold_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },

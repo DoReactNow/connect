@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq, sql } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { cleanSale, leadRevenueSql, leadWonSql, matchSale, saleMoment, saveCrmSales } from "../src/leads/index";
+import { cleanSale, leadRevenueSql, leadWonSql, matchSale, saleMoment, saveCrmSales, soldMoment } from "../src/leads/index";
 
 const db = getDb();
 const run = Date.now().toString(36);
@@ -37,7 +37,7 @@ const result = async (id: string) => {
 test("phone formats, filler numbers and bad rows; nothing else is read", () => {
   const c = cleanSale(order("1", { phones: ["614-555-0123", "(614) 555 0123", "000-000-0000", null], cardNumber: "4111111111111111", customerName: "Mike" }))!;
   assert.deepEqual(c.phones, ["+16145550123"]);
-  assert.deepEqual(Object.keys(c).sort(), ["amount", "email", "id", "orderDay", "phones", "saleAt"]);
+  assert.deepEqual(Object.keys(c).sort(), ["amount", "email", "id", "orderDay", "phones", "saleAt", "soldAt"]);
   assert.equal(cleanSale(order("1", { amount: null }))!.amount, 0);
   assert.equal(cleanSale(order("")), null);
   assert.equal(cleanSale(order("1", { enteredAt: "never" })), null);
@@ -46,9 +46,12 @@ test("phone formats, filler numbers and bad rows; nothing else is read", () => {
 test("an order typed in days later still counts from its order date", () => {
   assert.equal(saleMoment("2026-12-01", new Date("2026-12-09T18:00:00Z")).toISOString(), "2026-12-02T08:00:00.000Z");
   assert.equal(saleMoment("2026-12-09", new Date("2026-12-09T18:00:00Z")).toISOString(), "2026-12-09T18:00:00.000Z");
+  // the day the customer bought, not the day it was typed in
+  assert.equal(soldMoment("2026-12-01", new Date("2026-12-09T18:00:00Z")).toISOString(), "2026-12-01T18:00:00.000Z");
+  assert.equal(soldMoment("2026-12-09", new Date("2026-12-10T01:00:00Z")).toISOString(), "2026-12-10T01:00:00.000Z");
 });
 
-test("newest lead before the sale; phone beats email; later and very old leads don't count", () => {
+test("newest lead before the sale; phone beats email; later leads don't count, old ones do", () => {
   const L = (id: string, at: string, phone: string | null, email: string | null = null) => ({ id, phone, email, receivedAt: new Date(at) });
   const s = { phones: ["+16145550123", "+16145550999"], email: "a@b.co", saleAt: new Date("2026-12-10T18:00:00Z") };
   const leads = [L("old", "2026-12-01T00:00:00Z", "+16145550123"), L("newer", "2026-12-05T00:00:00Z", "+16145550999"), L("mail", "2026-12-09T00:00:00Z", null, "a@b.co"), L("after", "2026-12-11T00:00:00Z", "+16145550123")];
@@ -56,7 +59,7 @@ test("newest lead before the sale; phone beats email; later and very old leads d
   assert.deepEqual(matchSale({ ...s, phones: [] }, leads), { leadId: "mail", matchedBy: "email" });
   assert.equal(matchSale({ ...s, phones: [] }, leads, new Set(["a@b.co"])), null);
   assert.equal(matchSale(s, [leads[3]!]), null);
-  assert.equal(matchSale(s, [L("ancient", "2026-08-01T00:00:00Z", "+16145550123")]), null);
+  assert.equal(matchSale(s, [L("ancient", "2026-01-01T00:00:00Z", "+16145550123")])!.leadId, "ancient");
 });
 
 test("the newest website lead converts, with revenue, and its status is not touched", async () => {

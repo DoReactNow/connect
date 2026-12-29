@@ -2,7 +2,7 @@ import { getDb, isFeatureOn, withOrg } from "@connect/db";
 import { getLeadSettings, leadScopeOf } from "@connect/db/leads";
 import { apiAuth } from "@/lib/access";
 import { filterOptions, filtersFrom } from "@/lib/leads";
-import { leadStats, RANGES, type Range } from "@/lib/lead-stats";
+import { leadStats, periodFrom, RANGES } from "@/lib/lead-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +19,12 @@ export async function GET(req: Request) {
   const scope = await leadScopeOf(db, a.orgId, a.s.user.id);
   if (scope.level === "none" || scope.level === "own") return Response.json({ error: "The leads dashboard is for people who see more than their own leads" }, { status: 403 });
   const sp = Object.fromEntries(new URL(req.url).searchParams) as Record<string, string | undefined>;
-  const range = (sp.range && sp.range in RANGES ? sp.range : "shift") as Range;
+  const period = periodFrom(sp);
+  const { range } = period;
   const filters = { ...filtersFrom(sp), q: undefined, status: undefined };
   const data = await withOrg(a.orgId, async (tx) => {
     const settings = await getLeadSettings(tx, a.orgId);
-    return { stats: await leadStats(tx, range, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, a.orgId, scope) };
+    return { stats: await leadStats(tx, period, settings, scope, filters), limit: settings.replyLimitMinutes, options: await filterOptions(tx, a.orgId, scope) };
   });
   // Sources: only what the phone shows. The full rows hold each site's signing secret and sync address — never send those.
   const sources = data.stats.sources.map((x) => ({ id: x.id, name: x.name, short: x.short, lastReceivedAt: x.lastReceivedAt, syncEnabled: x.syncEnabled, lastSyncOkAt: x.lastSyncOkAt, lastSyncErrorAt: x.lastSyncErrorAt }));

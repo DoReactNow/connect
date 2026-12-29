@@ -1,31 +1,55 @@
 import "server-only";
 import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "@connect/db";
-import { currentOrLastShift, leadRevenueSql, leadScopeWhere, leadWonSql, type LeadScope, type LeadSettings } from "@connect/db/leads";
+import { currentOrLastShift, leadScopeWhere, leadWonByHandSql, leadWonSql, type LeadScope, type LeadSettings, zonedTimeToUtc } from "@connect/db/leads";
 import { filterWhere, type LeadFilters } from "./leads";
 
-export const RANGES = { shift: "Tonight’s shift", week: "Last 7 days", month: "Last 30 days" } as const;
-export type Range = keyof typeof RANGES;
+export const RANGES = { shift: "Tonight’s shift", week: "Last 7 days", month: "Last 30 days", quarter: "Last 90 days", year: "Last 12 months", all: "All time" } as const;
+export type Range = keyof typeof RANGES | "custom";
+const DAYS = { week: 7, month: 30, quarter: 90, year: 365 } as const;
 
-export function rangeWindow(range: Range, settings: LeadSettings, now = new Date()) {
-  if (range === "shift") return currentOrLastShift(settings, now);
-  return { start: new Date(now.getTime() - (range === "week" ? 7 : 30) * 86400000), end: now };
+const isDay = (d?: string): d is string => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+
+/** The dashboard's period from the address: a known range, or custom with at least one valid date. */
+export function periodFrom(sp: Record<string, string | undefined>): { range: Range; from?: string; to?: string } {
+  let from = isDay(sp.from) ? sp.from : undefined;
+  let to = isDay(sp.to) ? sp.to : undefined;
+  if (from && to && from > to) [from, to] = [to, from];
+  if (from || to) return { range: "custom", from, to };
+  return { range: sp.range && sp.range in RANGES ? (sp.range as Range) : "shift" };
+}
+export type Period = ReturnType<typeof periodFrom>;
+
+export function rangeWindow(p: Period, settings: LeadSettings, now = new Date()) {
+  if (p.range === "shift") return currentOrLastShift(settings, now);
+  if (p.range === "all") return { start: new Date(0), end: now };
+  if (p.range !== "custom") return { start: new Date(now.getTime() - DAYS[p.range] * 86400000), end: now };
+  const midnight = (day: string, plus = 0) => {
+    const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+    return zonedTimeToUtc(settings.timezone || "Asia/Kolkata", y, m, d + plus, 0, 0);
+  };
+  const end = p.to ? new Date(midnight(p.to, 1).getTime() - 1) : now;
+  return { start: p.from ? midnight(p.from) : new Date(0), end: end > now ? now : end };
 }
 
 const replySecs = sql<number>`extract(epoch from (${schema.leads.firstReplyAt} - ${schema.leads.receivedAt}))`;
 const median = sql<number | null>`percentile_cont(0.5) within group (order by ${replySecs}) filter (where ${schema.leads.timed} and ${schema.leads.firstReplyAt} is not null)`.mapWith((v) => (v == null ? null : Number(v)));
-const revenue = sql<number>`coalesce(sum(${leadRevenueSql()}), 0)`.mapWith(Number);
 const cnt = (cond: ReturnType<typeof sql>) => sql<number>`count(*) filter (where ${cond})`.mapWith(Number);
 
-/** Dashboard numbers — only leads this person may see (Lead access), with the dashboard filters. */
-export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, scope: LeadScope, filters: LeadFilters = {}) {
+/**
+ * Dashboard numbers. Leads count in the period they came in; sales and revenue in the period the customer bought
+ * (Amit, 2026-12-29). `converted` = how many of the period's leads have bought so far, so it never mixes the two.
+ * Only leads this person may see (Lead access), with the dashboard filters.
+ */
+export async function leadStats(tx: Tx, period: Period, settings: LeadSettings, scope: LeadScope, allFilters: LeadFilters = {}) {
   const now = new Date();
-  const w = rangeWindow(range, settings, now);
+  const w = rangeWindow(period, settings, now);
+  const filters = { ...allFilters, from: undefined, to: undefined }; // the dates are the period
   const scoped = and(leadScopeWhere(scope), ...filterWhere(filters, settings.timezone || "Asia/Kolkata"));
   const inRange = and(
     scoped,
     gte(schema.leads.receivedAt, w.start),
-    lte(schema.leads.receivedAt, range === "shift" ? w.end : now),
+    lte(schema.leads.receivedAt, w.end),
     eq(schema.leads.test, false),
     isNull(schema.leads.deletedAt),
   );
@@ -33,8 +57,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
     .select({
       total: sql<number>`count(*)`.mapWith(Number),
       quoted: cnt(sql`${schema.leads.status} = 'quoted'`),
-      won: cnt(leadWonSql()),
-      revenue,
+      converted: cnt(leadWonSql()),
       missed: cnt(sql`${schema.leads.missCount} > 0`),
       median,
     })
@@ -49,8 +72,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
       total: sql<number>`count(*)`.mapWith(Number),
       answered: cnt(sql`${schema.leads.firstReplyAt} is not null`),
       late: cnt(sql`${schema.leads.missCount} > 0`),
-      won: cnt(leadWonSql()),
-      revenue,
+      converted: cnt(leadWonSql()),
       median,
     })
     .from(schema.leads)
@@ -66,8 +88,7 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
       assigned: sql<number>`count(*)`.mapWith(Number),
       missed: cnt(sql`${schema.leads.missCount} > 0`),
       quoted: cnt(sql`${schema.leads.status} = 'quoted'`),
-      won: cnt(leadWonSql()),
-      revenue,
+      converted: cnt(leadWonSql()),
       median,
     })
     .from(schema.leads)
@@ -106,7 +127,38 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
     .limit(20);
 
   const sources = (await tx.select().from(schema.leadSources).orderBy(asc(schema.leadSources.name))).filter((x) => !scope.sourceIds || scope.sourceIds.includes(x.id));
-  return { window: w, totals: totals!, bySource, byPerson, pastLimit, sources };
+
+  // Sales in the period, whenever the lead came in: CRM orders, plus leads marked won by hand with no order.
+  const L = schema.leads;
+  const live = and(scoped, eq(L.test, false), isNull(L.deletedAt));
+  const who = { sourceId: L.sourceId, userId: L.assignedTo, name: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`, site: schema.leadSources.name, short: schema.leadSources.short };
+  const orders = await tx
+    .select({ ...who, amount: schema.leadSales.amount })
+    .from(schema.leadSales)
+    .innerJoin(L, eq(L.id, schema.leadSales.leadId))
+    .innerJoin(schema.leadSources, eq(schema.leadSources.id, L.sourceId))
+    .leftJoin(schema.users, eq(schema.users.id, L.assignedTo))
+    .where(and(live, gte(schema.leadSales.soldAt, w.start), lte(schema.leadSales.soldAt, w.end)));
+  const byHand = await tx
+    .select(who)
+    .from(L)
+    .innerJoin(schema.leadSources, eq(schema.leadSources.id, L.sourceId))
+    .leftJoin(schema.users, eq(schema.users.id, L.assignedTo))
+    .where(and(live, leadWonByHandSql(), gte(L.statusUpdatedAt, w.start), lte(L.statusUpdatedAt, w.end)));
+  const sold = [...orders, ...byHand.map((r) => ({ ...r, amount: 0 }))];
+  const sum = (rows: typeof sold) => ({ won: rows.length, revenue: rows.reduce((n, r) => n + r.amount, 0) });
+
+  // A website or person can have a sale without a new lead in the period: they still need their row.
+  const sites = bySource.map((b) => ({ ...b, ...sum(sold.filter((r) => r.sourceId === b.sourceId)) }));
+  for (const r of sold)
+    if (!sites.some((b) => b.sourceId === r.sourceId))
+      sites.push({ sourceId: r.sourceId, name: r.site, short: r.short, total: 0, answered: 0, late: 0, converted: 0, median: null, ...sum(sold.filter((x) => x.sourceId === r.sourceId)) });
+  sites.sort((a, b) => a.name.localeCompare(b.name));
+  const people = byPerson.map((p) => ({ ...p, ...sum(sold.filter((r) => r.userId === p.userId)) }));
+  for (const r of sold)
+    if (!people.some((p) => p.userId === r.userId))
+      people.push({ userId: r.userId, name: r.name, assigned: 0, missed: 0, quoted: 0, converted: 0, median: null, ...sum(sold.filter((x) => x.userId === r.userId)) });
+  return { window: w, totals: { ...totals!, ...sum(sold) }, bySource: sites, byPerson: people, pastLimit, sources };
 }
 
 /** $12,345 — revenue on the dashboard is in US dollars, like the CRM. */

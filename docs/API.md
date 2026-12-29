@@ -97,7 +97,7 @@ updates the same lead.
  "orderDate":"2026-12-28","enteredAt":"2026-12-28T18:20:00Z"}]}
 ```
 The CRM's **whole** list of orders dated `since` or later; send it again every few minutes. Each order is matched to the
-newest lead in the 90 days before it with the same phone, else the same email. Only matched orders are kept (order id,
+newest earlier lead with the same phone, else the same email. Only matched orders are kept (order id,
 amount, date); the phones and emails are not stored. An order missing from the list is removed. The lead then counts as
 won on the dashboard, with its revenue, but its own status is **not** changed (a "won" is synced to the websites, and
 some of them then text the customer). **Never send card details.**

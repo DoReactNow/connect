@@ -6,6 +6,7 @@ CREATE TABLE "lead_sales" (
 	"matched_by" text NOT NULL,
 	"amount" numeric(12, 2) DEFAULT 0 NOT NULL,
 	"order_day" date NOT NULL,
+	"sold_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );

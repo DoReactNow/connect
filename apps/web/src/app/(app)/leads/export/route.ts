@@ -1,7 +1,7 @@
 import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
 import { getLeadSettings, leadRevenueSql, leadScopeWhere, leadWonSql, maskLead } from "@connect/db/leads";
-import { rangeWindow, RANGES, type Range } from "@/lib/lead-stats";
+import { periodFrom, rangeWindow, RANGES } from "@/lib/lead-stats";
 import { filterWhere, filtersFrom, requireLeads } from "@/lib/leads";
 import { csvCell } from "@connect/shared/csv";
 
@@ -14,12 +14,14 @@ export async function GET(req: Request) {
   const { org, user, scope } = await requireLeads();
   if (!scope.canExport) return new Response("Forbidden", { status: 403 });
   const url = new URL(req.url);
-  const range = (url.searchParams.get("range") ?? "shift") as Range;
-  if (!(range in RANGES)) return new Response("Bad range", { status: 400 });
-  const filters = { ...filtersFrom(Object.fromEntries(url.searchParams)), q: undefined };
+  const sp: Record<string, string | undefined> = Object.fromEntries(url.searchParams);
+  const period = periodFrom(sp);
+  const { range } = period;
+  if (sp.range && range !== "custom" && !(sp.range in RANGES)) return new Response("Bad range", { status: 400 });
+  const filters = { ...filtersFrom(sp), q: undefined, from: undefined, to: undefined };
   const rows = await withOrg(org.id, async (tx) => {
     const settings = await getLeadSettings(tx, org.id);
-    const w = rangeWindow(range, settings);
+    const w = rangeWindow(period, settings);
     return tx
       .select({
         number: schema.leads.number, ref: schema.leads.ref, site: schema.leadSources.name, kind: schema.leads.kind, status: schema.leads.status,
@@ -30,10 +32,10 @@ export async function GET(req: Request) {
       .from(schema.leads)
       .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
       .leftJoin(schema.users, eq(schema.users.id, schema.leads.assignedTo))
-      .where(and(gte(schema.leads.receivedAt, w.start), lte(schema.leads.receivedAt, new Date()), eq(schema.leads.test, false), isNull(schema.leads.deletedAt), leadScopeWhere(scope), ...filterWhere(filters, settings.timezone || "Asia/Kolkata")))
+      .where(and(gte(schema.leads.receivedAt, w.start), lte(schema.leads.receivedAt, w.end), eq(schema.leads.test, false), isNull(schema.leads.deletedAt), leadScopeWhere(scope), ...filterWhere(filters, settings.timezone || "Asia/Kolkata")))
       .orderBy(asc(schema.leads.receivedAt));
   });
-  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "leads.export", data: { range, rows: rows.length, filters: Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) } });
+  await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "leads.export", data: { ...period, rows: rows.length, filters: Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) } });
   const out = rows.map((r) => maskLead(scope, { ...r, assignedTo: r.assigneeId, assigneeName: r.assignedTo }));
   const header = ["Lead", "Site ref", "Website", "Type", "Status", "Name", "Phone", "Email", "Part", "Vehicle", "State", "Assigned to", "Received (UTC)", "First reply (UTC)", "First reply by", "Missed limit", "Sold", "Revenue (USD)"];
   const csv = [header.join(","), ...out.map((r) => [`LD-${r.number}`, r.ref, r.site, r.kind, r.status, r.name, r.phone, r.email, r.part, r.vehicle, r.state, r.assigneeName, r.receivedAt, r.firstReplyAt, r.firstReplyBy, r.missedLimit > 0 ? "yes" : "no", r.sold ? "yes" : "no", r.revenue || ""].map(esc).join(","))].join("\n");

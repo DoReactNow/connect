@@ -29,7 +29,7 @@ const fmtDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-
  * Each list only offers what this person may see (Lead access). Changes apply straight away; the view, search and
  * dashboard range are kept.
  */
-export function LeadFilterBar({ path, keep, values, options, showStatus = true, align = "right", children }: { path: string; keep: Record<string, string | undefined>; values: LeadFilterValues; options: LeadFilterOptions; showStatus?: boolean; align?: "left" | "right"; children?: React.ReactNode }) {
+export function LeadFilterBar({ path, keep, values, options, showStatus = true, showDates = true, align = "right", children }: { path: string; keep: Record<string, string | undefined>; values: LeadFilterValues; options: LeadFilterOptions; showStatus?: boolean; showDates?: boolean; align?: "left" | "right"; children?: React.ReactNode }) {
   const router = useRouter();
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -114,23 +114,25 @@ export function LeadFilterBar({ path, keep, values, options, showStatus = true, 
                     </div>
                   </div>
                 )}
-                <div>
-                  <div className="mb-1.5 text-[12px] font-semibold text-text2">{t("leads.received")}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PRESETS.map((p) => <button key={p.key} type="button" className={pill(preset?.key === p.key)} onClick={() => { setCustom(false); go(preset?.key === p.key ? { from: undefined, to: undefined } : { from: p.from(), to: p.to() }); }}>{p.label}</button>)}
-                    <button type="button" className={pill(custom || Boolean(dateLabel && !preset))} onClick={() => setCustom((c) => !c)}>{t("leads.customDates")}</button>
-                  </div>
-                  {(custom || (dateLabel && !preset)) && (
-                    <div className="mt-2 grid grid-cols-2 gap-2">
-                      <label className="flex flex-col gap-1 text-[12px] font-semibold text-text2">{t("leads.dateFrom")}
-                        <input type="date" value={values.from ?? ""} max={values.to} onChange={(e) => go({ from: e.target.value || undefined })} className="h-9 rounded-[10px] border border-border2 bg-surface px-2 text-[13px] font-medium text-text outline-none focus:border-brand" />
-                      </label>
-                      <label className="flex flex-col gap-1 text-[12px] font-semibold text-text2">{t("leads.dateTo")}
-                        <input type="date" value={values.to ?? ""} min={values.from} onChange={(e) => go({ to: e.target.value || undefined })} className="h-9 rounded-[10px] border border-border2 bg-surface px-2 text-[13px] font-medium text-text outline-none focus:border-brand" />
-                      </label>
+                {showDates && (
+                  <div>
+                    <div className="mb-1.5 text-[12px] font-semibold text-text2">{t("leads.received")}</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRESETS.map((p) => <button key={p.key} type="button" className={pill(preset?.key === p.key)} onClick={() => { setCustom(false); go(preset?.key === p.key ? { from: undefined, to: undefined } : { from: p.from(), to: p.to() }); }}>{p.label}</button>)}
+                      <button type="button" className={pill(custom || Boolean(dateLabel && !preset))} onClick={() => setCustom((c) => !c)}>{t("leads.customDates")}</button>
                     </div>
-                  )}
-                </div>
+                    {(custom || (dateLabel && !preset)) && (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1 text-[12px] font-semibold text-text2">{t("leads.dateFrom")}
+                          <input type="date" value={values.from ?? ""} max={values.to} onChange={(e) => go({ from: e.target.value || undefined })} className="h-9 rounded-[10px] border border-border2 bg-surface px-2 text-[13px] font-medium text-text outline-none focus:border-brand" />
+                        </label>
+                        <label className="flex flex-col gap-1 text-[12px] font-semibold text-text2">{t("leads.dateTo")}
+                          <input type="date" value={values.to ?? ""} min={values.from} onChange={(e) => go({ to: e.target.value || undefined })} className="h-9 rounded-[10px] border border-border2 bg-surface px-2 text-[13px] font-medium text-text outline-none focus:border-brand" />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <Pick label={t("leads.team")} k="team" any={t("leads.allTeams")} opts={options.teams.map((o) => ({ v: o.id, l: o.name }))} />
                   <Pick label={t("leads.office")} k="loc" any={t("leads.allLocations")} opts={options.locations.map((o) => ({ v: o.id, l: o.name }))} />

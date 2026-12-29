@@ -18,7 +18,7 @@ type Range = "shift" | "week" | "month";
 type Opt = { id: string; name: string };
 type Stats = {
   window: { start: string; end: string };
-  totals: { total: number; quoted: number; won: number; missed: number; median: number | null };
+  totals: { total: number; quoted: number; won: number; converted: number; missed: number; median: number | null };
   bySource: { sourceId: string; name: string; short: string; total: number; answered: number; late: number; median: number | null }[];
   byPerson: { userId: string | null; name: string | null; assigned: number; missed: number; quoted: number; won: number; median: number | null }[];
   pastLimit: { id: string; number: number; name: string | null; vehicle: string | null; partType: string | null; short: string; assignee: string | null; replyDueAt: string | null }[];
@@ -147,7 +147,7 @@ export default function LeadsDashboard() {
             <SubPill tone="neutral" text={tt.total ? t("insights.leads.quotedPct", { pct: pct(tt.quoted), period }) : ""} />
           </Tile>
           <Tile label={t("insights.leads.won", { period })} value={String(tt.won)}>
-            <SubPill tone="success" text={tt.total ? t("insights.leads.wonPct", { pct: pct(tt.won) }) : ""} />
+            <SubPill tone="success" text={tt.total ? t("insights.leads.wonPct", { pct: pct(tt.converted) }) : ""} />
           </Tile>
         </View>
 
