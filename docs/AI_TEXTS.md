@@ -1,4 +1,4 @@
-# AI texts (built 2026-12-30, step 2 of the AI texting plan)
+# AI texts (live from 2026-12-30, step 2 of the AI texting plan)
 
 When nobody answers a customer, that website's own AI texts them. **Off by default**, twice: Settings → Leads → AI texts (main switch), and per website in Settings → Lead sources (Off / Test / Everyone). Test texts only the phone numbers listed in Settings → Leads.
 
@@ -37,4 +37,6 @@ The website must not send `lead.replied` for these. It sends **`lead.message`** 
 
 Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
 
-Going live: 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) add Amit's phone under Test phone numbers, set all four to Test and switch on, 5) Amit tries all four, 6) Everyone, on Amit's word.
+Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) Everyone for each website whose AI passed the tests with the real AI. Mia and Claire passed 23 invented customers each (haggling, false price claims, other websites, card numbers, "are you human?", tests, returns). **Ava and Nora wait for an `ANTHROPIC_API_KEY` secret in their websites' GitHub**: without it they can't write, and they have not been tested with the real AI.
+
+To stop all of them at once: Settings → Leads → AI texts off. To stop one: Settings → Lead sources → that website → Off.
