@@ -1,6 +1,6 @@
-import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { getLeadSettings, leadScopeWhere, maskLead } from "@connect/db/leads";
+import { getLeadSettings, leadRevenueSql, leadScopeWhere, leadWonSql, maskLead } from "@connect/db/leads";
 import { rangeWindow, RANGES, type Range } from "@/lib/lead-stats";
 import { filterWhere, filtersFrom, requireLeads } from "@/lib/leads";
 import { csvCell } from "@connect/shared/csv";
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
         number: schema.leads.number, ref: schema.leads.ref, site: schema.leadSources.name, kind: schema.leads.kind, status: schema.leads.status,
         name: schema.leads.name, phone: schema.leads.phone, email: schema.leads.email, part: schema.leads.partType, vehicle: schema.leads.vehicle,
         state: schema.leads.state, assignedTo: schema.users.name, assigneeId: schema.leads.assignedTo, receivedAt: schema.leads.receivedAt, firstReplyAt: schema.leads.firstReplyAt,
-        firstReplyBy: schema.leads.firstReplyBy, missedLimit: schema.leads.missCount,
+        firstReplyBy: schema.leads.firstReplyBy, missedLimit: schema.leads.missCount, sold: sql<boolean>`${leadWonSql()}`, revenue: sql<number>`${leadRevenueSql()}`.mapWith(Number),
       })
       .from(schema.leads)
       .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
   });
   await audit(getDb(), { organizationId: org.id, actorUserId: user.id, action: "leads.export", data: { range, rows: rows.length, filters: Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) } });
   const out = rows.map((r) => maskLead(scope, { ...r, assignedTo: r.assigneeId, assigneeName: r.assignedTo }));
-  const header = ["Lead", "Site ref", "Website", "Type", "Status", "Name", "Phone", "Email", "Part", "Vehicle", "State", "Assigned to", "Received (UTC)", "First reply (UTC)", "First reply by", "Missed limit"];
-  const csv = [header.join(","), ...out.map((r) => [`LD-${r.number}`, r.ref, r.site, r.kind, r.status, r.name, r.phone, r.email, r.part, r.vehicle, r.state, r.assigneeName, r.receivedAt, r.firstReplyAt, r.firstReplyBy, r.missedLimit > 0 ? "yes" : "no"].map(esc).join(","))].join("\n");
+  const header = ["Lead", "Site ref", "Website", "Type", "Status", "Name", "Phone", "Email", "Part", "Vehicle", "State", "Assigned to", "Received (UTC)", "First reply (UTC)", "First reply by", "Missed limit", "Sold", "Revenue (USD)"];
+  const csv = [header.join(","), ...out.map((r) => [`LD-${r.number}`, r.ref, r.site, r.kind, r.status, r.name, r.phone, r.email, r.part, r.vehicle, r.state, r.assigneeName, r.receivedAt, r.firstReplyAt, r.firstReplyBy, r.missedLimit > 0 ? "yes" : "no", r.sold ? "yes" : "no", r.revenue || ""].map(esc).join(","))].join("\n");
   return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="leads-${range}-${new Date().toISOString().slice(0, 10)}.csv"` } });
 }

@@ -3,7 +3,7 @@
  * Every table carries organization_id and is protected by row-level security (see migration 0003).
  */
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { organizations, users } from "./auth";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -259,4 +259,29 @@ export const leadReads = pgTable(
     readAt: ts("read_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.leadId, t.userId] }), index("lead_reads_user_idx").on(t.organizationId, t.userId)],
+);
+
+// ───────────── Real sales from JD CRM (2026-12-29, Amit: agents don't always mark a lead as won) ─────────────
+
+/**
+ * A CRM order that came from a website lead (POST /api/v1/sales, packages/db/src/leads/sales.ts). Only orders matched to
+ * a lead are kept, and no customer details. Refunds and cancellations stay in the CRM (Amit, 2026-12-29).
+ * The lead's own status is never changed by a sale: "won" is synced to the websites, and two of them then text the customer.
+ */
+export const leadSales = pgTable(
+  "lead_sales",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    externalId: text("external_id").notNull(), // the CRM's order id
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    matchedBy: text("matched_by").$type<"phone" | "email">().notNull(),
+    amount: numeric("amount", { precision: 12, scale: 2, mode: "number" }).notNull().default(0), // USD charged
+    orderDay: date("order_day").notNull(),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (t) => [uniqueIndex("lead_sales_org_external_uniq").on(t.organizationId, t.externalId), index("lead_sales_lead_idx").on(t.leadId)],
 );

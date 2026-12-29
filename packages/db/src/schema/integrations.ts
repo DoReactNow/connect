@@ -34,7 +34,7 @@ export const incomingWebhooks = pgTable(
   (t) => [uniqueIndex("incoming_webhooks_token_uniq").on(t.token), index("incoming_webhooks_org_idx").on(t.organizationId)],
 );
 
-export const API_SCOPES = ["messages:write", "channels:read", "tasks:read", "tasks:write", "leads:read", "leads:write", "users:read"] as const;
+export const API_SCOPES = ["messages:write", "channels:read", "tasks:read", "tasks:write", "leads:read", "leads:write", "sales:write", "users:read"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** Organisation API keys. Only a SHA-256 hash of the key is stored; the key itself is shown once. */

@@ -8,7 +8,7 @@ import { Avatar } from "@/components/settings-ui";
 import { LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { filterOptions, filtersFrom, fmtTime, requireLeads } from "@/lib/leads";
 import { LeadFilterBar } from "@/components/leads/lead-filters";
-import { fmtDuration, leadStats, RANGES, type Range } from "@/lib/lead-stats";
+import { fmtDuration, fmtUsd, leadStats, pct, RANGES, type Range } from "@/lib/lead-stats";
 import { getTimePrefs } from "@/lib/time-prefs";
 
 export const dynamic = "force-dynamic";
@@ -67,13 +67,14 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
       </div>
       <LeadFilterBar align="left" path="/leads/dashboard" keep={{ range: sp.range }} showStatus={false} values={{ source: sp.source, team: sp.team, loc: sp.loc, agent: sp.agent, st: sp.st, from: sp.from, to: sp.to }} options={options} />
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {([
           [`New leads ${period}`, String(t.total), subPill("neutral", stats.bySource.map((b) => `${b.total} ${b.short}`).join(" · "))],
           ["Unanswered past limit", String(stats.pastLimit.length), subPill(stats.pastLimit.length ? "danger" : "success", stats.pastLimit.length ? "Needs action now" : "All clear")],
           ["Median first reply", fmtDuration(t.median), subPill("success", `Limit ${limit} min`)],
           ["Quoted", String(t.quoted), subPill("neutral", t.total ? `${Math.round((t.quoted / t.total) * 100)}% of ${period}` : "")],
-          [`Won ${period}`, String(t.won), subPill("success", t.total ? `Lead to sale ${Math.round((t.won / t.total) * 100)}%` : "")],
+          [`Won ${period}`, String(t.won), subPill("success", t.total ? `Lead to sale ${pct(t.won, t.total)}` : "")],
+          [`Revenue ${period}`, fmtUsd(t.revenue), subPill("neutral", "From these leads")],
         ] as const).map(([k, v, sub], i) => (
           <div key={k} className={`${cardCls} p-4`}>
             <dt className="text-[13px] font-semibold text-text2">{k}</dt>
@@ -107,10 +108,31 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
           </section>
 
           <section className={`${cardCls} overflow-hidden`}>
+            <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">Sales by website · {period}</h2>
+            <div className="overflow-x-auto px-2 pb-2">
+              <table className="w-full text-[14px]">
+                <thead><tr><th className={th}>Website</th><th className={th}>Leads</th><th className={th}>Sales</th><th className={th}>Lead to sale</th><th className={th}>Revenue</th></tr></thead>
+                <tbody>
+                  {stats.bySource.map((b) => (
+                    <tr key={b.sourceId}>
+                      <td className={`${td} font-semibold`}><span className="inline-flex items-center gap-2"><SiteBadge short={b.short} name={b.name} size={20} />{b.name}</span></td>
+                      <td className={td}>{b.total}</td>
+                      <td className={td}>{b.won}</td>
+                      <td className={td}>{pct(b.won, b.total)}</td>
+                      <td className={td}>{fmtUsd(b.revenue)}</td>
+                    </tr>
+                  ))}
+                  {!stats.bySource.length && <tr><td className={`${td} text-muted`} colSpan={5}>No leads in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className={`${cardCls} overflow-hidden`}>
             <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">By salesperson · {period}</h2>
             <div className="overflow-x-auto px-2 pb-2">
               <table className="w-full text-[14px]">
-                <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th></tr></thead>
+                <thead><tr><th className={th}>Person</th><th className={th}>Assigned</th><th className={th}>Median first reply</th><th className={th}>Missed limit</th><th className={th}>Quoted</th><th className={th}>Won</th><th className={th}>Revenue</th></tr></thead>
                 <tbody>
                   {stats.byPerson.map((p) => (
                     <tr key={p.userId ?? "none"}>
@@ -120,9 +142,10 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
                       <td className={td}><span className={`inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold ${p.missed ? "bg-danger-tint text-danger" : "bg-success-tint text-success"}`}>{p.missed}</span></td>
                       <td className={td}>{p.quoted}</td>
                       <td className={td}>{p.won}</td>
+                      <td className={td}>{fmtUsd(p.revenue)}</td>
                     </tr>
                   ))}
-                  {!stats.byPerson.length && <tr><td className={`${td} text-muted`} colSpan={6}>No leads in this period.</td></tr>}
+                  {!stats.byPerson.length && <tr><td className={`${td} text-muted`} colSpan={7}>No leads in this period.</td></tr>}
                 </tbody>
               </table>
             </div>

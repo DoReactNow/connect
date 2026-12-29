@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "@connect/db";
-import { currentOrLastShift, leadScopeWhere, type LeadScope, type LeadSettings } from "@connect/db/leads";
+import { currentOrLastShift, leadRevenueSql, leadScopeWhere, leadWonSql, type LeadScope, type LeadSettings } from "@connect/db/leads";
 import { filterWhere, type LeadFilters } from "./leads";
 
 export const RANGES = { shift: "Tonight’s shift", week: "Last 7 days", month: "Last 30 days" } as const;
@@ -14,6 +14,7 @@ export function rangeWindow(range: Range, settings: LeadSettings, now = new Date
 
 const replySecs = sql<number>`extract(epoch from (${schema.leads.firstReplyAt} - ${schema.leads.receivedAt}))`;
 const median = sql<number | null>`percentile_cont(0.5) within group (order by ${replySecs}) filter (where ${schema.leads.timed} and ${schema.leads.firstReplyAt} is not null)`.mapWith((v) => (v == null ? null : Number(v)));
+const revenue = sql<number>`coalesce(sum(${leadRevenueSql()}), 0)`.mapWith(Number);
 const cnt = (cond: ReturnType<typeof sql>) => sql<number>`count(*) filter (where ${cond})`.mapWith(Number);
 
 /** Dashboard numbers — only leads this person may see (Lead access), with the dashboard filters. */
@@ -32,7 +33,8 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
     .select({
       total: sql<number>`count(*)`.mapWith(Number),
       quoted: cnt(sql`${schema.leads.status} = 'quoted'`),
-      won: cnt(sql`${schema.leads.status} = 'won'`),
+      won: cnt(leadWonSql()),
+      revenue,
       missed: cnt(sql`${schema.leads.missCount} > 0`),
       median,
     })
@@ -47,6 +49,8 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
       total: sql<number>`count(*)`.mapWith(Number),
       answered: cnt(sql`${schema.leads.firstReplyAt} is not null`),
       late: cnt(sql`${schema.leads.missCount} > 0`),
+      won: cnt(leadWonSql()),
+      revenue,
       median,
     })
     .from(schema.leads)
@@ -62,7 +66,8 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
       assigned: sql<number>`count(*)`.mapWith(Number),
       missed: cnt(sql`${schema.leads.missCount} > 0`),
       quoted: cnt(sql`${schema.leads.status} = 'quoted'`),
-      won: cnt(sql`${schema.leads.status} = 'won'`),
+      won: cnt(leadWonSql()),
+      revenue,
       median,
     })
     .from(schema.leads)
@@ -103,6 +108,10 @@ export async function leadStats(tx: Tx, range: Range, settings: LeadSettings, sc
   const sources = (await tx.select().from(schema.leadSources).orderBy(asc(schema.leadSources.name))).filter((x) => !scope.sourceIds || scope.sourceIds.includes(x.id));
   return { window: w, totals: totals!, bySource, byPerson, pastLimit, sources };
 }
+
+/** $12,345 — revenue on the dashboard is in US dollars, like the CRM. */
+export const fmtUsd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+export const pct = (part: number, of: number) => (of ? `${Math.round((part / of) * 100)}%` : "—");
 
 export function fmtDuration(secs: number | null) {
   if (secs == null) return "—";

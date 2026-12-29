@@ -136,6 +136,7 @@ export default async function ApiWebhooksPage() {
           <li>POST /messages {"{ channel, text }"} · messages:write</li>
           <li>GET  /tasks · tasks:read — POST /tasks {"{ title, assignees, dueAt, priority }"} · tasks:write</li>
           <li>GET  /leads · leads:read — POST /leads {"{ source, name, phone, email }"} · leads:write</li>
+          <li>POST /sales {"{ since, sales }"} · sales:write</li>
           <li>GET  /users · users:read</li>
         </ul>
         <p className="mt-3 text-[12px] text-muted">Outgoing webhooks (JD Connect → your server, signed) are under Apps &amp; integrations → Installed.</p>

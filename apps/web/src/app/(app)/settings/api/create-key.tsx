@@ -12,6 +12,7 @@ const SCOPE_HELP: Record<string, string> = {
   "tasks:write": "Create tasks",
   "leads:read": "List leads (Leads must be on)",
   "leads:write": "Create leads (Leads must be on)",
+  "sales:write": "Send sales from your CRM, to match them to leads (Leads must be on)",
   "users:read": "List people and their emails",
 };
 

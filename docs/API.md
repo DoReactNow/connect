@@ -43,6 +43,7 @@ Send it on every request: `Authorization: Bearer cnk_…`. Limits: **120 request
 | `channels:read` | List public channels |
 | `tasks:read` / `tasks:write` | List / create tasks (Tasks must be on) |
 | `leads:read` / `leads:write` | List / create leads (Leads must be on for the organisation) |
+| `sales:write` | Send sales from a CRM, matched to leads (Leads must be on) |
 | `users:read` | List people (name, email, role) |
 
 Every response is JSON with `"ok": true|false`. Errors: `{"ok":false,"error":"<code>","message":"<plain words>"}` —
@@ -89,6 +90,17 @@ Query: `status=new,contacted` (`new|contacted|quoted|won|lost`), `since=<ISO dat
 `source` = a lead source id or its domain. Goes through **the same intake as the websites**: duplicate matching,
 round-robin, the 15-minute reply timer, admin alerts. `externalId` (optional) makes retries safe — the same id twice
 updates the same lead.
+
+### `POST /api/v1/sales` (`sales:write`)
+```json
+{"since":"2026-07-01","sales":[{"id":"2381","phones":["214-555-0142"],"email":"mike@example.com","amount":1450,
+ "orderDate":"2026-12-28","enteredAt":"2026-12-28T18:20:00Z"}]}
+```
+The CRM's **whole** list of orders dated `since` or later; send it again every few minutes. Each order is matched to the
+newest lead in the 90 days before it with the same phone, else the same email. Only matched orders are kept (order id,
+amount, date); the phones and emails are not stored. An order missing from the list is removed. The lead then counts as
+won on the dashboard, with its revenue, but its own status is **not** changed (a "won" is synced to the websites, and
+some of them then text the customer). **Never send card details.**
 
 ### `GET /api/v1/users` (`users:read`)
 `{"ok":true,"users":[{"id":"…","name":"…","email":"…","role":"member","joinedAt":"…"}]}`

@@ -46,9 +46,9 @@ export async function v1<T>(
   }
 }
 
-export async function jsonBody(req: Request): Promise<Record<string, unknown>> {
+export async function jsonBody(req: Request, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
   const raw = await req.text();
-  if (raw.length > 64 * 1024) throw new ChatError("Body too large", 413);
+  if (raw.length > maxBytes) throw new ChatError("Body too large", 413);
   const v = JSON.parse(raw || "{}");
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new ChatError("Send a JSON object");
   return v as Record<string, unknown>;
