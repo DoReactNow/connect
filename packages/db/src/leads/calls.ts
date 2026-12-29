@@ -13,6 +13,7 @@ import {
   assignLead,
   createNotification,
   displayName,
+  dropAiText,
   getLeadSettings,
   leadLabel,
   leadSummary,
@@ -84,6 +85,7 @@ export async function startCall(db: DbLike, fx: Effects, lead: Lead, actor: Acto
     .set({ callBy: actor.userId, callStartedAt: now, callDueAt: dueAt, callOutcome: null })
     .where(eq(schema.leads.id, lead.id))
     .returning()) as [Lead];
+  await dropAiText(db, lead.id); // she never texts over a call
   await addEvent(db, lead, "call", { actorUserId: actor.userId, actorLabel: actor.label, data: { action: "started", incoming: opts.incoming || undefined } });
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
   return current;

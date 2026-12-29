@@ -281,6 +281,13 @@
       "when": 1798575568966,
       "tag": "0039_tap_to_call",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798578567722,
+      "tag": "0040_ai_texts",
+      "breakpoints": true
     }
   ]
 }

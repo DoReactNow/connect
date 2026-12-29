@@ -12,7 +12,7 @@ import { SaveSwitch, Switch } from "@/components/switch";
 import { btn, field } from "@/components/ui";
 import { assignableMembers, fmtTime, KIND_LABEL, requireLeads } from "@/lib/leads";
 import { SaveSegment } from "../appearance/appearance-controls";
-import { regenerateSecret, revealSecret, saveSyncUrl, sendTestLead, setSourceEnabled, setSourceMode, setSourceSync } from "../lead-actions";
+import { regenerateSecret, revealSecret, saveSyncUrl, sendTestLead, setSourceEnabled, setSourceMode, setSourceAi, saveAiName, setSourceSync } from "../lead-actions";
 import { RotationCheck } from "./rotation-check";
 import { getTimePrefs } from "@/lib/time-prefs";
 import { getUserTz } from "../user-tz";
@@ -156,6 +156,19 @@ export default async function LeadSourcesPage() {
                 <p className="mt-2.5 text-[12px] text-muted">
                   {last ? `Values from the latest lead (${fmtTime(last.receivedAt, tz, true, clock)}${last.test ? ", test" : ""}).` : "No leads yet — values appear after the first one."} The same customer (phone or email) within 24 hours is linked to the earlier lead.
                 </p>
+              </Section>
+
+              <Section title={`AI texts · ${s.name}`} desc={`${s.aiName} knows only ${s.name}: its parts, prices and rules. She never names another website.`}>
+                <SRow label="Who she texts" desc={settings.aiTextsSince ? "Test = only the test numbers in Leads settings" : <>Nobody yet: AI texts are switched off in <Link href="/settings/leads" className="font-semibold text-brand-text">Leads settings</Link></>}>
+                  <SaveSegment label={`AI texts for ${s.name}`} options={[["off", "Off"], ["test", "Test"], ["on", "Everyone"]]} value={s.aiMode} action={setSourceAi.bind(null, s.id)} />
+                </SRow>
+                <div className="py-3.5">
+                  <ActionForm action={saveAiName.bind(null, s.id)} submitLabel="Save name" className="flex flex-col gap-1.5">
+                    <label className="text-[14px] font-semibold" htmlFor={`ai-${s.id}`}>Her name</label>
+                    <input id={`ai-${s.id}`} name="aiName" defaultValue={s.aiName} maxLength={20} className={`${field} h-9 max-w-[220px]`} />
+                    <span className="text-[12px] text-muted">Her first text says “{s.aiName}, the AI assistant”.</span>
+                  </ActionForm>
+                </div>
               </Section>
 
               <Section title="Sync back to the website dashboard" desc="Temporary — turn off once JD Connect is the only dashboard.">

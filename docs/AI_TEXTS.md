@@ -1,0 +1,38 @@
+# AI texts (built 2026-12-30, step 2 of the AI texting plan)
+
+When nobody answers a customer, that website's own AI texts them. **Off by default**, twice: Settings → Leads → AI texts (main switch), and per website in Settings → Lead sources (Off / Test / Everyone). Test texts only the phone numbers listed in Settings → Leads.
+
+**Names (Amit, 2026-12-30):** Mia = Junkyard Gold, Ava = Junkyard Used Parts, Claire = Tagore Fusion, Nora = Used Engine Transmission. Her first text says "…, the AI assistant". She sends by herself; no agent approves each text.
+
+## Who does what
+Connect decides **when**. Each website writes and sends **its own** texts, from its own catalog, prices, rules and text number, and keeps the chat. Connect stores what she sent, not the chat.
+
+**The websites never mix.** A request goes only to the lead's own website, signed with that website's own secret, with only that website's own lead id. As a last check, a text naming another of the org's websites (name or address) is never sent, whether she or an agent wrote it.
+
+## When she texts
+- A new quote, price or text lead with no "Call customer" tap within 30 s (setting).
+- The agent taps "No answer", or the call timer runs out with no update.
+- The customer texts: at once; when a person has already replied, only after 2 minutes without a human answer.
+
+She never texts during a running call timer, a wrong number, an order or checkout, won or lost leads, test leads, leads from before she was switched on, or a customer an agent switched her off for. If an agent taps Call or texts while she is writing, her text is dropped. Outside 8 AM to 8 PM customer time she only answers someone who wrote or asked in the last 30 minutes. At most 25 texts per lead per day.
+
+**Her text is not a reply.** The reply limit keeps running and the number stays hidden, so a person still calls.
+
+**Hand-off:** discounts, test reports, photos, orders, returns, complaints, uncertain fit, or a customer asking for a person. The agent is alerted at once; managers after 5 minutes if nobody takes it.
+
+**When it fails:** 3 tries with the same id (the website sends each id once), then the agent is alerted.
+
+## Contract: `POST https://<site>/api/connect/texts`
+The address is the sync endpoint with `/sync` replaced by `/texts`. Same signing as sync (`docs/LEAD_SYNC_API.md`). Body `{ event, occurredAt, lead: { id }, … }`, answer `{ ok: true, … }`; anything else is a failure.
+
+| event | extra | answer |
+|---|---|---|
+| `text.thread` | | `messages: [{ id, at, from: customer / staff / ai / auto, text, failed? }]`, `canText`, `why` |
+| `text.write` | `reason` (`no_tap`, `no_answer`, `ran_out`, `customer_text`), `name`, `intro` | `text`, `handOff` (why a person must answer, or null). Empty text and no handOff = nothing to answer |
+| `text.send` | `sendId`, `text`, `as` (`ai` / `staff`), `by` | Sent once per `sendId`. Refused when the customer opted out |
+
+The website must not send `lead.replied` for these. It sends **`lead.message`** (`message: { id, at }`) when a customer texts, except STOP, START and HELP.
+
+Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
+
+Going live: 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) add Amit's phone under Test phone numbers, set all four to Test and switch on, 5) Amit tries all four, 6) Everyone, on Amit's word.

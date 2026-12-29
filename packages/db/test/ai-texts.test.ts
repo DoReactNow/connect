@@ -1,0 +1,257 @@
+/**
+ * AI texts (2026-12-30): who gets a text and when, what stops one, hand-offs, and that the websites stay apart.
+ *   node --import tsx --test test/ai-texts.test.ts   (DATABASE_URL = a migrated, disposable database)
+ */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { and, eq } from "drizzle-orm";
+import { closeDb, getDb, schema, withOrg } from "../src/index";
+import {
+  answerCall, checkOwnText, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
+  sendOwnText, startCall, textingBlocked, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+} from "../src/leads/index";
+
+const db = getDb();
+const run = Date.now().toString(36);
+const ORG = `ai_${run}`;
+const [owner, ravi] = [`ai_owner_${run}`, `ai_ravi_${run}`];
+const PHONE = "+16145550187";
+const JG = `ai_jg_${run}`, UET = `ai_uet_${run}`;
+const t0 = new Date("2026-12-29T18:00:00Z"); // 1 PM in Ohio
+const at = (sec: number) => new Date(t0.getTime() + sec * 1000);
+const act = { userId: ravi, label: "Ravi" };
+let n = 0;
+
+/** Two websites that answer like the real ones and remember everything they were told. */
+type Hit = { site: string; event: string; body: Record<string, any>; secretOk: boolean };
+const hits: Hit[] = [];
+let reply: (h: Hit) => { status?: number; json: unknown } | Promise<{ status?: number; json: unknown }> = () => ({ json: { ok: true, text: "Is yours the 4-speed or the 6-speed?" } });
+const site: SitePost = async (url, init) => {
+  const which = url.includes("junkyardgold") ? "JG" : "UET";
+  const ok = verify(which === "JG" ? "secret-jg" : "secret-uet", init.headers["x-connect-timestamp"]!, init.headers["x-connect-signature"]!, init.body);
+  const body = JSON.parse(init.body);
+  const h: Hit = { site: which, event: body.event, body, secretOk: ok };
+  hits.push(h);
+  const r = body.event === "text.send" && reply === normal ? { json: { ok: true } } : await reply(h);
+  return { status: r.status ?? 200, text: JSON.stringify(r.json) };
+};
+const normal = reply;
+
+before(async () => {
+  await db.insert(schema.organizations).values({ id: ORG, name: "A", slug: `ai-${run}` });
+  await db.insert(schema.users).values([owner, ravi].map((id) => ({ id, name: id, email: `${id}@t.test` })));
+  await db.insert(schema.members).values([[owner, "owner"], [ravi, "member"]].map(([userId, role]) => ({ id: `${userId}m`, organizationId: ORG, userId: userId!, role: role! })));
+  await db.insert(schema.leadSources).values([
+    { id: JG, organizationId: ORG, name: "Junkyard Gold", short: "JG", domain: "junkyardgold.com", secret: "secret-jg", syncUrl: "https://junkyardgold.com/api/connect/sync", aiMode: "on", aiName: "Mia" },
+    { id: UET, organizationId: ORG, name: "Used Engine Transmission", short: "UET", domain: "usedenginetransmission.com", secret: "secret-uet", syncUrl: "https://www.usedenginetransmission.com/api/connect/sync", aiMode: "on", aiName: "Nora" },
+  ]);
+  await db.insert(schema.leadSettings).values({ organizationId: ORG, aiTextsSince: at(-3600), tapToCallSince: at(-3600) });
+});
+after(() => closeDb());
+
+async function newLead(over: Partial<typeof schema.leads.$inferInsert> = {}) {
+  await db.update(schema.leads).set({ aiPaused: true }).where(eq(schema.leads.organizationId, ORG)); // earlier tests' leads stay quiet
+  hits.length = 0;
+  reply = normal;
+  return addLead(over);
+}
+async function addLead(over: Partial<typeof schema.leads.$inferInsert> = {}) {
+  n++;
+  const [l] = await db.insert(schema.leads).values({ organizationId: ORG, sourceId: JG, externalId: `x${n}`, number: n, name: "Sarah", phone: PHONE, assignedTo: ravi, assignedAt: t0, receivedAt: t0, state: "OH", customerTimezone: "America/New_York", ...over }).returning();
+  return l as Lead;
+}
+const fresh = async (id: string) => (await db.query.leads.findFirst({ where: eq(schema.leads.id, id) })) as Lead;
+const texts = (id: string) => db.select().from(schema.leadAiTexts).where(eq(schema.leadAiTexts.leadId, id)).orderBy(schema.leadAiTexts.createdAt);
+const tick = async (sec: number) => { await queueAiTexts(db, at(sec)); return runAiTexts(db, { now: () => at(sec), send: site }); };
+const lock = <T>(id: string, fn: (tx: any, l: Lead) => Promise<T>) => withOrg(ORG, async (tx) => fn(tx, (await getLeadForUpdate(tx, id)) as Lead));
+const alerts = async (id: string) => (await db.select().from(schema.notifications).where(and(eq(schema.notifications.url, `/leads?id=${id}`), eq(schema.notifications.kind, "lead.text")))).map((x) => [x.userId, x.title] as const);
+const sends = () => hits.filter((h) => h.event === "text.send");
+
+test("nobody taps Call within 30 seconds: she texts once, and it isn't a reply", async () => {
+  const l = await newLead();
+  await tick(29);
+  assert.equal(hits.length, 0);
+  assert.equal((await tick(31)).sent, 1);
+  await tick(40);
+  assert.deepEqual(hits.map((h) => h.event), ["text.write", "text.send"]);
+  assert.deepEqual({ ...hits[0]!.body, occurredAt: 0 }, { event: "text.write", occurredAt: 0, lead: { id: l.externalId }, reason: "no_tap", name: "Mia", intro: "Mia, the AI assistant" });
+  const now = await fresh(l.id);
+  assert.equal(now.firstReplyAt, null);
+  assert.equal(now.status, "new");
+});
+
+test("tapping Call holds her; no answer lets her text; spoke keeps her quiet", async () => {
+  const l = await newLead();
+  await lock(l.id, (tx, x) => startCall(tx, newEffects(), x, act, { now: at(10) }));
+  await tick(60);
+  assert.equal(hits.length, 0);
+  await lock(l.id, (tx, x) => answerCall(tx, newEffects(), x, "no_answer", act, at(70)));
+  await tick(75);
+  assert.equal(hits[0]!.body.reason, "no_answer");
+  assert.equal(sends().length, 1);
+
+  const s = await newLead();
+  await lock(s.id, (tx, x) => startCall(tx, newEffects(), x, act, { now: at(10) }));
+  await lock(s.id, (tx, x) => answerCall(tx, newEffects(), x, "spoke", act, at(70)));
+  await tick(900);
+  assert.equal(hits.length, 0);
+
+  const w = await newLead();
+  await lock(w.id, (tx, x) => startCall(tx, newEffects(), x, act, { now: at(10) }));
+  await lock(w.id, (tx, x) => answerCall(tx, newEffects(), x, "wrong_number", act, at(70)));
+  await tick(900);
+  assert.equal(hits.length, 0, "never texts a wrong number");
+});
+
+test("call timer runs out with no answer: she texts once", async () => {
+  const l = await newLead();
+  await lock(l.id, (tx, x) => startCall(tx, newEffects(), x, act, { now: at(10) }));
+  await tick(311);
+  await tick(330);
+  assert.equal(hits[0]!.body.reason, "ran_out");
+  assert.equal(sends().length, 1);
+});
+
+test("an agent taps Call while she is writing: nothing is sent", async () => {
+  const l = await newLead();
+  reply = async (h) => {
+    if (h.event === "text.write") await lock(l.id, (tx, x) => startCall(tx, newEffects(), x, act, { now: at(35) }));
+    return { json: { ok: true, text: "Hello" } };
+  };
+  await tick(33);
+  assert.equal(sends().length, 0);
+  assert.equal((await texts(l.id))[0]!.status, "dropped");
+});
+
+test("switched to paused while she is writing: nothing is sent", async () => {
+  const l = await newLead();
+  reply = async (h) => {
+    if (h.event === "text.write") await db.update(schema.leads).set({ aiPaused: true }).where(eq(schema.leads.id, l.id));
+    return { json: { ok: true, text: "Hello" } };
+  };
+  await tick(33);
+  assert.equal(sends().length, 0);
+});
+
+test("customer texts: answered at once; after a person has replied, only when that person hasn't answered in 2 minutes", async () => {
+  const l = await newLead();
+  await tick(31);
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(100) }));
+  await tick(102);
+  assert.equal(sends().length, 2);
+  assert.equal(hits.at(-2)!.body.reason, "customer_text");
+  await lock(l.id, (tx, x) => ownTextSent(tx, newEffects(), x, act, at(200)));
+  assert.equal((await fresh(l.id)).status, "contacted");
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(300) }));
+  await tick(400);
+  assert.equal(sends().length, 2);
+  await tick(421);
+  assert.equal(sends().length, 3);
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(500) }));
+  await lock(l.id, (tx, x) => ownTextSent(tx, newEffects(), x, act, at(520)));
+  await tick(800);
+  assert.equal(sends().length, 3, "the person answered");
+  assert.ok((await alerts(l.id)).some(([u, t]) => u === ravi && t.startsWith("Customer texted")));
+});
+
+test("a discount goes to the agent, then to the owner when nobody takes it", async () => {
+  const l = await newLead();
+  reply = (h) => ({ json: h.event === "text.write" ? { ok: true, text: "Let me get a specialist to look at that price.", handOff: "Asks for a discount: $850 for the 2.4L" } : { ok: true } });
+  await tick(31);
+  assert.deepEqual(await alerts(l.id), [[ravi, `Needs your answer · LD-${l.number}`]]);
+  await escalateHandOffs(db, at(200));
+  assert.equal((await alerts(l.id)).length, 1);
+  await escalateHandOffs(db, at(400));
+  await escalateHandOffs(db, at(700));
+  assert.deepEqual((await alerts(l.id)).slice(1), [[owner, `Nobody has answered yet · LD-${l.number}`]]);
+});
+
+test("the website is down: tried again, never sent twice under a new id, and the agent is told in the end", async () => {
+  const l = await newLead();
+  reply = (h) => (h.event === "text.write" ? { json: { ok: true, text: "Hi" } } : { status: 502, json: {} });
+  await tick(31);
+  await tick(300);
+  await tick(600);
+  await tick(900);
+  assert.equal(new Set(sends().map((h) => h.body.sendId)).size, 1);
+  assert.equal(sends().length, 3);
+  assert.equal((await texts(l.id)).length, 1);
+  assert.equal((await alerts(l.id))[0]![1], `Customer waiting · LD-${l.number}`);
+});
+
+test("test mode texts only the listed numbers; off, orders, won and old leads get nothing", async () => {
+  const set = (v: Partial<LeadSource>) => db.update(schema.leadSources).set(v).where(eq(schema.leadSources.id, JG));
+  await set({ aiMode: "test" });
+  await db.update(schema.leadSettings).set({ aiTestPhones: ["+16145550999"] }).where(eq(schema.leadSettings.organizationId, ORG));
+  await newLead();
+  await addLead({ phone: "+16145550999" });
+  await tick(31);
+  assert.equal(sends().length, 1);
+  assert.equal(sends()[0]!.body.lead.id, `x${n}`);
+  await set({ aiMode: "off" });
+  await newLead();
+  await tick(31);
+  await set({ aiMode: "on" });
+  await newLead({ kind: "checkout" });
+  await addLead({ status: "won" });
+  await addLead({ receivedAt: at(-90_000) });
+  await addLead({ phone: null });
+  await tick(31);
+  await set({ aiSince: at(10) }); // switched to Everyone after this customer came: not texted
+  await addLead();
+  await tick(41);
+  await set({ aiSince: null });
+  assert.equal(hits.length, 0);
+});
+
+test("one customer, two websites: each AI hears only about her own lead, with her own name, number and secret", async () => {
+  const jg = await newLead({ externalId: "jg-lead-1" });
+  const uet = await addLead({ sourceId: UET, externalId: "uet-lead-1", duplicateOfId: jg.id });
+  await tick(31);
+  await lock(uet.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(60) }));
+  await tick(62);
+  assert.ok(hits.every((h) => h.secretOk), "each request is signed with that website's own secret");
+  const JGH = hits.filter((h) => h.site === "JG"), UH = hits.filter((h) => h.site === "UET");
+  assert.equal(JGH.length, 2);
+  assert.equal(UH.length, 4);
+  assert.ok(JGH.every((h) => h.body.lead.id === "jg-lead-1") && UH.every((h) => h.body.lead.id === "uet-lead-1"));
+  assert.ok(!/nora|used\s*engine|uet|UET/.test(JSON.stringify(JGH.map((h) => h.body))));
+  assert.ok(!/mia|junkyard|jg-/i.test(JSON.stringify(UH.map((h) => h.body))));
+});
+
+test("a text that names another website is never sent, by her or by an agent", async () => {
+  const l = await newLead();
+  for (const text of ["See www.UsedEngineTransmission.com/parts/1", "We are also Used Engine Transmission", "ask UsedEngineTransmission"]) {
+    reply = () => ({ json: { ok: true, text } });
+    await db.delete(schema.leadAiTexts).where(eq(schema.leadAiTexts.leadId, l.id));
+    await tick(31);
+    assert.equal(sends().length, 0, text);
+    await assert.rejects(lock(l.id, (tx, x) => checkOwnText(tx, x, text, at(60))), /Take "Used Engine Transmission" out/);
+  }
+  const all = await db.select().from(schema.leadSources).where(eq(schema.leadSources.organizationId, ORG));
+  const own = all.find((s) => s.id === JG)!;
+  for (const ok of ["This is Mia, the AI assistant at Junkyard Gold.", "a used engine, transmission or both", "https://junkyardgold.com/parts/x"]) assert.equal(otherSiteIn(ok, own, all), null, ok);
+});
+
+test("an agent's own text goes to that website and an id is reused on a second try", async () => {
+  const l = await newLead();
+  const { text, source } = await lock(l.id, (tx, x) => checkOwnText(tx, x, " On my way to call you ", at(60)));
+  assert.deepEqual(await sendOwnText(source, l, { text, sendId: "abc" }, act, site), { ok: true });
+  assert.deepEqual({ ...hits[0]!.body, occurredAt: 0 }, { event: "text.send", occurredAt: 0, lead: { id: l.externalId }, sendId: "abc", text: "On my way to call you", as: "staff", by: "Ravi" });
+});
+
+test("hours, pause and the website's own message event", async () => {
+  const l = await newLead();
+  const night = new Date("2026-12-30T09:00:00Z"); // 4 AM in Ohio
+  assert.match(textingBlocked(l, night)!, /8 AM to 8 PM/);
+  assert.equal(textingBlocked({ ...l, lastCustomerTextAt: new Date(night.getTime() - 60_000) }, night), null);
+  assert.ok(textingBlocked({ ...l, customerTimezone: null }, new Date("2026-12-30T14:00:00Z")), "9 AM in New York is 6 AM in Los Angeles");
+  await lock(l.id, (tx, x) => pauseAi(tx, newEffects(), x, true));
+  await tick(31);
+  assert.equal(hits.length, 0);
+  const src = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!;
+  const r = await handleSiteEvent(db, src, { event: "lead.message", occurredAt: at(90).toISOString(), lead: { id: l.externalId }, message: { at: at(90).toISOString() } }, at(91));
+  assert.equal(r.status, 200);
+  assert.equal((await fresh(l.id)).lastCustomerTextAt?.getTime(), at(90).getTime());
+  assert.equal(textsUrl(src), "https://junkyardgold.com/api/connect/texts");
+});

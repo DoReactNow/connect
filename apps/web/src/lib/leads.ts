@@ -2,7 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg, type Tx } from "@connect/db";
-import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, leadsNeedingYou, hidePhonesIn, maskLead, maskLeadNames, type LeadScope } from "@connect/db/leads";
+import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, leadsNeedingYou, hidePhonesIn, maskLead, maskLeadNames, textsInfo, type Lead, type LeadScope } from "@connect/db/leads";
 import { requireOrg } from "./session";
 import { fmtDateTime, type Clock } from "./time-format";
 
@@ -173,7 +173,9 @@ export async function getLeadDetail(tx: Tx, id: string, scope: LeadScope) {
           hidden: Boolean(lead.tapHidden),
         }
       : null;
-  return { lead, source: source!, events: lead.tapHidden ? hidePhonesIn(events) : events, related, call };
+  const texts = await textsInfo(tx, raw as Lead, source!);
+  if (texts && lead.tapHidden) texts.handOff = hidePhonesIn(texts.handOff);
+  return { lead, source: source!, events: lead.tapHidden ? hidePhonesIn(events) : events, related, call, texts };
 }
 
 /** Members who can be assigned leads (not guests), with availability. */

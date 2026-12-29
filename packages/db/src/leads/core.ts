@@ -222,6 +222,12 @@ export async function assignLead(
   return updated!;
 }
 
+/** A person is with this customer now, or something newer happened: a text the AI hasn't sent yet is dropped. */
+export async function dropAiText(db: DbLike, leadId: string) {
+  const D = schema.leadAiTexts;
+  await db.update(D).set({ status: "dropped" }).where(and(eq(D.leadId, leadId), inArray(D.status, ["requested", "writing"])));
+}
+
 /** Record a staff reply (first or later). Only the first one stops the reply-limit timer. */
 export async function markReplied(
   db: DbLike,
@@ -230,15 +236,17 @@ export async function markReplied(
   reply: { at: Date; by: string | null; channel: "sms" | "call" | "email" | "other"; actorUserId?: string | null; fromSite: boolean },
 ) {
   const first = !lead.firstReplyAt;
+  const texted = reply.channel === "sms" && !(lead.lastStaffTextAt && lead.lastStaffTextAt >= reply.at) ? { lastStaffTextAt: reply.at } : {};
   const [updated] = await db
     .update(schema.leads)
     .set(
       first
-        ? { firstReplyAt: reply.at, firstReplyBy: reply.by, firstReplyChannel: reply.channel, nextMissCheckAt: null }
-        : { updatedAt: new Date() },
+        ? { ...texted, firstReplyAt: reply.at, firstReplyBy: reply.by, firstReplyChannel: reply.channel, nextMissCheckAt: null }
+        : { ...texted, updatedAt: new Date() },
     )
     .where(eq(schema.leads.id, lead.id))
     .returning();
+  await dropAiText(db, lead.id);
   await addEvent(db, lead, "replied", {
     actorUserId: reply.actorUserId,
     actorLabel: reply.fromSite ? `${reply.by ?? "Staff"} (on site)` : reply.by,

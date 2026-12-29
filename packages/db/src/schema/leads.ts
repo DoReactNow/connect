@@ -28,6 +28,10 @@ export type AssignmentMode = (typeof ASSIGNMENT_MODES)[number];
 export const CALL_OUTCOMES = ["spoke", "no_answer", "wrong_number", "no_update", "moved"] as const;
 export type CallOutcome = (typeof CALL_OUTCOMES)[number];
 
+/** "test": she only texts the phone numbers listed in Settings → Leads. */
+export const AI_MODES = ["off", "test", "on"] as const;
+export type AiMode = (typeof AI_MODES)[number];
+
 /** A website that sends leads (one per site). The id appears in the webhook URL. */
 export const leadSources = pgTable(
   "lead_sources",
@@ -47,6 +51,10 @@ export const leadSources = pgTable(
     lastSyncOkAt: ts("last_sync_ok_at"),
     lastSyncErrorAt: ts("last_sync_error_at"),
     lastSyncError: text("last_sync_error"),
+    // AI texts (2026-12-30, Amit): this website's own AI texts its customers when nobody does (leads/ai-texts.ts)
+    aiMode: text("ai_mode").$type<AiMode>().notNull().default("off"),
+    aiName: text("ai_name").notNull().default("Mia"), // a different name on each website; her first text says "…, the AI assistant"
+    aiSince: ts("ai_since"), // when the mode was last raised: customers from before that aren't texted
     createdAt: createdAt(),
   },
   (t) => [index("lead_sources_org_idx").on(t.organizationId)],
@@ -91,6 +99,10 @@ export const leadSettings = pgTable("lead_settings", {
   callMinutes: integer("call_minutes").notNull().default(5), // timer after the tap
   callExtendMinutes: integer("call_extend_minutes").notNull().default(10), // each "Still talking"
   callAlertMinutes: integer("call_alert_minutes").notNull().default(30), // managers hear about a call this long
+  // AI texts (2026-12-30, Amit): the main switch; each website has its own mode too. null = off everywhere
+  aiTextsSince: ts("ai_texts_since"),
+  aiWaitSeconds: integer("ai_wait_seconds").notNull().default(30), // nobody tapped Call by then: she texts
+  aiTestPhones: text("ai_test_phones").array().notNull().default(sql`'{}'::text[]`),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });
@@ -141,6 +153,9 @@ export const leads = pgTable(
     callStartedAt: ts("call_started_at"),
     callDueAt: ts("call_due_at"),
     callOutcome: text("call_outcome").$type<CallOutcome>(),
+    lastCustomerTextAt: ts("last_customer_text_at"), // the customer's newest text, as told by the website
+    lastStaffTextAt: ts("last_staff_text_at"),
+    aiPaused: boolean("ai_paused").notNull().default(false), // an agent switched the AI off for this customer
     followUpAt: ts("follow_up_at"),
     followUpNotifiedAt: ts("follow_up_notified_at"),
     test: boolean("test").notNull().default(false),
@@ -172,6 +187,7 @@ export const LEAD_EVENT_TYPES = [
   "follow_up",
   "missed",
   "call",
+  "text",
   "synced",
   "sync_failed",
   "site_update",
@@ -337,5 +353,40 @@ export const leadCalls = pgTable(
     index("lead_calls_due_idx").on(t.dueAt).where(sql`${t.endedAt} is null`),
     index("lead_calls_org_started_idx").on(t.organizationId, t.startedAt),
     index("lead_calls_lead_idx").on(t.leadId),
+  ],
+);
+
+// ───────────── AI texts (2026-12-30, Amit: no customer left waiting) ─────────────
+
+/** Why she texts: nobody tapped Call in time, no answer, the call timer ran out, or the customer texted. */
+export const AI_TEXT_REASONS = ["no_tap", "no_answer", "ran_out", "customer_text"] as const;
+export type AiTextReason = (typeof AI_TEXT_REASONS)[number];
+/** requested → writing → sending → sent. "dropped": a person took over or something newer replaced it. "nothing": nothing to answer. */
+export const AI_TEXT_STATUSES = ["requested", "writing", "sending", "sent", "dropped", "nothing", "failed"] as const;
+export type AiTextStatus = (typeof AI_TEXT_STATUSES)[number];
+
+/** One row per text the AI writes. The chat itself stays on the website. */
+export const leadAiTexts = pgTable(
+  "lead_ai_texts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    reason: text("reason").$type<AiTextReason>().notNull(),
+    status: text("status").$type<AiTextStatus>().notNull().default("requested"),
+    text: text("text"),
+    handOff: text("hand_off"), // why a person must answer (discount, test report…)
+    escalatedAt: ts("escalated_at"), // managers were told nobody took it
+    error: text("error"),
+    attempts: integer("attempts").notNull().default(0),
+    startedAt: ts("started_at"), // writing or sending since
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("lead_ai_texts_open_uniq").on(t.leadId).where(sql`${t.status} in ('requested','writing','sending')`), // one at a time per lead
+    index("lead_ai_texts_lead_idx").on(t.leadId, t.createdAt),
+    index("lead_ai_texts_todo_idx").on(t.createdAt).where(sql`${t.status} in ('requested','writing','sending')`),
   ],
 );

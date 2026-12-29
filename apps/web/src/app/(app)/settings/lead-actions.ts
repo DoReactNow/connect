@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
-import { getLeadSettings, hideNumbersInTasks, handleSiteEvent, newSecret, testLeadPayload } from "@connect/db/leads";
-import { ASSIGNMENT_MODES, LEAD_KINDS } from "@connect/db/schema";
+import { getLeadSettings, hideNumbersInTasks, handleSiteEvent, newSecret, normalizePhone, testLeadPayload } from "@connect/db/leads";
+import { AI_MODES, ASSIGNMENT_MODES, LEAD_KINDS } from "@connect/db/schema";
 import { assertPublicUrl } from "@connect/shared/net";
 import { runEffects } from "@/lib/effects";
 import { requireOrg } from "@/lib/session";
@@ -48,6 +48,9 @@ export async function saveLeadSettings(form: FormData): Promise<Result> {
   const repeat = num("repeatEveryMinutes", 0, 240);
   const timedKinds = form.getAll("timedKinds").map(String).filter((k) => LEAD_KINDS.includes(k as never));
   const alertIds = form.getAll("alertUserIds").map(String);
+  const typed = String(form.get("aiTestPhones") ?? "").split(/[\n,;]/).map((x) => x.trim()).filter(Boolean).slice(0, 20);
+  const bad = typed.find((x) => !normalizePhone(x));
+  if (bad) return { ok: false, error: `“${bad.slice(0, 30)}” isn’t a phone number` };
 
   await withOrg(ctx.org.id, async (tx) => {
     const before = await getLeadSettings(tx, ctx.org.id);
@@ -75,6 +78,9 @@ export async function saveLeadSettings(form: FormData): Promise<Result> {
         callMinutes: num("callMinutes", 2, 60) || before.callMinutes,
         callExtendMinutes: num("callExtendMinutes", 2, 60) || before.callExtendMinutes,
         callAlertMinutes: num("callAlertMinutes", 5, 240) || before.callAlertMinutes,
+        aiTextsSince: form.get("aiTexts") === "on" ? (before.aiTextsSince ?? new Date()) : null,
+        aiWaitSeconds: num("aiWaitSeconds", 15, 900) || before.aiWaitSeconds,
+        aiTestPhones: [...new Set(typed.map((x) => normalizePhone(x)!))],
         updatedAt: new Date(),
         updatedBy: ctx.user.id,
       })
@@ -148,6 +154,39 @@ export async function setSourceMode(sourceId: string, mode: string): Promise<Res
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { mode } });
   revalidatePath("/settings/lead-sources");
   return { ok: true };
+}
+
+/** AI texts for one website: Off / Test numbers only / On. */
+export async function setSourceAi(sourceId: string, mode: string): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const m = AI_MODES.find((x) => x === mode);
+  if (!m) return { ok: false, error: "Unknown choice" };
+  const src = await sourceIn(ctx.org.id, sourceId);
+  if (!src) return { ok: false, error: "Not found" };
+  if (m !== "off" && !src.syncUrl) return { ok: false, error: "Add the site endpoint first" };
+  const raised = AI_MODES.indexOf(m) > AI_MODES.indexOf(src.aiMode);
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ aiMode: m, ...(raised ? { aiSince: new Date() } : {}) }).where(eq(schema.leadSources.id, sourceId)));
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { aiMode: m } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true };
+}
+
+/** The AI's name on one website (each website has a different one). */
+export async function saveAiName(sourceId: string, form: FormData): Promise<Result> {
+  const ctx = await requireLeadAdmin();
+  const aiName = String(form.get("aiName") ?? "").trim();
+  if (!/^\p{L}[\p{L} '-]{1,19}$/u.test(aiName)) return { ok: false, error: "Use a first name, like Mia" };
+  if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
+  const taken = await withOrg(ctx.org.id, async (tx) => {
+    const all = await tx.query.leadSources.findMany({ where: eq(schema.leadSources.organizationId, ctx.org.id) });
+    const same = all.find((s) => s.id !== sourceId && s.aiName.toLowerCase() === aiName.toLowerCase());
+    if (!same) await tx.update(schema.leadSources).set({ aiName }).where(eq(schema.leadSources.id, sourceId));
+    return same?.name;
+  });
+  if (taken) return { ok: false, error: `${taken} already uses that name` };
+  await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { aiName } });
+  revalidatePath("/settings/lead-sources");
+  return { ok: true, message: "Saved." };
 }
 
 /** Tick / untick one person in a website's rotation. */

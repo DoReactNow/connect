@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, closeCallAsAnswered, markLeadRead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, startCall, syncFollowUpTask, type Effects } from "@connect/db/leads";
+import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, checkOwnText, closeCallAsAnswered, dropAiText, markLeadRead, getLeadForUpdate, markReplied, newEffects, ownTextSent, pauseAi, sendOwnText, setStatusFromConnect, startCall, syncFollowUpTask, TextError, type Effects, type Lead, type LeadSource } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -30,7 +30,7 @@ async function withLead(leadId: string, needManage: boolean, fn: (args: { fx: Ef
     }
     return result;
   } catch (e) {
-    if (e instanceof CallError) return { ok: false, error: e.message };
+    if (e instanceof CallError || e instanceof TextError) return { ok: false, error: e.message };
     return { ok: false, error: "Something went wrong — try again" };
   }
 }
@@ -106,6 +106,28 @@ export async function answerCallAction(leadId: string, answer: string): Promise<
   return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
     await answerCall(tx, fx, lead, a, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email });
   });
+}
+
+/** An agent texts the customer from JD Connect, from that website's own number. `sendId` stays the same on a second try. */
+export async function sendTextAction(leadId: string, text: string, sendId: string): Promise<Result> {
+  if (!/^[0-9a-f-]{36}$/i.test(String(sendId))) return { ok: false, error: "Something went wrong — try again" };
+  let ready: { text: string; source: LeadSource; lead: Lead } | null = null;
+  let actor = { userId: "", label: "" };
+  const checked = await withLead(leadId, false, async ({ lead, ctx, tx }) => {
+    actor = { userId: ctx.user.id, label: ctx.user.name || ctx.user.email };
+    ready = { ...(await checkOwnText(tx, lead as Lead, String(text))), lead: lead as Lead };
+    await dropAiText(tx, lead.id); // a person is answering
+  });
+  if (!checked.ok) return checked;
+  const { source, lead, text: clean } = ready!;
+  const sent = await sendOwnText(source, lead, { text: clean, sendId }, actor);
+  if (!sent.ok) return sent;
+  return withLead(leadId, false, async ({ fx, lead: l, tx }) => ownTextSent(tx, fx, await closeCallAsAnswered(tx, fx, l), actor));
+}
+
+/** Switch the AI off or on for one customer. */
+export async function pauseAiAction(leadId: string, paused: boolean): Promise<Result> {
+  return withLead(leadId, false, async ({ fx, lead, tx }) => pauseAi(tx, fx, lead as Lead, paused === true));
 }
 
 export async function setAvailabilityAction(status: "available" | "away"): Promise<Result> {

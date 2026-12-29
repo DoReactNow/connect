@@ -28,10 +28,11 @@ import {
   syncFollowUpTask,
   type Tx,
 } from "./core";
+import { customerTexted } from "./ai-texts";
 import { stateFromZip, timezoneForState } from "./location";
 import { clip, normalizeEmail, normalizePhone, scrubCardData, stripCardKeys } from "./normalize";
 
-export const SITE_EVENTS = ["lead.created", "lead.updated", "lead.replied", "lead.deleted"] as const;
+export const SITE_EVENTS = ["lead.created", "lead.updated", "lead.replied", "lead.message", "lead.deleted"] as const;
 export type SiteEventName = (typeof SITE_EVENTS)[number];
 
 export interface IntakeResult {
@@ -286,6 +287,12 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
 
     let current = existing ?? (await createLead(tx, fx, source, c, now, opts));
     if (existing && (event === "lead.created" || event === "lead.updated")) current = await applySiteUpdate(tx, fx, source, existing, c, occurredAt);
+
+    if (event === "lead.message") {
+      const m = (body.message ?? {}) as Record<string, unknown>;
+      const at = parseDate(m.at) ?? occurredAt;
+      current = await customerTexted(tx, fx, current, { at: at > now ? now : at });
+    }
 
     if (event === "lead.replied") {
       const r = (body.reply ?? {}) as Record<string, unknown>;

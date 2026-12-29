@@ -9,7 +9,7 @@ Agents call from Vonage landlines with no API, so Connect can't see a call. They
 - **Reply limit** waits while a call is running, so a lead is never moved off someone who is talking.
 - **Reassigning** ends the call and hides the number again.
 - **Report:** Leads → Dashboard → Calls by salesperson (shown while switched on).
-- **No customer is texted.** That is the next step and needs Amit's yes.
+- Tapping never texts the customer. AI texts are separate: `docs/AI_TEXTS.md`.
 
 Code: `packages/db/src/leads/calls.ts` (rules + worker job, every 10 s), `access.ts` (`mustTapToSee`, `maskLead`, `maskLeadNames`), `apps/web/src/components/leads/call-panel.tsx`, `apps/mobile/src/components/lead-call.tsx`, tests `packages/db/test/tap-to-call.test.ts`. Table `lead_calls`; the latest call is copied onto `leads.call_*`. Any new place that shows a lead's name, phone or note must go through `maskLead` / `maskLeadNames`.
 

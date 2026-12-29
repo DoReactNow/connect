@@ -14,7 +14,7 @@ import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { eraseOverdueDeletions } from "@connect/db/people";
 import { installServerErrorReporting, pruneClientErrors } from "@connect/db/client-errors";
-import { buildSyncRequest, processCallTimers, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
+import { buildSyncRequest, escalateHandOffs, processCallTimers, processDueLeads, processFollowUps, processReplyWarnings, queueAiTexts, recordSyncResult, runAiTexts, signedHeaders, type Effects } from "@connect/db/leads";
 import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 import { publicRequest, type PublicResponse } from "@connect/shared/net";
@@ -165,6 +165,23 @@ leadsWorker.on("failed", (job, err) => {
 void leadsQueue.upsertJobScheduler("leads-tick", { every: 30_000 }, { name: "tick", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 void leadsQueue.upsertJobScheduler("lead-call-timers", { every: 10_000 }, { name: "call-timers", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+
+// ---------- AI texts: who needs one now, write and send it, hand-offs nobody took ----------
+const textsQueue = new Queue(QueueName.LeadTexts, { connection });
+const textsWorker = new Worker(
+  QueueName.LeadTexts,
+  async () => {
+    await runEffects(await queueAiTexts(db));
+    await runEffects(await escalateHandOffs(db));
+    const r = await runAiTexts(db);
+    await runEffects(r);
+    if (r.sent || r.failed) console.log(`[worker] AI texts: ${r.sent} sent, ${r.failed} failed`);
+    return { sent: r.sent, failed: r.failed };
+  },
+  { connection, concurrency: 4 }, // runs overlap safely: each text is claimed once
+);
+textsWorker.on("failed", (_job, err) => logError("worker", "AI texts run failed", err));
+void textsQueue.upsertJobScheduler("ai-texts", { every: 5_000 }, { name: "run", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 // ---------- Chat: link previews + "missed mentions" emails ----------
 const chatQueue = new Queue(QueueName.Chat, { connection });
@@ -335,6 +352,7 @@ const shutdown = async () => {
   await integrationsWorker.close();
   await chatWorker.close();
   await leadsWorker.close();
+  await textsWorker.close(true); // may be waiting for a website; a text cut off here is picked up again
   await worker.close();
   await deviceRedis.quit();
   await connection.quit();

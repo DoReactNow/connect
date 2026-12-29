@@ -150,6 +150,7 @@ export const QueueName = {
   Notifications: "notifications",
   Chat: "chat", // "unfurl" (link previews), "digest" (missed-mention emails)
   Leads: "leads", // "sync" jobs (push a lead back to its site) + the 30 s "tick" (reply limits, follow-ups)
+  LeadTexts: "lead-texts", // AI texts, every 5 s; own queue because a website can take a minute to write one
   Integrations: "integrations", // Phase 6: "deliver" (outgoing webhooks, every 15 s) + "invoices" (daily GST invoices)
 } as const;
 

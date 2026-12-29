@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Keyboard, Linking, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
 import { LeadCallPanel, type LeadCall } from "@/components/lead-call";
+import { LeadTextsPanel, type LeadTexts } from "@/components/lead-texts";
 import { LeadTimerPill } from "@/components/lead-timer";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
@@ -28,11 +29,12 @@ type Detail = {
   events: { id: string; type: string; at: string; actor: string | null; actorName: string | null; data: Record<string, unknown> | null }[];
   members: AssignableMember[];
   call?: LeadCall | null; // tap to call (null = switched off, or the customer already has a reply)
+  texts?: LeadTexts | null; // text chat (null = texting is off for this website)
   canEdit: boolean;
   canManage: boolean;
 };
 const STATUSES: [string, TKey, Tone][] = [["new", "leads.status.new", "brand"], ["contacted", "leads.status.contacted", "info"], ["quoted", "leads.status.quoted", "warning"], ["won", "leads.status.won", "success"], ["lost", "leads.status.lost", "danger"]];
-const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "call", "status", "note", "missed", "follow_up", "synced", "site_update"];
+const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "call", "text", "status", "note", "missed", "follow_up", "synced", "site_update"];
 
 /**
  * Lead detail (design MLead): site badge + customer name, reply timer and status side by side, Part / Vehicle /
@@ -225,6 +227,7 @@ export default function LeadDetail() {
           {data.call ? (
             <LeadCallPanel call={data.call} phone={lead.phone} canEdit={data.canEdit} busy={busy} onStart={(incoming) => void act(() => rpc("lead.callStart", id, incoming))} onAnswer={(a) => void act(() => rpc("lead.callAnswer", id, a))} onDial={() => lead.phone && void callNumber(lead.phone, afterCall)} />
           ) : null}
+          {data.texts ? <LeadTextsPanel key={id} leadId={id} texts={data.texts} canEdit={data.canEdit} fmt={fmt} onChanged={reload} /> : null}
           {data.canEdit && timerRunning && !data.call ? (
             <View style={{ marginTop: 10, gap: 8 }}>
               <T size={13} tone="text2">{t("lead.replyQuick")}</T>

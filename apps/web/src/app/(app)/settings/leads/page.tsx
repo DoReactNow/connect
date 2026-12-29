@@ -45,7 +45,7 @@ export default async function LeadSettingsPage() {
         <fieldset className="flex flex-col gap-2">
           <legend className={h}>Tap to call</legend>
           <label className={label}><input className={box} type="checkbox" name="tapToCall" defaultChecked={Boolean(s.tapToCallSince)} />Hide a new customer’s number until the agent taps Call customer</label>
-          <p className="text-[13px] text-text2">The tap shows the number and starts a timer. The agent then taps how the call went. Owners and admins always see the number. JD Connect doesn’t text customers.</p>
+          <p className="text-[13px] text-text2">The tap shows the number and starts a timer. The agent then taps how the call went. Owners and admins always see the number.</p>
           {([
             ["callTapSeconds", "Call a new lead within", s.callTapSeconds, 10, 600, "seconds"],
             ["callMinutes", "Timer after the tap", s.callMinutes, 2, 60, "minutes"],
@@ -62,13 +62,29 @@ export default async function LeadSettingsPage() {
         </fieldset>
 
         <fieldset className="flex flex-col gap-2">
+          <legend className={h}>AI texts</legend>
+          <label className={label}><input className={box} type="checkbox" name="aiTexts" defaultChecked={Boolean(s.aiTextsSince)} />Let each website’s AI text customers nobody has answered</label>
+          <p className="text-[13px] text-text2">She texts when nobody taps Call customer in time, when a call isn’t answered, and when the customer texts back. Discounts, test reports and orders go to the agent. Choose the websites in <a href="/settings/lead-sources" className="font-semibold text-brand-text">Lead sources</a>.</p>
+          <label className="flex flex-wrap items-center gap-2 text-[14px]">
+            Text a new lead after
+            <input type="number" name="aiWaitSeconds" min={15} max={900} defaultValue={s.aiWaitSeconds} className={`${fieldBase} h-9 w-[80px]`} />
+            seconds
+          </label>
+          <label className="flex flex-col gap-1 text-[14px]">
+            Test phone numbers
+            <textarea name="aiTestPhones" rows={2} defaultValue={s.aiTestPhones.join("\n")} placeholder="(614) 555-0187" className={`${fieldBase} max-w-[320px] py-2`} />
+          </label>
+          <p className="text-[12px] text-muted">One per line. A website set to Test texts only these numbers.</p>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2">
           <legend className={h}>Reply time limit</legend>
           <label className="flex flex-wrap items-center gap-2 text-[14px]">
             First reply within
             <input type="number" name="replyLimitMinutes" min={1} max={240} defaultValue={s.replyLimitMinutes} className={`${fieldBase} h-9 w-[80px]`} />
             minutes
           </label>
-          <p className="text-[13px] text-text2">A reply is a staff text or a logged call (automatic texts don’t count). The timer starts when the lead arrives, assigned or not.</p>
+          <p className="text-[13px] text-text2">A reply is a staff text or a logged call (automatic and AI texts don’t count). The timer starts when the lead arrives, assigned or not.</p>
           <div className="mt-1 text-[13px] font-semibold">Leads with a timer</div>
           <div className="flex flex-wrap gap-3">
             {Object.entries(KIND_LABEL).map(([k, l]) => (
