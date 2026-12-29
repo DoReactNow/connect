@@ -14,7 +14,9 @@ Connect decides **when**. Each website writes and sends **its own** texts, from 
 - The agent taps "No answer", or the call timer runs out with no update.
 - The customer texts: at once; when a person has already replied, only after 2 minutes without a human answer.
 
-She never texts during a running call timer, a wrong number, an order or checkout, won or lost leads, test leads, leads from before she was switched on, or a customer an agent switched her off for. If an agent taps Call or texts while she is writing, her text is dropped. Outside 8 AM to 8 PM customer time she only answers someone who wrote or asked in the last 30 minutes. At most 25 texts per lead per day.
+She never texts during a running call timer, a wrong number, an order or checkout, won or lost leads, test leads, leads from before she was switched on, or a customer an agent switched her off for. If an agent taps Call or texts while she is writing, her text is dropped. Outside 8 AM to 8 PM customer time she only answers someone who wrote or asked in the last 30 minutes. At most 15 texts per lead per day.
+
+**While tap to call is off** nobody can tell whether an agent is on the phone. A lead assigned to an agent is then left to them for the reply limit (15 min), counted from the request or the customer's last text; only after that does she step in. A lead with nobody assigned (off shift) gets her text after 30 s.
 
 **Her text is not a reply.** The reply limit keeps running and the number stays hidden, so a person still calls.
 

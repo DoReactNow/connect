@@ -33,7 +33,7 @@ export const MAX_TEXT = 1000;
 const PERSON_FIRST_SECONDS = 120;
 const ESCALATE_MINUTES = 5;
 /** Two machines answering each other must stop. */
-export const MAX_AI_TEXTS_PER_DAY = 25;
+export const MAX_AI_TEXTS_PER_DAY = 15;
 const WRITING_TIMEOUT_MS = 3 * 60_000;
 const MAX_ATTEMPTS = 3;
 
@@ -113,6 +113,16 @@ export function textingBlocked(lead: Pick<Lead, "receivedAt" | "lastCustomerText
 
 // ───────────── when to text ─────────────
 
+/**
+ * With tap to call off, nobody can tell whether the agent is on the phone with their customer right now. So a lead that
+ * is with an agent is left to them for the reply limit, counted from the request or from the customer's last text.
+ */
+const maybeOnPhone = (settings: { tapToCallSince: Date | null; replyLimitMinutes: number }, lead: Pick<Lead, "assignedTo" | "receivedAt" | "lastCustomerTextAt">, reason: string, now: Date) => {
+  if (settings.tapToCallSince || !lead.assignedTo) return false;
+  const since = reason === "customer_text" ? lead.lastCustomerTextAt ?? lead.receivedAt : lead.receivedAt;
+  return now.getTime() < since.getTime() + settings.replyLimitMinutes * 60_000;
+};
+
 /** A newer event replaces whatever was waiting. A text that is being sent is left alone. */
 async function requestText(db: DbLike, lead: Pick<Lead, "id" | "organizationId">, reason: schema.AiTextReason, now: Date) {
   await dropAiText(db, lead.id);
@@ -127,19 +137,22 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
   let queued = 0;
   await db.transaction(async (tx) => {
     const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
-    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col})`;
+    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and (d.status <> 'dropped' or ${S.tapToCallSince} is not null))`;
+    const agentsOwn = sql`(${S.tapToCallSince} is null and ${L.assignedTo} is not null)`; // see maybeOnPhone
+    const limit = sql`make_interval(mins => ${S.replyLimitMinutes})`;
     const onCall = sql`coalesce(${L.callDueAt} > ${at}, false)`;
     const from = sql`greatest(${S.aiTextsSince}, ${W.aiSince})`; // switching her on never texts yesterday's customers
     const personTexted = sql`coalesce(${L.lastStaffTextAt} >= ${L.lastCustomerTextAt}, false)`;
     // A person already works with them: that person gets two minutes to answer first
-    const wait = sql`make_interval(secs => case when ${L.firstReplyAt} is null then 0 else ${PERSON_FIRST_SECONDS} end)`;
+    const wait = sql`case when ${agentsOwn} then ${limit} else make_interval(secs => case when ${L.firstReplyAt} is null then 0 else ${PERSON_FIRST_SECONDS} end) end`;
     const reason = sql<schema.AiTextReason | null>`case
       when ${onCall} then null
       when ${L.lastCustomerTextAt} >= ${from} and ${L.lastCustomerTextAt} + ${wait} <= ${at} and not ${personTexted} and ${noneSince(L.lastCustomerTextAt)} then 'customer_text'
       when ${L.firstReplyAt} is not null or ${L.status} <> 'new' or ${L.receivedAt} < ${from} then null
       when ${L.callOutcome} = 'no_answer' and ${noneSince(L.callStartedAt)} then 'no_answer'
       when ${L.callDueAt} <= ${at} and ${noneSince(L.callDueAt)} then 'ran_out'
-      when ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
+      when ${agentsOwn} and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + ${limit} <= ${at} and ${noneSince(L.receivedAt)} then 'ran_out'
+      when not ${agentsOwn} and ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
       end`;
     const due = await tx
       .select({ id: L.id, organizationId: L.organizationId, reason })
@@ -218,7 +231,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const settings = fresh && (await getLeadSettings(tx, fresh.organizationId));
           const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
           const at = clock();
-          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !textingBlocked(fresh, at);
+          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && !textingBlocked(fresh, at);
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
           const [saved] = await tx.update(D).set({ status, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
           if (saved && status === "sent") await handOver(tx, fx, fresh!, w.handOff!);
@@ -296,7 +309,7 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
   // She answers right away unless a person is already working with them; then that person should know
   const settings = await getLeadSettings(db, lead.organizationId);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
-  const hers = !lead.firstReplyAt && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
+  const hers = !lead.firstReplyAt && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
   if (lead.assignedTo && !lead.test && source.aiMode !== "off" && !hers) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
   return updated as Lead;
 }

@@ -64,7 +64,7 @@ export default async function LeadSettingsPage() {
         <fieldset className="flex flex-col gap-2">
           <legend className={h}>AI texts</legend>
           <label className={label}><input className={box} type="checkbox" name="aiTexts" defaultChecked={Boolean(s.aiTextsSince)} />Let each website’s AI text customers nobody has answered</label>
-          <p className="text-[13px] text-text2">She texts when nobody taps Call customer in time, when a call isn’t answered, and when the customer texts back. Discounts, test reports and orders go to the agent. Choose the websites in <a href="/settings/lead-sources" className="font-semibold text-brand-text">Lead sources</a>.</p>
+          <p className="text-[13px] text-text2">She texts when nobody taps Call customer in time, when a call isn’t answered, and when the customer texts back. While tap to call is off, she can’t tell if an agent is on the phone, so she leaves an agent’s lead alone until the reply limit has passed; leads with nobody assigned get a text right away. Discounts, test reports and orders go to the agent. Choose the websites in <a href="/settings/lead-sources" className="font-semibold text-brand-text">Lead sources</a>.</p>
           <label className="flex flex-wrap items-center gap-2 text-[14px]">
             Text a new lead after
             <input type="number" name="aiWaitSeconds" min={15} max={900} defaultValue={s.aiWaitSeconds} className={`${fieldBase} h-9 w-[80px]`} />

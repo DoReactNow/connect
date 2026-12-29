@@ -255,3 +255,52 @@ test("hours, pause and the website's own message event", async () => {
   assert.equal((await fresh(l.id)).lastCustomerTextAt?.getTime(), at(90).getTime());
   assert.equal(textsUrl(src), "https://junkyardgold.com/api/connect/texts");
 });
+
+test("tap to call off: an agent may be on the phone, so their lead is theirs for the reply limit; a lead with nobody gets a text at once", async () => {
+  await db.update(schema.leadSettings).set({ tapToCallSince: null }).where(eq(schema.leadSettings.organizationId, ORG));
+  try {
+    const l = await newLead();
+    await tick(60);
+    await tick(14 * 60);
+    assert.equal(hits.length, 0, "Ravi may be talking to them");
+    await tick(15 * 60 + 1);
+    await tick(16 * 60);
+    assert.deepEqual(hits.filter((h) => h.event === "text.write").map((h) => h.body.reason), ["ran_out"]);
+    assert.equal(sends().length, 1);
+
+    // The customer writes back: the agent is told at once, and she answers only if nobody has by the limit
+    await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(17 * 60) }));
+    assert.ok((await alerts(l.id)).some(([who, title]) => who === ravi && title.startsWith("Customer texted")));
+    await tick(31 * 60);
+    assert.equal(sends().length, 1);
+    await tick(32 * 60 + 1);
+    assert.equal(sends().length, 2);
+    assert.equal(hits.filter((h) => h.event === "text.write").at(-1)!.body.reason, "customer_text");
+
+    const answered = await newLead();
+    await db.update(schema.leads).set({ firstReplyAt: at(300), status: "contacted" }).where(eq(schema.leads.id, answered.id));
+    await tick(20 * 60);
+    assert.equal(hits.length, 0);
+
+    const nobodys = await newLead({ assignedTo: null, assignedAt: null });
+    await tick(31);
+    assert.equal(hits[0]!.body.reason, "no_tap");
+    assert.equal(sends().length, 1);
+    await lock(nobodys.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(60) }));
+    await tick(62);
+    assert.equal(sends().length, 2);
+
+    // Given to an agent while she was writing: dropped, and the agent still has the limit
+    const taken = await newLead({ assignedTo: null, assignedAt: null });
+    reply = async (h) => {
+      if (h.event === "text.write" && !(await fresh(taken.id)).assignedTo) await db.update(schema.leads).set({ assignedTo: ravi }).where(eq(schema.leads.id, taken.id));
+      return { json: { ok: true, text: "Hello" } };
+    };
+    await tick(31);
+    assert.equal(sends().length, 0);
+    await tick(15 * 60 + 1);
+    assert.equal(sends().length, 1);
+  } finally {
+    await db.update(schema.leadSettings).set({ tapToCallSince: at(-3600) }).where(eq(schema.leadSettings.organizationId, ORG));
+  }
+});
