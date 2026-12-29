@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, sql } from "drizzle-orm";
 import { schema, type Tx } from "@connect/db";
-import { currentOrLastShift, leadScopeWhere, leadWonByHandSql, leadWonSql, type LeadScope, type LeadSettings, zonedTimeToUtc } from "@connect/db/leads";
+import { currentOrLastShift, leadScopeWhere, leadWonByHandSql, leadWonSql, maskLeadNames, type LeadScope, type LeadSettings, zonedTimeToUtc } from "@connect/db/leads";
 import { filterWhere, type LeadFilters } from "./leads";
 
 export const RANGES = { shift: "Tonight’s shift", week: "Last 7 days", month: "Last 30 days", quarter: "Last 90 days", year: "Last 12 months", all: "All time" } as const;
@@ -102,6 +102,8 @@ export async function leadStats(tx: Tx, period: Period, settings: LeadSettings, 
       id: schema.leads.id,
       number: schema.leads.number,
       name: schema.leads.name,
+      firstReplyAt: schema.leads.firstReplyAt,
+      callBy: schema.leads.callBy,
       vehicle: schema.leads.vehicle,
       partType: schema.leads.partType,
       short: schema.leadSources.short,
@@ -158,7 +160,50 @@ export async function leadStats(tx: Tx, period: Period, settings: LeadSettings, 
   for (const r of sold)
     if (!people.some((p) => p.userId === r.userId))
       people.push({ userId: r.userId, name: r.name, assigned: 0, missed: 0, quoted: 0, converted: 0, median: null, ...sum(sold.filter((x) => x.userId === r.userId)) });
-  return { window: w, totals: { ...totals!, ...sum(sold) }, bySource: sites, byPerson: people, pastLimit, sources };
+  return { calls: await callStats(tx, settings, scope, filters, w), window: w, totals: { ...totals!, ...sum(sold) }, bySource: sites, byPerson: people, pastLimit: maskLeadNames(scope, pastLimit), sources };
+}
+
+/**
+ * Tap to call, per person who tapped (or was given a lead and never tapped). Only leads that came in after it was switched
+ * on count as "not tapped". null = switched off.
+ */
+async function callStats(tx: Tx, settings: LeadSettings, scope: LeadScope, filters: LeadFilters, w: { start: Date; end: Date }) {
+  const since = settings.tapToCallSince;
+  if (!since) return null;
+  const C = schema.leadCalls, L = schema.leads;
+  const live = and(leadScopeWhere(scope), ...filterWhere(filters, settings.timezone || "Asia/Kolkata"), eq(L.test, false), isNull(L.deletedAt));
+  const person = sql<string>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`;
+  const outcome = (o: string) => cnt(sql`${C.outcome} = ${o}`);
+  const taps = await tx
+    .select({
+      userId: C.userId,
+      name: person,
+      leads: sql<number>`count(distinct ${C.leadId})`.mapWith(Number),
+      wait: sql<number | null>`percentile_cont(0.5) within group (order by ${C.waitedSeconds}) filter (where ${C.waitedSeconds} is not null)`.mapWith((v) => (v == null ? null : Number(v))),
+      inTime: cnt(sql`${C.waitedSeconds} <= ${settings.callTapSeconds}`),
+      timed: cnt(sql`${C.waitedSeconds} is not null`),
+      spoke: outcome("spoke"),
+      noAnswer: outcome("no_answer"),
+      wrong: outcome("wrong_number"),
+      extended: sql<number>`coalesce(sum(${C.extensions}), 0)`.mapWith(Number),
+      ranOut: cnt(sql`${C.ranOut} > 0`),
+      sales: sql<number>`count(distinct ${C.leadId}) filter (where ${leadWonSql()})`.mapWith(Number),
+    })
+    .from(C)
+    .innerJoin(L, eq(L.id, C.leadId))
+    .innerJoin(schema.users, eq(schema.users.id, C.userId))
+    .where(and(live, gte(C.startedAt, w.start), lte(C.startedAt, w.end)))
+    .groupBy(C.userId, schema.users.name, schema.users.email);
+  const never = await tx
+    .select({ userId: schema.users.id, name: person, n: sql<number>`count(*)`.mapWith(Number) })
+    .from(L)
+    .innerJoin(schema.users, eq(schema.users.id, L.assignedTo))
+    .where(and(live, gte(L.receivedAt, since > w.start ? since : w.start), lte(L.receivedAt, w.end), sql`not exists (select 1 from lead_calls lc where lc.lead_id = ${L.id} and lc.user_id = ${L.assignedTo})`))
+    .groupBy(schema.users.id, schema.users.name, schema.users.email);
+  const rows = taps.map((t) => ({ ...t, notTapped: never.find((n) => n.userId === t.userId)?.n ?? 0 }));
+  for (const n of never)
+    if (!rows.some((r) => r.userId === n.userId)) rows.push({ userId: n.userId, name: n.name, leads: 0, wait: null, inTime: 0, timed: 0, spoke: 0, noAnswer: 0, wrong: 0, extended: 0, ranOut: 0, sales: 0, notTapped: n.n });
+  return { tapSeconds: settings.callTapSeconds, people: rows.sort((a, b) => b.leads - a.leads || a.name.localeCompare(b.name)) };
 }
 
 /** $12,345 — revenue on the dashboard is in US dollars, like the CRM. */

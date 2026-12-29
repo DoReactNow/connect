@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, assignLead, canSeeLead, markLeadRead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, syncFollowUpTask, type Effects } from "@connect/db/leads";
+import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, closeCallAsAnswered, markLeadRead, getLeadForUpdate, markReplied, newEffects, setStatusFromConnect, startCall, syncFollowUpTask, type Effects } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -29,7 +29,8 @@ async function withLead(leadId: string, needManage: boolean, fn: (args: { fx: Ef
       revalidatePath("/leads");
     }
     return result;
-  } catch {
+  } catch (e) {
+    if (e instanceof CallError) return { ok: false, error: e.message };
     return { ok: false, error: "Something went wrong — try again" };
   }
 }
@@ -55,6 +56,7 @@ export async function updateLeadAction(leadId: string, input: { status?: string;
     if (contacts && !lead.assignedTo) current = await assignLead(tx, fx, current, actor.userId, { userId: actor.userId, label: actor.label, reason: "self" });
     if (input.status && input.status !== lead.status) {
       if (!LEAD_STATUSES.includes(input.status as LeadStatus)) throw new Error("bad status");
+      if (input.status !== "new") current = await closeCallAsAnswered(tx, fx, current); // tap to call: a new status answers the call
       current = await setStatusFromConnect(tx, fx, current, input.status as LeadStatus, actor);
       if (input.status === "won" || input.status === "lost") await syncFollowUpTask(tx, fx, current.id, { id: actor.userId, label: actor.label });
       // Contacting the customer from Connect counts as the first reply.
@@ -85,8 +87,24 @@ export async function logReplyAction(leadId: string, channel: "call" | "sms"): P
   return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
     const label = ctx.user.name || ctx.user.email;
     const base = lead.assignedTo ? lead : await assignLead(tx, fx, lead, ctx.user.id, { userId: ctx.user.id, label, reason: "self" });
-    let current = await markReplied(tx, fx, base, { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
+    let current = await markReplied(tx, fx, await closeCallAsAnswered(tx, fx, base), { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
     if (current.status === "new") current = await setStatusFromConnect(tx, fx, current, "contacted", { userId: ctx.user.id, label });
+  });
+}
+
+/** Tap to call: "Call customer" (or "They called us") shows the number and starts the timer. */
+export async function startCallAction(leadId: string, incoming = false): Promise<Result> {
+  return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
+    await startCall(tx, fx, lead, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email }, { incoming: incoming === true });
+  });
+}
+
+/** Tap to call: still talking / spoke to them / no answer / wrong number. */
+export async function answerCallAction(leadId: string, answer: string): Promise<Result> {
+  const a = CALL_ANSWERS.find((x) => x === answer);
+  if (!a) return { ok: false, error: "Unknown answer" };
+  return withLead(leadId, false, async ({ fx, lead, ctx, tx }) => {
+    await answerCall(tx, fx, lead, a, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email });
   });
 }
 

@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
 import type { Tx } from "../leads/core";
+import { hidePhoneName } from "../leads/access";
 import { zonedParts } from "../leads/shift";
 import { createTask, newTaskEffects, notifyTask, runAutomations, taskKey, taskPrefix, updateTask, type Actor, type Task, type TaskEffects } from "./core";
 
@@ -92,7 +93,10 @@ export async function syncLeadFollowUpTask(tx: Tx, fx: TaskEffects, leadId: stri
     return;
   }
   const source = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
-  const title = `Follow up: ${lead.name || "customer"} (${source?.short ?? "lead"})`;
+  // Tap to call: a customer nobody has reached yet keeps their number on the lead, behind the button
+  const settings = await tx.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, lead.organizationId), columns: { tapToCallSince: true } });
+  const hide = Boolean(settings?.tapToCallSince) && !lead.firstReplyAt;
+  const title = `Follow up: ${(hide ? hidePhoneName(lead.name) : lead.name) || "customer"} (${source?.short ?? "lead"})`;
   const assignees = lead.assignedTo ? [lead.assignedTo] : [];
   if (existing) {
     await updateTask(tx, fx, existing, actor, { title, dueAt: lead.followUpAt, assigneeIds: assignees });
@@ -103,7 +107,7 @@ export async function syncLeadFollowUpTask(tx: Tx, fx: TaskEffects, leadId: stri
     [project] = await tx.insert(schema.projects).values({ organizationId: lead.organizationId, name: "Lead follow-ups", description: "Created automatically from lead follow-up dates. Private: each agent sees only their own follow-ups (like leads); owners, admins and managers see all.", color: "#0E64AD", visibility: "private" }).returning();
   await createTask(tx, fx, lead.organizationId, actor, {
     title,
-    description: `${[lead.partType, lead.vehicle].filter(Boolean).join(" · ")}${lead.phone ? `\nPhone: ${lead.phone}` : ""}\nLead: /leads?id=${lead.id}`,
+    description: `${[lead.partType, lead.vehicle].filter(Boolean).join(" · ")}${lead.phone && !hide ? `\nPhone: ${lead.phone}` : ""}\nLead: /leads?id=${lead.id}`,
     projectId: project!.id,
     assigneeIds: assignees,
     dueAt: lead.followUpAt,

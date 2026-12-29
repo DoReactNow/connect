@@ -27,7 +27,7 @@ export async function GET(req: Request) {
         number: schema.leads.number, ref: schema.leads.ref, site: schema.leadSources.name, kind: schema.leads.kind, status: schema.leads.status,
         name: schema.leads.name, phone: schema.leads.phone, email: schema.leads.email, part: schema.leads.partType, vehicle: schema.leads.vehicle,
         state: schema.leads.state, assignedTo: schema.users.name, assigneeId: schema.leads.assignedTo, receivedAt: schema.leads.receivedAt, firstReplyAt: schema.leads.firstReplyAt,
-        firstReplyBy: schema.leads.firstReplyBy, missedLimit: schema.leads.missCount, sold: sql<boolean>`${leadWonSql()}`, revenue: sql<number>`${leadRevenueSql()}`.mapWith(Number),
+        callBy: schema.leads.callBy, firstReplyBy: schema.leads.firstReplyBy, missedLimit: schema.leads.missCount, sold: sql<boolean>`${leadWonSql()}`, revenue: sql<number>`${leadRevenueSql()}`.mapWith(Number),
       })
       .from(schema.leads)
       .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))

@@ -5,6 +5,7 @@ import { Alert, FlatList, Pressable, RefreshControl, ScrollView, TextInput, View
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ChartIcon } from "@/components/insights/bits";
 import { OrgBadge, SiteBadge } from "@/components/kit";
+import { LeadCallTimer } from "@/components/lead-call";
 import { LeadTimer } from "@/components/lead-timer";
 import { Empty, ListSkeleton, Screen, T } from "@/components/ui";
 import { Spacing } from "@/constants/theme";
@@ -18,7 +19,7 @@ import { Icon } from "@/components/icon";
 import { useT } from "@/lib/i18n";
 import { t as tr } from "@/lib/i18n/core";
 
-type Lead = { id: string; number: number; name: string | null; state: string | null; partType: string | null; vehicle: string | null; kind: string; status: string; timed: boolean; receivedAt: string; replyDueAt: string | null; firstReplyAt: string | null; sourceShort: string; assignee: string | null; unread?: boolean };
+type Lead = { id: string; number: number; name: string | null; state: string | null; partType: string | null; vehicle: string | null; kind: string; status: string; timed: boolean; receivedAt: string; replyDueAt: string | null; firstReplyAt: string | null; callDueAt?: string | null; sourceShort: string; assignee: string | null; unread?: boolean };
 type Counts = { new?: number; open: number; unassigned: number; late: number; mine: number; won: number };
 const STATUSES = ["new", "contacted", "quoted", "won", "lost"];
 /** "New" / "Contacted"… in the person's language (an unknown status as it is). */
@@ -131,7 +132,7 @@ export default function Leads() {
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
                 <SiteBadge short={item.sourceShort} />
                 <T weight="700" tone={item.unread ? "text" : undefined} size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || t("leads.customer")}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
-                {item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
+                {item.callDueAt ? <LeadCallTimer dueAt={item.callDueAt} /> : item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
                   <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>
                     <T size={12} weight="600" style={{ color: (statusTone[item.status] ?? [c.hover, c.text2])[1] }}>{leadStatusLabel(item.status)}</T>
                   </View>

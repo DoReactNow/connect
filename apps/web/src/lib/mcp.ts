@@ -7,7 +7,7 @@ import { leadLabel } from "@connect/db/leads";
 import { memberAccess } from "@connect/db/people";
 import { TASK_PRIORITIES, TASK_STATUSES, type ApiScope, type TaskPriority, type TaskStatus } from "@connect/db/schema";
 import { createTask, findTask, getTaskForUpdate, listTasks, newTaskEffects, setStatus, taskPrefix, viewerFor, type Viewer } from "@connect/db/tasks";
-import { leadScopeOf, leadScopeWhere, maskLead, type LeadScope } from "@connect/db/leads";
+import { leadScopeOf, leadScopeWhere, maskLead, maskLeadNames, type LeadScope } from "@connect/db/leads";
 
 /**
  * Connect's MCP tools (R2-9) — what an AI assistant (Claude, ChatGPT…) can do with an organisation API key.
@@ -300,7 +300,7 @@ export const TOOLS: Tool[] = [
         .orderBy(desc(schema.leads.receivedAt))
         .limit(n(a.limit, 25, 1, 100));
       const nm = await names(c, rows.map((l) => l.assignedTo));
-      return { leads: rows.map((l) => ({ id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: l.name, part: l.partType, vehicle: l.vehicle, state: l.state, assignedTo: l.assignedTo ? nm.get(l.assignedTo) ?? null : null, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt })) };
+      return { leads: maskLeadNames(c.owner.leadScope, rows).map((l) => ({ id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: l.name, part: l.partType, vehicle: l.vehicle, state: l.state, assignedTo: l.assignedTo ? nm.get(l.assignedTo) ?? null : null, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt })) };
     },
   },
   {
@@ -323,8 +323,8 @@ export const TOOLS: Tool[] = [
       const m = maskLead(c.owner.leadScope, l);
       return {
         lead: {
-          id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: l.name, phone: m.phone, email: m.email, part: l.partType, vehicle: l.vehicle, vin: l.vin,
-          zip: l.zip, city: l.city, state: l.state, message: l.message, assignedTo: l.assignedTo ? nm.get(l.assignedTo) ?? null : null, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt,
+          id: l.id, label: leadLabel(l), status: l.status, kind: l.kind, name: m.name, phone: m.phone, email: m.email, part: l.partType, vehicle: l.vehicle, vin: l.vin,
+          zip: l.zip, city: l.city, state: l.state, message: m.message, assignedTo: l.assignedTo ? nm.get(l.assignedTo) ?? null : null, receivedAt: l.receivedAt, firstReplyAt: l.firstReplyAt,
         },
         history: events.map((e) => ({ type: e.type, by: e.actorUserId ? nm.get(e.actorUserId) ?? e.actorLabel : e.actorLabel, at: e.createdAt })),
       };

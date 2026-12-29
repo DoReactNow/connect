@@ -9,7 +9,7 @@ import { useT } from "@/lib/i18n/client";
 
 const STATUSES = ["new", "contacted", "quoted", "won", "lost"] as const;
 
-function useAction() {
+export function useAction() {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);

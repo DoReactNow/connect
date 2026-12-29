@@ -71,6 +71,8 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   // leads
   "lead.update": leads.updateLeadAction,
   "lead.logReply": leads.logReplyAction,
+  "lead.callStart": leads.startCallAction, // (leadId, incoming?) tap to call: shows the number, starts the timer
+  "lead.callAnswer": leads.answerCallAction, // (leadId, "still_talking" | "spoke" | "no_answer" | "wrong_number")
   "lead.assign": leads.assignLeadAction,
   "lead.availability": leads.setAvailabilityAction,
   // tasks

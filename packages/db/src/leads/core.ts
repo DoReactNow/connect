@@ -8,7 +8,7 @@ import * as schema from "../schema/index";
 import type { Db } from "../index";
 import { isOnShift } from "./shift";
 import { takesLeads } from "../people/status";
-import { filterCanSee } from "./access";
+import { filterCanSee, hidePhones } from "./access";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type DbLike = Db | Tx;
@@ -72,6 +72,9 @@ export async function createNotification(
   db: DbLike,
   n: { organizationId: string; userId: string; kind: string; title: string; body?: string | null; url?: string | null; priority?: "low" | "normal" | "high"; actorId?: string | null },
 ): Promise<string> {
+  // Tap to call: a text lead is often named after its phone number, so alerts must not give it away
+  const s = n.kind.startsWith("lead.") ? await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, n.organizationId), columns: { tapToCallSince: true } }) : null;
+  if (s?.tapToCallSince) n = { ...n, title: hidePhones(n.title), body: n.body && hidePhones(n.body) };
   const [row] = await db
     .insert(schema.notifications)
     .values({ ...n, priority: n.priority ?? "normal" })
@@ -185,9 +188,12 @@ export async function assignLead(
   if (lead.assignedTo === userId) return lead;
   const [updated] = await db
     .update(schema.leads)
-    .set({ assignedTo: userId, assignedAt: userId ? new Date() : null })
+    .set({ assignedTo: userId, assignedAt: userId ? new Date() : null, callBy: null, callStartedAt: null, callDueAt: null, callOutcome: null })
     .where(eq(schema.leads.id, lead.id))
     .returning();
+  // Tap to call: a call still open ends here, and the new person taps for themselves
+  if (lead.callDueAt)
+    await db.update(schema.leadCalls).set({ outcome: "moved", endedAt: new Date() }).where(and(eq(schema.leadCalls.leadId, lead.id), isNull(schema.leadCalls.endedAt)));
   const toName = await displayName(db, userId);
   await addEvent(db, lead, userId ? "assigned" : "unassigned", {
     actorUserId: actor.userId,

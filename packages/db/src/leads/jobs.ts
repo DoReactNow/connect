@@ -23,6 +23,9 @@ import {
 
 const CLOSED = ["won", "lost"] as const;
 
+/** Tap to call: nobody is on the phone with this customer right now. The reply limit waits for the call to end. */
+const notOnCall = (now: Date) => or(isNull(schema.leads.callDueAt), lte(schema.leads.callDueAt, now));
+
 /** Leads past their reply limit. Safe to run from several workers (row locks, skip locked). */
 export async function processDueLeads(db: Db, now = new Date()): Promise<Effects & { processed: number }> {
   const fx = newEffects();
@@ -37,6 +40,7 @@ export async function processDueLeads(db: Db, now = new Date()): Promise<Effects
           isNull(schema.leads.firstReplyAt),
           isNull(schema.leads.deletedAt),
           lte(schema.leads.nextMissCheckAt, now),
+          notOnCall(now),
           notInArray(schema.leads.status, [...CLOSED]),
         ),
       )
@@ -127,6 +131,7 @@ export async function processReplyWarnings(db: Db, now = new Date()): Promise<Ef
           isNull(schema.leads.deletedAt),
           isNotNull(schema.leads.assignedTo),
           gt(schema.leads.nextMissCheckAt, now),
+          notOnCall(now),
           lte(schema.leads.nextMissCheckAt, soon),
           or(isNull(schema.leads.warnedForAt), ne(schema.leads.warnedForAt, schema.leads.nextMissCheckAt)),
           notInArray(schema.leads.status, [...CLOSED]),

@@ -227,8 +227,8 @@ export async function collectExport(db: Db, job: ExportJob, appUrl: string, emit
           let out = "";
           for (const { l, source } of rows) {
             counts.leads++;
-            const c = maskLead(scope, { assignedTo: l.assignedTo, phone: l.phone, email: l.email });
-            out += csvRow([l.number, l.receivedAt, source ?? "", l.kind, l.status, l.name, c.phone, c.email, l.partType, l.vehicle, l.vin, l.zip, l.city, l.state, nameOf.get(l.assignedTo ?? "") ?? "", l.firstReplyAt, l.message]);
+            const c = maskLead(scope, l);
+            out += csvRow([l.number, l.receivedAt, source ?? "", l.kind, l.status, c.name, c.phone, c.email, l.partType, l.vehicle, l.vin, l.zip, l.city, l.state, nameOf.get(l.assignedTo ?? "") ?? "", l.firstReplyAt, c.message]);
           }
           yield out;
           if (rows.length < 2000) break;

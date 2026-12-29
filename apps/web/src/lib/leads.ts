@@ -2,7 +2,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, isAdminRole, isFeatureOn, schema, withOrg, type Tx } from "@connect/db";
-import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, leadsNeedingYou, maskLead, type LeadScope } from "@connect/db/leads";
+import { canSeeLead, getLeadSettings, isOnShift, leadScopeOf, leadScopeWhere, leadsNeedingYou, hidePhonesIn, maskLead, maskLeadNames, type LeadScope } from "@connect/db/leads";
 import { requireOrg } from "./session";
 import { fmtDateTime, type Clock } from "./time-format";
 
@@ -103,7 +103,7 @@ export async function leadCounts(tx: Tx, userId: string, scope: LeadScope, now =
 export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; scope: LeadScope; filters?: LeadFilters; limit?: number }) {
   const now = new Date();
   const conds: (SQL | undefined)[] = [viewFilter(opts.view, opts.userId, now, opts.scope), visibleTo(opts.scope), ...filterWhere(opts.filters ?? {})];
-  return tx
+  const rows = await tx
     .select({
       id: schema.leads.id,
       number: schema.leads.number,
@@ -117,6 +117,8 @@ export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; 
       receivedAt: schema.leads.receivedAt,
       replyDueAt: schema.leads.replyDueAt,
       firstReplyAt: schema.leads.firstReplyAt,
+      callBy: schema.leads.callBy,
+      callDueAt: schema.leads.callDueAt, // tap to call: set while a call needs an answer
       test: schema.leads.test,
       sourceShort: schema.leadSources.short,
       assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})`,
@@ -130,6 +132,7 @@ export async function listLeads(tx: Tx, opts: { view: LeadView; userId: string; 
     .where(and(...conds))
     .orderBy(desc(schema.leads.receivedAt))
     .limit(opts.limit ?? 150);
+  return maskLeadNames(opts.scope, rows);
 }
 export type LeadRow = Awaited<ReturnType<typeof listLeads>>[number];
 
@@ -153,7 +156,24 @@ export async function getLeadDetail(tx: Tx, id: string, scope: LeadScope) {
         .orderBy(desc(schema.leads.receivedAt))
         .limit(5)
     : [];
-  return { lead, source: source!, events, related };
+  const settings = await getLeadSettings(tx, raw.organizationId);
+  const waiting = !raw.firstReplyAt && raw.status !== "won" && raw.status !== "lost";
+  // Tap to call: what the call panel needs (web + phone app). null = switched off, or the customer already has a reply
+  const call =
+    settings.tapToCallSince && (waiting || raw.callDueAt)
+      ? {
+          waitingSince: raw.assignedAt && raw.assignedAt > raw.receivedAt ? raw.assignedAt : raw.receivedAt,
+          tapSeconds: settings.callTapSeconds,
+          extendMinutes: settings.callExtendMinutes,
+          startedAt: raw.callStartedAt,
+          dueAt: raw.callDueAt, // set while the call needs an answer
+          outcome: raw.callOutcome,
+          by: raw.callBy ? await tx.query.users.findFirst({ where: eq(schema.users.id, raw.callBy), columns: { name: true, email: true } }).then((u) => (u ? u.name || u.email : null)) : null,
+          mine: raw.callBy === scope.userId,
+          hidden: Boolean(lead.tapHidden),
+        }
+      : null;
+  return { lead, source: source!, events: lead.tapHidden ? hidePhonesIn(events) : events, related, call };
 }
 
 /** Members who can be assigned leads (not guests), with availability. */

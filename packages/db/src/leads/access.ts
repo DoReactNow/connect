@@ -29,6 +29,8 @@ export type LeadScope = {
   sourceIds: string[] | null;
   unassigned: boolean;
   maskContact: boolean;
+  /** Tap to call is on and this person must tap before seeing a new customer's number (everyone but owners and admins). */
+  tapToCall: boolean;
   canExport: boolean;
   canAssign: boolean;
   /** Where the rule came from — shown in Settings → Lead access and "Preview as…". */
@@ -135,7 +137,7 @@ export async function scopeFromRule(
 ): Promise<LeadScope> {
   const canAssign = perms.has("assign_leads");
   if (role === "owner")
-    return { userId, role, level: "all", userIds: null, sourceIds: null, unassigned: true, maskContact: false, canExport: true, canAssign: true, from: "owner" };
+    return { userId, role, level: "all", userIds: null, sourceIds: null, unassigned: true, maskContact: false, tapToCall: false, canExport: true, canAssign: true, from: "owner" };
   const level: LeadAccessLevel = role === "guest" ? "none" : (rule?.level ?? defaultLevel(role, perms, customGrantsSeeAll));
   let userIds: string[] | null = [userId];
   if (level === "none") userIds = [];
@@ -158,16 +160,22 @@ export async function scopeFromRule(
     sourceIds: level !== "own" && level !== "none" && rule?.sourceIds.length ? rule.sourceIds : null,
     unassigned: level === "none" || level === "own" ? false : (rule?.seeUnassigned ?? canAssign),
     maskContact: level === "none" ? true : (rule?.maskContact ?? false),
+    tapToCall: role === "admin" ? false : await tapToCallOn(db, orgId),
     canExport: level === "none" ? false : (rule?.canExport ?? role === "admin"),
     canAssign: level === "none" ? false : canAssign,
     from,
   };
 }
 
+async function tapToCallOn(db: DbLike, orgId: string) {
+  const s = await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, orgId), columns: { tapToCallSince: true } });
+  return Boolean(s?.tapToCallSince);
+}
+
 /** What leads this person may see in this organisation. Not a member → "none". */
 export async function leadScopeOf(db: DbLike, orgId: string, userId: string): Promise<LeadScope> {
   const acc = await memberAccess(db, orgId, userId);
-  const none: LeadScope = { userId, role: acc?.role ?? "none", level: "none", userIds: [], sourceIds: null, unassigned: false, maskContact: true, canExport: false, canAssign: false, from: "default" };
+  const none: LeadScope = { userId, role: acc?.role ?? "none", level: "none", userIds: [], sourceIds: null, unassigned: false, maskContact: true, tapToCall: true, canExport: false, canAssign: false, from: "default" };
   if (!acc) return { ...none, role: "none" };
   // "Work on leads" switched off for their role (Settings → Roles): no Leads at all
   if (acc.role !== "owner" && !acc.permissions.has("use_leads")) return none;
@@ -216,10 +224,57 @@ export function maskEmail(e: string | null): string | null {
   return `${(u ?? "").slice(0, 1)}•••@${d ?? ""}`;
 }
 
-/** Hide phone + email (and the site's admin link) when the scope says so and the lead isn't theirs. */
-export function maskLead<T extends { assignedTo: string | null; phone?: string | null; email?: string | null }>(s: LeadScope, lead: T): T & { masked?: boolean } {
-  if (!s.maskContact || lead.assignedTo === s.userId) return lead;
-  return { ...lead, phone: maskPhone(lead.phone ?? null), email: maskEmail(lead.email ?? null), ...("adminUrl" in lead ? { adminUrl: null } : {}), masked: true };
+/** Phone numbers typed inside text (10 digits or more, however they are spaced), so a customer's note doesn't give the number away. */
+export const NUMBER_HIDDEN = "[number hidden]";
+export function hidePhones(text: string): string {
+  return text.replace(/(?<![\w])\+?\(?\d(?:[\s().\-–/]{0,3}\d){9,14}(?!\w)/g, NUMBER_HIDDEN);
+}
+/** Text leads often have the number as the customer's name: those become null ("Customer"). */
+export function hidePhoneName(name: string | null): string | null {
+  const out = name && hidePhones(name);
+  return !out || out.trim() === NUMBER_HIDDEN ? null : out;
+}
+/** The same for a lead's history (notes, website updates). */
+export function hidePhonesIn<T>(v: T): T {
+  if (typeof v === "string") return hidePhones(v) as T;
+  if (Array.isArray(v)) return v.map(hidePhonesIn) as T;
+  if (v && typeof v === "object" && !(v instanceof Date)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, hidePhonesIn(x)])) as T;
+  return v;
+}
+
+/**
+ * Tap to call: is the number still hidden from this person? Until the customer has had a first reply, only the person
+ * who tapped "Call customer" (and owners and admins) sees it. After the first reply Lead access alone decides.
+ */
+export function mustTapToSee(s: Pick<LeadScope, "tapToCall" | "userId">, lead: { firstReplyAt: Date | null; callBy: string | null }): boolean {
+  return s.tapToCall && !lead.firstReplyAt && lead.callBy !== s.userId;
+}
+
+/** For lists: the lead's name, without a phone number in it while the number is hidden from this person. */
+export function maskLeadNames<T extends { name: string | null; firstReplyAt: Date | null; callBy: string | null }>(s: Pick<LeadScope, "tapToCall" | "userId">, rows: T[]): T[] {
+  return s.tapToCall ? rows.map((r) => (mustTapToSee(s, r) ? { ...r, name: hidePhoneName(r.name) } : r)) : rows;
+}
+
+type Maskable = { assignedTo: string | null; firstReplyAt: Date | null; callBy: string | null; name?: string | null; message?: string | null; phone?: string | null; email?: string | null };
+
+/**
+ * Hide phone + email (and the site's admin link) when Lead access says so and the lead isn't theirs, and the phone number
+ * everywhere on the lead until they tap "Call customer" (tapHidden).
+ */
+export function maskLead<T extends Maskable>(s: LeadScope, lead: T): T & { masked?: boolean; tapHidden?: boolean } {
+  let out: T & { masked?: boolean; tapHidden?: boolean } = lead;
+  if (s.maskContact && lead.assignedTo !== s.userId)
+    out = { ...out, phone: maskPhone(lead.phone ?? null), email: maskEmail(lead.email ?? null), ...("adminUrl" in lead ? { adminUrl: null } : {}), masked: true };
+  if (mustTapToSee(s, lead))
+    out = {
+      ...out,
+      phone: null,
+      ...("adminUrl" in lead ? { adminUrl: null } : {}),
+      ...(lead.name ? { name: hidePhoneName(lead.name) } : {}),
+      ...(lead.message ? { message: hidePhones(lead.message) } : {}),
+      tapHidden: true,
+    };
+  return out;
 }
 
 /** Of these people, who may see this lead (alerts and pushes only go to them). */

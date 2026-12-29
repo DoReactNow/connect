@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
 import { audit, getDb, isAdminRole, isFeatureOn, schema, withOrg } from "@connect/db";
-import { getLeadSettings, handleSiteEvent, newSecret, testLeadPayload } from "@connect/db/leads";
+import { getLeadSettings, hideNumbersInTasks, handleSiteEvent, newSecret, testLeadPayload } from "@connect/db/leads";
 import { ASSIGNMENT_MODES, LEAD_KINDS } from "@connect/db/schema";
 import { assertPublicUrl } from "@connect/shared/net";
 import { runEffects } from "@/lib/effects";
@@ -50,7 +50,9 @@ export async function saveLeadSettings(form: FormData): Promise<Result> {
   const alertIds = form.getAll("alertUserIds").map(String);
 
   await withOrg(ctx.org.id, async (tx) => {
-    await getLeadSettings(tx, ctx.org.id);
+    const before = await getLeadSettings(tx, ctx.org.id);
+    const tapToCall = form.get("tapToCall") === "on";
+    if (tapToCall && !before.tapToCallSince) await hideNumbersInTasks(tx, ctx.org.id);
     const valid = alertIds.length
       ? (await tx.select({ id: schema.members.userId }).from(schema.members).where(and(eq(schema.members.organizationId, ctx.org.id), inArray(schema.members.userId, alertIds)))).map((r) => r.id)
       : [];
@@ -68,6 +70,11 @@ export async function saveLeadSettings(form: FormData): Promise<Result> {
         repeatEveryMinutes: repeat ? repeat : null,
         timedKinds,
         notifyAdminsOnNew: form.get("notifyAdminsOnNew") === "on",
+        tapToCallSince: tapToCall ? (before.tapToCallSince ?? new Date()) : null,
+        callTapSeconds: num("callTapSeconds", 10, 600) || before.callTapSeconds,
+        callMinutes: num("callMinutes", 2, 60) || before.callMinutes,
+        callExtendMinutes: num("callExtendMinutes", 2, 60) || before.callExtendMinutes,
+        callAlertMinutes: num("callAlertMinutes", 5, 240) || before.callAlertMinutes,
         updatedAt: new Date(),
         updatedBy: ctx.user.id,
       })
