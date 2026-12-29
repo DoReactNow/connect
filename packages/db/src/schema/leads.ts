@@ -22,6 +22,12 @@ export type LeadKind = (typeof LEAD_KINDS)[number];
 export const ASSIGNMENT_MODES = ["manual", "round_robin"] as const;
 export type AssignmentMode = (typeof ASSIGNMENT_MODES)[number];
 
+/**
+ * How a call ended. "no_update": the timer ran out and nobody said what happened. "moved": the lead went to someone else.
+ */
+export const CALL_OUTCOMES = ["spoke", "no_answer", "wrong_number", "no_update", "moved"] as const;
+export type CallOutcome = (typeof CALL_OUTCOMES)[number];
+
 /** A website that sends leads (one per site). The id appears in the webhook URL. */
 export const leadSources = pgTable(
   "lead_sources",
@@ -79,6 +85,12 @@ export const leadSettings = pgTable("lead_settings", {
   repeatEveryMinutes: integer("repeat_every_minutes"), // null = alert once
   timedKinds: text("timed_kinds").array().notNull().default(sql`'{quote,order_request,checkout}'::text[]`),
   notifyAdminsOnNew: boolean("notify_admins_on_new").notNull().default(true),
+  // Tap to call (2026-12-29, Amit): agents tap "Call customer" to see the number, and say how the call went (leads/calls.ts)
+  tapToCallSince: ts("tap_to_call_since"), // switched on at; null = off
+  callTapSeconds: integer("call_tap_seconds").notNull().default(30), // how fast a new lead should be called
+  callMinutes: integer("call_minutes").notNull().default(5), // timer after the tap
+  callExtendMinutes: integer("call_extend_minutes").notNull().default(10), // each "Still talking"
+  callAlertMinutes: integer("call_alert_minutes").notNull().default(30), // managers hear about a call this long
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
 });
@@ -124,6 +136,11 @@ export const leads = pgTable(
     missCount: integer("miss_count").notNull().default(0),
     nextMissCheckAt: ts("next_miss_check_at"), // when the worker should check the limit again
     warnedForAt: ts("warned_for_at"), // the deadline the "5 min left" push was sent for (so it goes once per deadline)
+    // Tap to call: the latest call, copied from lead_calls. callDueAt is set while the call still needs an answer.
+    callBy: text("call_by").references(() => users.id, { onDelete: "set null" }), // tapped last = sees the number
+    callStartedAt: ts("call_started_at"),
+    callDueAt: ts("call_due_at"),
+    callOutcome: text("call_outcome").$type<CallOutcome>(),
     followUpAt: ts("follow_up_at"),
     followUpNotifiedAt: ts("follow_up_notified_at"),
     test: boolean("test").notNull().default(false),
@@ -154,6 +171,7 @@ export const LEAD_EVENT_TYPES = [
   "note",
   "follow_up",
   "missed",
+  "call",
   "synced",
   "sync_failed",
   "site_update",
@@ -285,4 +303,39 @@ export const leadSales = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow().$onUpdate(() => new Date()),
   },
   (t) => [uniqueIndex("lead_sales_org_external_uniq").on(t.organizationId, t.externalId), index("lead_sales_lead_idx").on(t.leadId)],
+);
+
+// ───────────── Tap to call (2026-12-29, Amit: agents call from landlines Connect can't see) ─────────────
+
+/** One row per tap on "Call customer" (or "They called us"). Timers and the call report read this. */
+export const leadCalls = pgTable(
+  "lead_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    incoming: boolean("incoming").notNull().default(false), // the customer rang first
+    startedAt: ts("started_at").notNull(),
+    waitedSeconds: integer("waited_seconds"), // from getting the lead to the first tap; null for later calls
+    dueAt: ts("due_at").notNull(), // when the timer runs out
+    extensions: integer("extensions").notNull().default(0), // times "Still talking" was tapped
+    warnedForAt: ts("warned_for_at"), // the dueAt the "1 min left" push was sent for
+    expiredForAt: ts("expired_for_at"), // the dueAt the "timer ran out" alert was sent for
+    ranOut: integer("ran_out").notNull().default(0),
+    managersAlertedAt: ts("managers_alerted_at"),
+    outcome: text("outcome").$type<CallOutcome>(), // null = still open
+    endedAt: ts("ended_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("lead_calls_open_uniq").on(t.leadId).where(sql`${t.endedAt} is null`), // one open call per lead
+    index("lead_calls_due_idx").on(t.dueAt).where(sql`${t.endedAt} is null`),
+    index("lead_calls_org_started_idx").on(t.organizationId, t.startedAt),
+    index("lead_calls_lead_idx").on(t.leadId),
+  ],
 );

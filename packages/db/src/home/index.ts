@@ -8,7 +8,7 @@ import * as schema from "../schema/index";
 import type { Db } from "../index";
 import type { Tx } from "../leads/core";
 import { leadLabel, leadSummary, leadUrl } from "../leads/core";
-import { leadScopeOf, leadScopeWhere } from "../leads/access";
+import { leadScopeOf, leadScopeWhere, maskLeadNames } from "../leads/access";
 import { conversationUrl, listMyConversations, searchFiles, searchMessages } from "../chat/core";
 import { blockedIdsOf, notBlockedBy } from "../chat/blocks";
 import { clipText, MENTION_RE, plainText } from "../chat/text";
@@ -131,9 +131,9 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
   }
 
   let leads: { id: string; number: number; name: string | null; partType: string | null; vehicle: string | null; state: string | null; replyDueAt: Date | null; receivedAt: Date }[] = [];
-  if (opts.leadsOn && !guest)
-    leads = await tx
-      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, partType: schema.leads.partType, vehicle: schema.leads.vehicle, state: schema.leads.state, replyDueAt: schema.leads.replyDueAt, receivedAt: schema.leads.receivedAt })
+  if (opts.leadsOn && !guest) {
+    const rows = await tx
+      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, partType: schema.leads.partType, vehicle: schema.leads.vehicle, state: schema.leads.state, replyDueAt: schema.leads.replyDueAt, receivedAt: schema.leads.receivedAt, firstReplyAt: schema.leads.firstReplyAt, callBy: schema.leads.callBy })
       .from(schema.leads)
       .where(
         and(
@@ -147,6 +147,8 @@ export async function needsYou(tx: Tx, organizationId: string, v: Viewer, opts: 
         ),
       )
       .limit(20);
+    leads = rows.length ? maskLeadNames(await leadScopeOf(tx, organizationId, me), rows) : [];
+  }
 
   const mentioned = [...mentions].flatMap((m) => [...m.body.matchAll(MENTION_RE)].map((x) => x[1]!));
   const names = await namesOf(tx, [...mentioned, ...[...mentions].map((m) => m.author_id ?? ""), ...reviews.flatMap((r) => r.assigneeIds), ...assigned.map((a) => a.actorId ?? "")]);
@@ -481,14 +483,15 @@ export async function searchEverything(tx: Tx, organizationId: string, v: Viewer
   let leads: { id: string; number: number; name: string | null; partType: string | null; vehicle: string | null; state: string | null; status: string; receivedAt: Date; assignedTo: string | null }[] = [];
   if (q && types.includes("leads")) {
     const n = Number(q.replace(/^LD-/i, ""));
-    leads = await tx
-      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, partType: schema.leads.partType, vehicle: schema.leads.vehicle, state: schema.leads.state, status: schema.leads.status, receivedAt: schema.leads.receivedAt, assignedTo: schema.leads.assignedTo })
+    const scope = await leadScopeOf(tx, organizationId, me);
+    const rows = await tx
+      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, partType: schema.leads.partType, vehicle: schema.leads.vehicle, state: schema.leads.state, status: schema.leads.status, receivedAt: schema.leads.receivedAt, assignedTo: schema.leads.assignedTo, firstReplyAt: schema.leads.firstReplyAt, callBy: schema.leads.callBy })
       .from(schema.leads)
       .where(
         and(
           eq(schema.leads.organizationId, organizationId),
           isNull(schema.leads.deletedAt),
-          leadScopeWhere(await leadScopeOf(tx, organizationId, me)),
+          leadScopeWhere(scope),
           or(
             ilike(schema.leads.name, like(q)),
             ilike(schema.leads.phone, like(q)),
@@ -501,6 +504,7 @@ export async function searchEverything(tx: Tx, organizationId: string, v: Viewer
       )
       .orderBy(sql`${schema.leads.receivedAt} desc`)
       .limit(30);
+    leads = maskLeadNames(scope, rows);
   }
 
   return {

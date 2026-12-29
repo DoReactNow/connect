@@ -43,6 +43,25 @@ export default async function LeadSettingsPage() {
         </fieldset>
 
         <fieldset className="flex flex-col gap-2">
+          <legend className={h}>Tap to call</legend>
+          <label className={label}><input className={box} type="checkbox" name="tapToCall" defaultChecked={Boolean(s.tapToCallSince)} />Hide a new customer’s number until the agent taps Call customer</label>
+          <p className="text-[13px] text-text2">The tap shows the number and starts a timer. The agent then taps how the call went. Owners and admins always see the number. JD Connect doesn’t text customers.</p>
+          {([
+            ["callTapSeconds", "Call a new lead within", s.callTapSeconds, 10, 600, "seconds"],
+            ["callMinutes", "Timer after the tap", s.callMinutes, 2, 60, "minutes"],
+            ["callExtendMinutes", "Still talking adds", s.callExtendMinutes, 2, 60, "minutes"],
+            ["callAlertMinutes", "Alert managers when a call passes", s.callAlertMinutes, 5, 240, "minutes"],
+          ] as const).map(([name, before, value, min, max, unit]) => (
+            <label key={name} className="flex flex-wrap items-center gap-2 text-[14px]">
+              {before}
+              <input type="number" name={name} min={min} max={max} defaultValue={value} className={`${fieldBase} h-9 w-[80px]`} />
+              {unit}
+            </label>
+          ))}
+          <p className="text-[12px] text-muted">Managers here are the people alerted when the reply limit is missed, set below.</p>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-2">
           <legend className={h}>Reply time limit</legend>
           <label className="flex flex-wrap items-center gap-2 text-[14px]">
             First reply within

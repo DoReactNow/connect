@@ -3,6 +3,7 @@ import { hideImpliedReplies } from "@connect/shared/lead-history";
 import { withOrg } from "@connect/db";
 import { TZ_LABEL, getLeadSettings, leadLabel } from "@connect/db/leads";
 import { AssignControl, LeadMoreMenu, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
+import { CallPanel, CallPill } from "@/components/leads/call-panel";
 import { ReplyTimer } from "@/components/leads/timer";
 import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
 import { Icon } from "@/components/icons";
@@ -71,6 +72,10 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
       return d.at ? t("leads.ev.followUpSet", { name: who, time: fmtTime(String(d.at), TZ, true, clock, locale) }) : t("leads.ev.followUpCleared", { name: who });
     case "missed":
       return t("leads.ev.missed", { limit: String(d.limit ?? ""), who: d.assignee ? t("leads.ev.withName", { name: String(d.assignee) }) : t("leads.unassigned") }) + (d.movedTo ? t("leads.ev.movedTo", { name: String(d.movedTo) }) : "");
+    case "call": {
+      const k = { started: d.incoming ? "evIncoming" : "evStarted", spoke: "evSpoke", no_answer: "evNoAnswer", wrong_number: "evWrong", ran_out: "evRanOut" }[String(d.action)];
+      return k ? t(`leads.call.${k}` as TKey, { name: who }) : t("leads.call.onCall");
+    }
     case "site_update": {
       const s = d.status as { to?: string } | undefined;
       return t("leads.ev.siteUpdate") + (s?.to ? t("leads.ev.siteStatus", { status: st(s.to) }) : "") + (d.statusIgnored ? t("leads.ev.keptStatus") : "");
@@ -86,7 +91,7 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
 
 export default async function LeadsInbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
-  const { org, user, canManage, scope } = await requireLeads();
+  const { org, user, canManage, scope, isAdmin } = await requireLeads();
   const { clock, locale } = await getTimePrefs(user.id);
   const t = await getT();
   // Lead access (Settings → Lead access): which leads this person may see; "Unassigned" only if they may see those
@@ -199,7 +204,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                     )}
                     <span className="flex-1" />
                     <span className="flex flex-none items-center gap-2">
-                    <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />
+                    {r.callDueAt ? <CallPill dueAt={r.callDueAt.toISOString()} /> : <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />}
                     <StatusPill s={r.status} />
                     </span>
                   </span>
@@ -235,6 +240,15 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
+              {detail.call && (
+                <CallPanel
+                  key={lead.id}
+                  leadId={lead.id}
+                  canEdit={canEdit}
+                  phone={lead.phone}
+                  call={{ ...detail.call, waitingSince: detail.call.waitingSince.toISOString(), startedAt: detail.call.startedAt?.toISOString() ?? null, dueAt: detail.call.dueAt?.toISOString() ?? null }}
+                />
+              )}
               <div className={lab}>{t("leads.request")}</div>
               {kv(t("leads.part"), lead.partType || "—")}
               {kv(t("leads.vehicle"), lead.vehicle || "—")}
@@ -248,7 +262,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               {lead.message && kv(t("leads.customerNote"), <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
 
               <div className={lab}>{t("leads.contact")}</div>
-              {"masked" in lead && lead.masked ? kv(t("leads.phone"), <span className="text-text2">{lead.phone ?? "—"} <span className="text-[12px] text-muted">· {t("leads.contactHidden")}</span></span>) : kv(t("leads.phone"), lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
+              {lead.tapHidden ? kv(t("leads.phone"), <span className="text-text2">{t(canEdit ? "leads.call.hidden" : "leads.call.hiddenOther")}</span>) : "masked" in lead && lead.masked ? kv(t("leads.phone"), <span className="text-text2">{lead.phone ?? "—"} <span className="text-[12px] text-muted">· {t("leads.contactHidden")}</span></span>) : kv(t("leads.phone"), lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
               {"masked" in lead && lead.masked ? kv(t("leads.email"), <span className="text-text2">{lead.email ?? "—"}</span>) : kv(t("leads.email"), lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
               {kv(t("leads.location"), <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {t("leads.customerTime", { zone: TZ_LABEL[lead.customerTimezone] ?? lead.customerTimezone, time: fmtTime(new Date(), lead.customerTimezone, false, clock, locale) })}</span> : null}</>)}
 
@@ -265,7 +279,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                 </span>
                 {canManage && <AssignControl asButton leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
               </div>
-              {canEdit && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
+              {canEdit && (!detail.call || isAdmin) && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
 
               {detail.related.length > 0 && (
                 <p className="mt-3 text-[13px] text-text2">
@@ -279,7 +293,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               <div className={lab}>{t("leads.timeline")} <span className="font-semibold tracking-normal normal-case text-muted">· {t("leads.timesIn")}</span></div>
               <ol>
                 {hideImpliedReplies(detail.events).map((e) => {
-                  const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
+                  const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "call" ? "phone" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
                   const tone = e.type === "missed" || e.type === "sync_failed" ? "text-danger" : e.type === "received" ? "text-brand-text" : "text-muted";
                   return (
                     <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">

@@ -155,6 +155,36 @@ export default async function LeadDashboard({ searchParams }: { searchParams: Pr
               </table>
             </div>
           </section>
+
+          {stats.calls && (
+            <section className={`${cardCls} overflow-hidden`}>
+              <h2 className="px-5 pt-[18px] pb-2 text-[15px] font-bold">Calls by salesperson · {period}</h2>
+              <div className="overflow-x-auto px-2 pb-2">
+                <table className="w-full text-[14px]">
+                  <thead><tr><th className={th}>Person</th><th className={th}>Leads called</th><th className={th}>Median time to call</th><th className={th}>Within {stats.calls.tapSeconds}s</th><th className={th}>Spoke</th><th className={th}>No answer</th><th className={th}>Wrong number</th><th className={th}>Still talking</th><th className={th}>Timer ran out</th><th className={th}>Not tapped</th><th className={th}>Sold</th></tr></thead>
+                  <tbody>
+                    {stats.calls.people.map((p) => (
+                      <tr key={p.userId}>
+                        <td className={`${td} font-semibold whitespace-nowrap`}><span className="inline-flex items-center gap-2"><Avatar name={p.name} size={22} />{p.name}</span></td>
+                        <td className={td}>{p.leads}</td>
+                        <td className={td}>{fmtDuration(p.wait)}</td>
+                        <td className={td}>{pct(p.inTime, p.timed)}</td>
+                        <td className={td}>{p.spoke}</td>
+                        <td className={td}>{p.noAnswer}</td>
+                        <td className={td}>{p.wrong}</td>
+                        <td className={td}>{p.extended}</td>
+                        <td className={`${td} ${p.ranOut ? "font-semibold text-danger" : ""}`}>{p.ranOut}</td>
+                        <td className={`${td} ${p.notTapped ? "font-semibold text-danger" : ""}`}>{p.notTapped}</td>
+                        <td className={td}>{p.sales}</td>
+                      </tr>
+                    ))}
+                    {!stats.calls.people.length && <tr><td className={`${td} text-muted`} colSpan={11}>No calls in this period.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="border-t border-border px-5 py-3 text-[12px] text-text2">Counts what agents tapped, not the phone line itself. “Timer ran out” is calls where nobody said what happened in time. “Not tapped” is new leads given to them without a tap on Call customer.</p>
+            </section>
+          )}
         </div>
 
         <div className="flex w-full min-w-0 flex-[1_1_320px] flex-col gap-4 lg:max-w-[380px]">

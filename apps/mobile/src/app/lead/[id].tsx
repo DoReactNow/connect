@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Keyboard, Linking, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
+import { LeadCallPanel, type LeadCall } from "@/components/lead-call";
 import { LeadTimerPill } from "@/components/lead-timer";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
@@ -26,11 +27,12 @@ type Detail = {
   source: { name: string; short: string };
   events: { id: string; type: string; at: string; actor: string | null; actorName: string | null; data: Record<string, unknown> | null }[];
   members: AssignableMember[];
+  call?: LeadCall | null; // tap to call (null = switched off, or the customer already has a reply)
   canEdit: boolean;
   canManage: boolean;
 };
 const STATUSES: [string, TKey, Tone][] = [["new", "leads.status.new", "brand"], ["contacted", "leads.status.contacted", "info"], ["quoted", "leads.status.quoted", "warning"], ["won", "leads.status.won", "success"], ["lost", "leads.status.lost", "danger"]];
-const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "status", "note", "missed", "follow_up", "synced", "site_update"];
+const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "call", "status", "note", "missed", "follow_up", "synced", "site_update"];
 
 /**
  * Lead detail (design MLead): site badge + customer name, reply timer and status side by side, Part / Vehicle /
@@ -89,6 +91,7 @@ export default function LeadDetail() {
       askedLog.current = true;
       sub.remove();
       callWatch.current = null;
+      if (tapOn.current) return; // tap to call: the call panel already asks how it went
       Alert.alert(t("lead.logCallAsk"), t("lead.logCallBody"), [{ text: t("lead.notNow"), style: "cancel" }, { text: t("lead.logCall"), onPress: () => void act(() => rpc("lead.logReply", id, "call")) }]);
     });
     callWatch.current = sub;
@@ -98,10 +101,23 @@ export default function LeadDetail() {
   useEffect(() => {
     if (lead?.id) badgesChanged();
   }, [lead?.id]);
+  // Tap to call: "Call" on the alert is the tap, so it shows the number and starts the timer (once)
+  const tapOn = useRef(false);
+  const autoStarted = useRef(false);
   useEffect(() => {
-    if (call === "1" && lead?.phone && data?.canEdit) void callNumber(lead.phone, afterCall);
+    tapOn.current = !!data?.call;
+  }, [data?.call]);
+  useEffect(() => {
+    if (call !== "1" || !data || autoStarted.current) return;
+    if (data.call) {
+      autoStarted.current = true;
+      if (data.canEdit && !data.call.dueAt) void act(() => rpc("lead.callStart", id));
+    } else if (lead?.phone && data.canEdit) {
+      autoStarted.current = true;
+      void callNumber(lead.phone, afterCall);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call, lead?.phone]);
+  }, [call, !!data, lead?.phone]);
 
   if (error && !data) {
     const gone = /not found|deleted or moved/i.test(error);
@@ -127,7 +143,7 @@ export default function LeadDetail() {
     showSheet(`LD-${lead.number}`, [
       ...(lead.phone && data.canEdit ? [{ label: t("lead.textCustomer"), icon: "chat" as const, onPress: () => void Linking.openURL(`sms:${lead.phone}`) }] : []),
       ...(lead.email && data.canEdit ? [{ label: t("lead.emailCustomer"), icon: "mail" as const, onPress: () => void Linking.openURL(`mailto:${lead.email}`) }] : []),
-      ...(data.canEdit && !lead.firstReplyAt && !timerRunning
+      ...(data.canEdit && !lead.firstReplyAt && (data.call ? data.canManage : !timerRunning)
         ? [
             { label: t("lead.iCalled"), icon: "call" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "call"), t("lead.loggedStopped")) },
             { label: t("lead.iTexted"), icon: "chat" as const, hint: t("lead.stopsTimer"), onPress: () => void act(() => rpc("lead.logReply", id, "sms"), t("lead.loggedStopped")) },
@@ -166,7 +182,7 @@ export default function LeadDetail() {
   };
   // Only a note, while the timer runs: ask whether the customer was reached, so the timer isn't left running by mistake.
   const save = () => {
-    if (timerRunning && picked === lead.status && note.trim())
+    if (timerRunning && !data.call && picked === lead.status && note.trim())
       Alert.alert(t("lead.reachedAsk"), t("lead.reachedBody"), [
         { text: t("lead.yesCalled"), onPress: () => doSave("call") },
         { text: t("lead.yesTexted"), onPress: () => doSave("sms") },
@@ -206,7 +222,10 @@ export default function LeadDetail() {
             {st ? <Pill label={t(st[1])} tone={st[2]} /> : <Pill label={lead.status} />}
             {lead.followUpAt ? <Pill icon="clock" label={t("lead.followUpAt", { when: fmt(lead.followUpAt) })} /> : null}
           </View>
-          {data.canEdit && timerRunning ? (
+          {data.call ? (
+            <LeadCallPanel call={data.call} phone={lead.phone} canEdit={data.canEdit} busy={busy} onStart={(incoming) => void act(() => rpc("lead.callStart", id, incoming))} onAnswer={(a) => void act(() => rpc("lead.callAnswer", id, a))} onDial={() => lead.phone && void callNumber(lead.phone, afterCall)} />
+          ) : null}
+          {data.canEdit && timerRunning && !data.call ? (
             <View style={{ marginTop: 10, gap: 8 }}>
               <T size={13} tone="text2">{t("lead.replyQuick")}</T>
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -226,6 +245,7 @@ export default function LeadDetail() {
             </KeyValue>
           ) : null}
           {location ? <KeyValue label={t("lead.location")} width={96}>{location}</KeyValue> : null}
+          {data.call?.hidden ? <KeyValue label={t("lead.phone")} width={96}>{t(data.canEdit ? "lead.tap.hidden" : "lead.tap.hiddenOther")}</KeyValue> : null}
           {lead.phone ? (
             <KeyValue label={t("lead.phone")} width={96}>
               <Pressable accessibilityRole="link" onPress={() => data.canEdit && void callNumber(lead.phone!, afterCall)}><T size={14} weight="600" tone="brandText">{lead.phone}</T></Pressable>
@@ -262,7 +282,7 @@ export default function LeadDetail() {
         </ScrollView>
         {data.canEdit && (
           <BottomBar>
-            {lead.phone ? <Btn label={t("lead.call")} icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
+            {lead.phone && !data.call ? <Btn label={t("lead.call")} icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
             <Btn label={t("lead.saveUpdate")} kind="p"
  icon="check" height={48} size={15} flex={1.6} busy={busy} disabled={!changed} onPress={save} />
           </BottomBar>

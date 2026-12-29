@@ -14,7 +14,7 @@ import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { eraseOverdueDeletions } from "@connect/db/people";
 import { installServerErrorReporting, pruneClientErrors } from "@connect/db/client-errors";
-import { buildSyncRequest, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
+import { buildSyncRequest, processCallTimers, processDueLeads, processFollowUps, processReplyWarnings, recordSyncResult, signedHeaders, type Effects } from "@connect/db/leads";
 import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 import { publicRequest, type PublicResponse } from "@connect/shared/net";
@@ -146,6 +146,11 @@ const leadsWorker = new Worker(
       if (due.processed) console.log(`[worker] reply limit: ${due.processed} lead(s) past limit`);
       return { due: due.processed };
     }
+    if (job.name === "call-timers") {
+      const calls = await processCallTimers(db); // tap to call: "still on the call?", timer ran out, long calls
+      await runEffects(calls);
+      return { warned: calls.warned, expired: calls.expired, long: calls.long };
+    }
     if (job.name === "sync") {
       return await syncLead((job.data as LeadSyncJob).leadId);
     }
@@ -158,6 +163,8 @@ leadsWorker.on("failed", (job, err) => {
     logError("worker", "lead sync gave up", err, { jobId: job.id });
 });
 void leadsQueue.upsertJobScheduler("leads-tick", { every: 30_000 }, { name: "tick", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+
+void leadsQueue.upsertJobScheduler("lead-call-timers", { every: 10_000 }, { name: "call-timers", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 // ---------- Chat: link previews + "missed mentions" emails ----------
 const chatQueue = new Queue(QueueName.Chat, { connection });

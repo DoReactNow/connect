@@ -96,7 +96,7 @@ export async function previewLeadAccessAction(userId: string, draft?: Partial<Le
       .from(schema.leads)
       .where(where);
     const rows = await tx
-      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, phone: schema.leads.phone, email: schema.leads.email, status: schema.leads.status, assignedTo: schema.leads.assignedTo, site: schema.leadSources.name, assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})` })
+      .select({ id: schema.leads.id, number: schema.leads.number, name: schema.leads.name, phone: schema.leads.phone, email: schema.leads.email, status: schema.leads.status, assignedTo: schema.leads.assignedTo, firstReplyAt: schema.leads.firstReplyAt, callBy: schema.leads.callBy, site: schema.leadSources.name, assignee: sql<string | null>`coalesce(nullif(${schema.users.name}, ''), ${schema.users.email})` })
       .from(schema.leads)
       .innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
       .leftJoin(schema.users, eq(schema.users.id, schema.leads.assignedTo))

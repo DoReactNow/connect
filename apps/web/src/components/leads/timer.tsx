@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../icons";
 import { tNow, useT } from "@/lib/i18n/client";
 
-function mins(ms: number) {
+export function mins(ms: number) {
   const m = Math.round(Math.abs(ms) / 60000);
   if (m < 60) return tNow("leads.mins", { count: m });
   if (m < 48 * 60) return tNow("leads.hoursMins", { h: Math.floor(m / 60), m: m % 60 });

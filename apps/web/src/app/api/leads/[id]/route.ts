@@ -15,12 +15,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     return d && { ...d, members: a.canManage ? (await assignableMembers(tx, a.orgId)).filter((m) => a.scope.userIds === null || a.scope.userIds.includes(m.userId)) : [] };
   });
   if (!data) return Response.json({ error: "Lead not found" }, { status: 404 });
-  const { lead, source, events, related, members } = data;
+  const { lead, source, events, related, members, call } = data;
   return Response.json({
     // Lead access "hide contact details": the phone app gets no number/email (so no Call / Text buttons)
     lead: { ...lead, rawPayload: undefined, ...("masked" in lead && lead.masked ? { phone: null, email: null, adminUrl: null } : {}) },
     source: { id: source.id, name: source.name, short: source.short },
     events,
+    call, // tap to call: null when switched off or the customer already has a reply
     related,
     members: members.map((m) => ({ ...m, id: m.userId, name: m.name || m.email })),
     canEdit: a.canManage || lead.assignedTo === a.s.user.id,
