@@ -137,9 +137,10 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
   let queued = 0;
   await db.transaction(async (tx) => {
     const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
-    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and (d.status <> 'dropped' or ${S.tapToCallSince} is not null))`;
     const agentsOwn = sql`(${S.tapToCallSince} is null and ${L.assignedTo} is not null)`; // see maybeOnPhone
     const limit = sql`make_interval(mins => ${S.replyLimitMinutes})`;
+    // One text for each event. A text dropped because the lead went to an agent meanwhile leaves room for one after the limit.
+    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and not (d.status = 'dropped' and ${agentsOwn} and d.created_at < ${col} + ${limit}))`;
     const onCall = sql`coalesce(${L.callDueAt} > ${at}, false)`;
     const from = sql`greatest(${S.aiTextsSince}, ${W.aiSince})`; // switching her on never texts yesterday's customers
     const personTexted = sql`coalesce(${L.lastStaffTextAt} >= ${L.lastCustomerTextAt}, false)`;

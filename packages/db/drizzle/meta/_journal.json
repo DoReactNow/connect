@@ -288,6 +288,13 @@
       "when": 1798578567722,
       "tag": "0040_ai_texts",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798581144965,
+      "tag": "0041_ai_texts_on",
+      "breakpoints": true
     }
   ]
 }

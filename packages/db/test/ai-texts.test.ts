@@ -300,6 +300,14 @@ test("tap to call off: an agent may be on the phone, so their lead is theirs for
     assert.equal(sends().length, 0);
     await tick(15 * 60 + 1);
     assert.equal(sends().length, 1);
+
+    // Night for the customer and asked long ago: tried once, not again every few seconds
+    for (const assignedTo of [null, ravi]) {
+      const night = await newLead({ assignedTo, receivedAt: at(-2400), customerTimezone: "Asia/Tokyo" });
+      for (const s of [0, 5, 10, 15]) await tick(s);
+      assert.equal(sends().length, 0);
+      assert.equal((await texts(night.id)).length, 1);
+    }
   } finally {
     await db.update(schema.leadSettings).set({ tapToCallSince: at(-3600) }).where(eq(schema.leadSettings.organizationId, ORG));
   }
