@@ -55,6 +55,7 @@ export const leadSources = pgTable(
     aiMode: text("ai_mode").$type<AiMode>().notNull().default("off"),
     aiName: text("ai_name").notNull().default("Mia"), // a different name on each website; her first text says "…, the AI assistant"
     aiSince: ts("ai_since"), // when the mode was last raised: customers from before that aren't texted
+    aiBacklogBefore: ts("ai_backlog_before"), // the one-time catch-up of 2026-12-30: older messages than this are answered from 9 AM the customer's time
     createdAt: createdAt(),
   },
   (t) => [index("lead_sources_org_idx").on(t.organizationId)],

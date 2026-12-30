@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
   answerCall, checkOwnText, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
-  sendOwnText, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+  sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
 const db = getDb();
@@ -368,8 +368,8 @@ test("one answer to everything a customer asks, however long it waited for the a
     await run(34 * 60, 5 * H);
     assert.equal(sends().length, 0);
 
-    // We were down for hours: still answered. A whole day: a person is told instead.
-    for (const status of ["requested", "sending"] as const) for (const hours of [11, 25]) {
+    // We were down for hours: still answered. Three days: a person is told instead.
+    for (const status of ["requested", "sending"] as const) for (const hours of [11, 73]) {
       const x = await newLead();
       await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: x.id, reason: "ran_out", status, text: "Hi", startedAt: at(0), createdAt: at(0) });
       await run(hours * H, hours * H + 5);
@@ -378,6 +378,53 @@ test("one answer to everything a customer asks, however long it waited for the a
     }
   } finally {
     await set({ tapToCallSince: at(-3600), replyLimitMinutes });
+  }
+});
+
+test("the catch-up: one answer for whoever still waits from the last 48 hours, in the morning where they are", async () => {
+  const H = 3600;
+  const src = async () => (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!;
+  const before = (await src()).aiSince;
+  const set = (v: Partial<typeof schema.leadSources.$inferInsert>) => db.update(schema.leadSources).set(v).where(eq(schema.leadSources.id, JG));
+  await db.update(schema.leadSettings).set({ aiTextsSince: at(-60 * H) }).where(eq(schema.leadSettings.organizationId, ORG));
+  await set({ aiBacklogBefore: at(-1 * H), aiSince: at(-49 * H) }); // switched on at noon in Ohio
+  try {
+    const phone = (k: number) => `+1614447${1000 + k}`;
+    const asked = { assignedTo: null, receivedAt: at(-30 * H) };
+    await newLead({ ...asked, phone: phone(1), number: 9101 }); // still waits
+    await addLead({ ...asked, phone: phone(2), number: 9102 }); // asked twice: only the newest
+    const twice = await addLead({ ...asked, phone: phone(2), number: 9103, receivedAt: at(-20 * H) });
+    await addLead({ ...asked, phone: phone(3), number: 9104, receivedAt: at(-50 * H) }); // too long ago
+    await addLead({ ...asked, phone: phone(4), number: 9105, firstReplyAt: at(-29 * H), firstReplyChannel: "sms", lastStaffTextAt: at(-29 * H), status: "contacted" }); // answered
+    await addLead({ ...asked, phone: phone(5), number: 9106, status: "lost" });
+    await addLead({ ...asked, phone: phone(6), number: 9107, customerTimezone: null });
+    const late = await addLead({ ...asked, phone: phone(7), number: 9108, receivedAt: at(-200 * H), firstReplyAt: at(-199 * H), firstReplyChannel: "sms", status: "quoted" }); // wrote again, Connect never heard
+    const inApp = await addLead({ ...asked, phone: phone(8), number: 9109 }); // answered in the RingCentral app
+    await db.update(schema.leadSources).set({ aiBacklogBefore: new Date() }).where(eq(schema.leadSources.id, JG)); // readBacklog uses the real clock
+    await db.update(schema.leads).set({ receivedAt: new Date(Date.now() - 3 * H * 1000) }).where(eq(schema.leads.id, inApp.id));
+    const chats: Record<string, unknown[]> = { [late.externalId]: [{ id: "1", at: at(-10 * H).toISOString(), from: "customer", text: "still have it?" }, { id: "2", at: at(-9 * H).toISOString(), from: "customer", text: "HELP" }], [inApp.externalId]: [{ id: "3", at: at(-5 * H).toISOString(), from: "staff", text: "$900" }] };
+    reply = (h) => ({ json: { ok: true, canText: true, messages: chats[h.body.lead.id] ?? [] } });
+    await readBacklog(db, site);
+    assert.equal((await fresh(late.id)).lastCustomerTextAt?.getTime(), at(-10 * H).getTime());
+    assert.equal((await fresh(inApp.id)).lastStaffTextAt?.getTime(), at(-5 * H).getTime());
+    await set({ aiBacklogBefore: at(-1 * H) });
+    await db.update(schema.leads).set({ receivedAt: at(-30 * H), firstReplyAt: at(-5 * H), firstReplyChannel: "sms" }).where(eq(schema.leads.id, inApp.id));
+    const due = async (sec: number) => (await customersToText(db, at(sec))).filter((l) => l.sourceId === JG).map((l) => l.number).sort();
+    assert.deepEqual(await due(0), [9101, 9103, 9107, 9108], "1 PM in Ohio, 10 AM in Los Angeles");
+    assert.deepEqual(await due(-2 * H), [9101, 9103, 9108], "8 AM in Los Angeles: the one whose place we don't know waits");
+    assert.deepEqual(await due(-6 * H), [], "7 AM in Ohio");
+    hits.length = 0;
+    reply = normal;
+    for (const s of [0, 5, 10]) await tick(s);
+    assert.equal(sends().length, 4);
+    assert.equal((await texts(twice.id)).length, 1);
+    // A new message at night is answered right away
+    const now = await addLead({ assignedTo: null, phone: phone(9), number: 9110, receivedAt: at(12 * H) });
+    await tick(12 * H + 31);
+    assert.equal((await texts(now.id)).length, 1);
+  } finally {
+    await set({ aiBacklogBefore: null, aiSince: before });
+    await db.update(schema.leadSettings).set({ aiTextsSince: at(-3600) }).where(eq(schema.leadSettings.organizationId, ORG));
   }
 });
 
