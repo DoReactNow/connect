@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
   answerCall, checkOwnText, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
-  sendOwnText, startCall, textingBlocked, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+  sendOwnText, startCall, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
 const db = getDb();
@@ -240,12 +240,8 @@ test("an agent's own text goes to that website and an id is reused on a second t
   assert.deepEqual({ ...hits[0]!.body, occurredAt: 0 }, { event: "text.send", occurredAt: 0, lead: { id: l.externalId }, sendId: "abc", text: "On my way to call you", as: "staff", by: "Ravi" });
 });
 
-test("hours, pause and the website's own message event", async () => {
+test("pause and the website's own message event", async () => {
   const l = await newLead();
-  const night = new Date("2026-12-30T09:00:00Z"); // 4 AM in Ohio
-  assert.match(textingBlocked(l, night)!, /8 AM to 8 PM/);
-  assert.equal(textingBlocked({ ...l, lastCustomerTextAt: new Date(night.getTime() - 60_000) }, night), null);
-  assert.ok(textingBlocked({ ...l, customerTimezone: null }, new Date("2026-12-30T14:00:00Z")), "9 AM in New York is 6 AM in Los Angeles");
   await lock(l.id, (tx, x) => pauseAi(tx, newEffects(), x, true));
   await tick(31);
   assert.equal(hits.length, 0);
@@ -301,11 +297,12 @@ test("tap to call off: an agent may be on the phone, so their lead is theirs for
     await tick(15 * 60 + 1);
     assert.equal(sends().length, 1);
 
-    // Night for the customer and asked long ago: tried once, not again every few seconds
-    for (const assignedTo of [null, ravi]) {
-      const night = await newLead({ assignedTo, receivedAt: at(-2400), customerTimezone: "Asia/Tokyo" });
+    // Day or night for the customer (Amit, 2026-12-30: no time window), also when they asked a while ago; one text, not more
+    for (const assignedTo of [null, ravi]) for (const customerTimezone of ["Asia/Tokyo", "America/New_York", null]) {
+      hits.length = 0;
+      const night = await newLead({ assignedTo, receivedAt: at(-2400), customerTimezone });
       for (const s of [0, 5, 10, 15]) await tick(s);
-      assert.equal(sends().length, 0);
+      assert.equal(sends().length, 1, `${assignedTo} ${customerTimezone}`);
       assert.equal((await texts(night.id)).length, 1);
     }
   } finally {

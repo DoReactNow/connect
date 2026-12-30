@@ -96,21 +96,6 @@ export function otherSiteIn(text: string, own: Pick<LeadSource, "id" | "name">, 
 const sitesOf = (db: DbLike, orgId: string) =>
   db.select({ id: schema.leadSources.id, name: schema.leadSources.name, domain: schema.leadSources.domain }).from(schema.leadSources).where(eq(schema.leadSources.organizationId, orgId));
 
-// ───────────── when may a text go out ─────────────
-
-/** 8 AM to 8 PM where the customer is. A customer who wrote or asked in the last 30 minutes can always be answered. */
-export function textingBlocked(lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt" | "customerTimezone">, now = new Date()): string | null {
-  const last = Math.max(lead.receivedAt.getTime(), lead.lastCustomerTextAt?.getTime() ?? 0);
-  if (now.getTime() - last <= 30 * 60_000) return null;
-  // State unknown: it must be a fine hour on both coasts
-  const zones = lead.customerTimezone ? [lead.customerTimezone] : ["America/New_York", "America/Los_Angeles"];
-  for (const timeZone of zones) {
-    const h = Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).format(now));
-    if (h < 8 || h >= 20) return "It's outside 8 AM to 8 PM for this customer. Send it in the morning, their time.";
-  }
-  return null;
-}
-
 // ───────────── when to text ─────────────
 
 /**
@@ -232,7 +217,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const settings = fresh && (await getLeadSettings(tx, fresh.organizationId));
           const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
           const at = clock();
-          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && !textingBlocked(fresh, at);
+          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at);
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
           const [saved] = await tx.update(D).set({ status, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
           if (saved && status === "sent") await handOver(tx, fx, fresh!, w.handOff!);
@@ -326,8 +311,6 @@ export async function checkOwnText(db: DbLike, lead: Lead, raw: string, now = ne
   if (source.aiMode === "off") throw new TextError(`Texting from JD Connect is switched off for ${source.name}`);
   if (lead.test) throw new TextError("This is a test lead, so nothing is sent");
   if (!lead.phone) throw new TextError("This customer has no phone number");
-  const blocked = textingBlocked(lead, now);
-  if (blocked) throw new TextError(blocked);
   const other = otherSiteIn(text, source, await sitesOf(db, lead.organizationId));
   if (other) throw new TextError(`This customer came from ${source.name}. Take "${other}" out of the text.`);
   return { text, source };
