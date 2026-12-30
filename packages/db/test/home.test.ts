@@ -6,7 +6,7 @@ import { closeDb, getDb, schema, withOrg } from "../src/index";
 import { createChannel, markRead, newChatEffects, openDirect, sendMessage, toggleReaction, unreadBadge } from "../src/chat/index";
 import { createTask, getTaskForUpdate, newTaskEffects, setStatus, viewerFor } from "../src/tasks/index";
 import {
-  activityTypesFor, activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, markThreadRead, messagesForSummary, needsYou, peopleStats,
+  activityTypesFor, activityUnread, dashboardScope, dayBounds, followedThreads, lastActive, listActivity, listOrgEvents, markThreadRead, messagesForSummary, needsYou, peopleStats,
   searchEverything, searchableTypes, snoozeItem,
 } from "../src/home/index";
 
@@ -232,11 +232,12 @@ test("Activity filters, unread counts (messages excluded, reactions/reminders/ta
   );
 
   const c = await withOrg(A, (tx) => activityUnread(tx, A, gue));
-  assert.deepEqual(c, { all: 7, mentions: 1, tasks: 3, leads: 1, reactions: 1, bell: 7 });
+  assert.deepEqual(c, { all: 6, team: 0, mentions: 1, tasks: 3, leads: 0, reactions: 1, bell: 6 });
   assert.equal(c.all, c.bell);
 
   const all = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all" }));
-  assert.equal(all.rows.length, 8); // 7 unread + 1 read task.completed; zero chat message kinds
+  assert.equal(all.rows.length, 7); // 6 unread + 1 read task.completed; no chat messages, no lead alerts
+  assert.ok(!all.rows.some((r) => r.kind.startsWith("lead.")));
   assert.ok(!all.rows.some((r) => ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"].includes(r.kind)));
   assert.ok(all.rows.some((r) => r.kind === "chat.reaction"));
   assert.ok(all.rows.some((r) => r.kind === "chat.reminder"));
@@ -252,7 +253,7 @@ test("Activity filters, unread counts (messages excluded, reactions/reminders/ta
   assert.deepEqual(reactions.rows.map((r) => r.kind), ["chat.reaction"]);
 
   const unreadAll = await withOrg(A, (tx) => listActivity(tx, A, gue, { type: "all", unreadOnly: true }));
-  assert.equal(unreadAll.rows.length, 7);
+  assert.equal(unreadAll.rows.length, 6);
   assert.ok(!unreadAll.rows.some((r) => ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"].includes(r.kind)));
 
   // Legacy filter values (e.g. from older mobile builds) must never leak message notifications
@@ -264,9 +265,9 @@ test("Activity filters, unread counts (messages excluded, reactions/reminders/ta
   assert.equal(page.more, true);
 
   // activityTypesFor no longer advertises "threads" or "dms"
-  const adminTypes = activityTypesFor("admin", { leadsOn: true, tasksOn: true });
-  assert.deepEqual(adminTypes, ["all", "mentions", "tasks", "leads", "reactions"]);
-  const guestTypes = activityTypesFor("guest", { leadsOn: true, tasksOn: true });
+  const adminTypes = activityTypesFor("admin", { team: true, tasksOn: true });
+  assert.deepEqual(adminTypes, ["all", "team", "mentions", "tasks", "reactions"]);
+  const guestTypes = activityTypesFor("guest", { team: true, tasksOn: true });
   assert.deepEqual(guestTypes, ["all", "mentions", "reactions"]);
 });
 
@@ -300,4 +301,50 @@ test("Chat messages still create notifications & unreadBadge independently while
   const actAfter = await withOrg(A, (tx) => listActivity(tx, A, kar, { type: "all" }));
   assert.equal(actAfter.rows[0]!.kind, "chat.reaction");
   assert.equal((await withOrg(A, (tx) => activityUnread(tx, A, kar))).all, baselineUnread + 1);
+});
+
+test("Activity → Team: what others did, only what the viewer may see, never unread, no doubles", async () => {
+  const actor = (id: string) => ({ id, label: id });
+  const act = async (uid: string, title: string, to: "done" | "in_progress") => {
+    const t = await withOrg(A, (tx) => createTask(tx, newTaskEffects(), A, actor(uid), { title, assigneeIds: [uid] }));
+    await withOrg(A, async (tx) => setStatus(tx, newTaskEffects(), (await getTaskForUpdate(tx, t.id))!, to, actor(uid)));
+    return t;
+  };
+  await act(ana, `Ship gearbox ${run}`, "done");
+  await act(kar, `Karan private job ${run}`, "done");
+  await act(boss, `Boss own job ${run}`, "done");
+  const [lead] = await db.select().from(schema.leads).where(eq(schema.leads.organizationId, A)).limit(1);
+  await db.insert(schema.leadSales).values({ organizationId: A, externalId: `S-${run}`, leadId: lead!.id, matchedBy: "phone", amount: 450, orderDay: "2026-12-30", soldAt: new Date() });
+  await db.insert(schema.auditLog).values([
+    { organizationId: A, actorUserId: kar, action: "leads.deleted", data: { lead: "LD-1" } },
+    { organizationId: A, actorUserId: kar, action: "auth.sign_in" },
+    { organizationId: A, actorUserId: mgr, action: "chat.channel_created", data: { name: "secret", kind: "private" } },
+    { organizationId: B, actorUserId: other, action: "member.joined" },
+  ]);
+  const feed = async (uid: string, role: string, type: "team" | "all" = "team", more: { before?: Date; limit?: number; unreadOnly?: boolean } = {}) => {
+    const viewer = await V(uid, role);
+    const orgEvents = await listOrgEvents(db, A, { viewer, leadsOn: true }, more);
+    return withOrg(A, (tx) => listActivity(tx, A, uid, { type, team: { viewer, ...on, orgEvents }, ...more }));
+  };
+  const b = (await feed(boss, "admin")).rows;
+  const has = (rows: typeof b, x: string) => rows.some((r) => `${r.title} ${r.body}`.includes(x));
+  assert.ok(b.some((r) => r.kind === "team.done" && r.title === "Ananya finished a task" && r.body === `Ship gearbox ${run}`));
+  assert.ok(has(b, "New sale · $450") && has(b, "Junkyard Gold"));
+  assert.ok(has(b, "Karan deleted a lead LD-1"));
+  assert.ok(!has(b, "Boss own job") && !has(b, "secret") && !has(b, "Other Org") && b.every((r) => r.readAt && r.kind.startsWith("team.")));
+  // A manager: their own people's tasks, nothing about sales or deleted leads
+  const m = (await feed(mgr, "manager")).rows;
+  assert.ok(has(m, "Ship gearbox") && !has(m, "Karan private job") && !has(m, "New sale") && !has(m, "deleted a lead"));
+  // Mixed into All in time order; left out of "Unread only"; pages without gaps or repeats
+  const all = (await feed(boss, "admin", "all")).rows;
+  assert.ok(has(all, "Ship gearbox") && all.every((r, i) => !i || all[i - 1]!.createdAt >= r.createdAt));
+  assert.ok(!(await feed(boss, "admin", "all", { unreadOnly: true })).rows.some((r) => r.kind.startsWith("team.")));
+  const p1 = await feed(boss, "admin", "team", { limit: 2 });
+  assert.ok(p1.more);
+  const p2 = await feed(boss, "admin", "team", { before: p1.rows.at(-1)!.createdAt });
+  assert.deepEqual([...p1.rows, ...p2.rows].map((r) => r.id), b.map((r) => r.id));
+  // Told personally that Ananya finished a task you made: one line, not two
+  const t = await withOrg(A, (tx) => createTask(tx, newTaskEffects(), A, actor(boss), { title: `Asked ${run}`, assigneeIds: [ana] }));
+  await withOrg(A, async (tx) => setStatus(tx, newTaskEffects(), (await getTaskForUpdate(tx, t.id))!, "done", actor(ana)));
+  assert.deepEqual((await feed(boss, "admin", "all")).rows.filter((r) => r.body?.includes(`Asked ${run}`)).map((r) => r.kind), ["task.completed"]);
 });

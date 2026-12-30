@@ -55,6 +55,11 @@ export const joinName = (first: string, last: string) => `${first} ${last}`.repl
  */
 export const MESSAGE_NOTIFICATION_KINDS = ["chat.dm", "chat.mention", "chat.thread", "chat.message", "chat.keyword"] as const;
 export const isMessageNotification = (kind: string) => (MESSAGE_NOTIFICATION_KINDS as readonly string[]).includes(kind);
+/**
+ * What the bell counts and Activity lists: not messages (Chats has them) and not lead alerts (Leads has them — Amit,
+ * 2026-12-30). Both still pop up on the desktop and the phone.
+ */
+export const isActivityNotification = (kind: string) => !isMessageNotification(kind) && !kind.startsWith("lead.");
 
 export const RealtimeEvent = {
   Hello: "system.hello",

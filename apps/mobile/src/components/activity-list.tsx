@@ -20,9 +20,9 @@ import { useDebounced } from "@/lib/debounce";
 import { useT } from "@/lib/i18n";
 
 type Item = { id: string; kind: string; title: string; body: string | null; url: string | null; read: boolean; at: string };
-type Counts = { all: number; mentions: number; tasks: number; leads: number; reactions?: number; bell?: number };
+type Counts = { all: number; team?: number; mentions: number; tasks: number; reactions?: number; bell?: number };
 type Reminder = { id: string; label: string; authorName: string; where: string; text: string; url: string };
-const TYPES = [["all", "activity.types.all"], ["mentions", "activity.types.mentions"], ["tasks", "activity.types.tasks"], ["leads", "activity.types.leads"], ["reactions", "activity.types.reactions"]] as const;
+const TYPES = [["all", "activity.types.all"], ["team", "activity.types.team"], ["mentions", "activity.types.mentions"], ["tasks", "activity.types.tasks"], ["reactions", "activity.types.reactions"]] as const;
 /** A chat item's link "/chat/<conversation>?m=<message>" (the message, or its thread's first message) → its parts; null for others. */
 const chatTarget = (url: string | null) => {
   const m = url?.match(/^\/chat\/([0-9a-f-]{36})(?:\?m=([0-9a-f-]{36}))?/i);
@@ -46,7 +46,7 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const [type, setType] = useState<(typeof TYPES)[number][0]>("all");
   // Unread only: filtered on the server, so older unread items show too (not just the latest 80)
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[] }>(`/api/m/activity?type=${type}${unreadOnly ? "&unread=1" : ""}`);
+  const { data, refreshing, reload, refresh, loading, error } = useApi<{ items: Item[]; counts: Counts; reminders?: Reminder[]; team?: boolean }>(`/api/m/activity?type=${type}${unreadOnly ? "&unread=1" : ""}`);
   // "Mark all read" tapped: the button rests until the server's new counts arrive
   const [allRead, setAllRead] = useState(false);
   useEffect(() => onActivityRead(() => { void refresh().then(() => setAllRead(false)); }), [refresh]);
@@ -72,15 +72,17 @@ export function ActivityList({ tab }: { tab?: boolean }) {
   const [sentTo, setSentTo] = useState<{ id: string; thread: boolean } | null>(null);
   const tz = me?.timezone ?? "Asia/Kolkata";
   const kind = (k: string): { icon: IconName; color: string } =>
-    k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k === "chat.reminder" ? { icon: "bell", color: c.brand } : k === "chat.reaction" ? { icon: "smile", color: c.info } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
+    k.startsWith("lead.") ? { icon: "target", color: c.danger } : k === "team.done" || k === "team.sale" ? { icon: k === "team.sale" ? "target" : "check", color: c.success } : k === "team.comment" ? { icon: "chat", color: c.info } : k === "team.joined" ? { icon: "users", color: c.brand } : k === "team.channel" ? { icon: "hash", color: c.brand } : k.startsWith("team.lead_") ? { icon: "target", color: c.warning } : k.startsWith("team.") ? { icon: "tasks", color: c.info } : k === "chat.mention" || k === "task.mention" ? { icon: "at", color: c.brand } : k === "chat.thread" ? { icon: "thread", color: c.info } : k === "chat.dm" ? { icon: "chat", color: c.success } : k === "chat.reminder" ? { icon: "bell", color: c.brand } : k === "chat.reaction" ? { icon: "smile", color: c.info } : k.startsWith("task.") ? { icon: "tasks", color: c.info } : { icon: "bell", color: c.text2 };
   const dayKey = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
   const todayK = dayKey(new Date(now).toISOString());
   const yestK = dayKey(new Date(now - 86400000).toISOString());
   const label = (iso: string) => { const k = dayKey(iso); return k === todayK ? t("time.today") : k === yestK ? t("time.yesterday") : fmtDate(iso, { weekday: "long", day: "numeric", month: "short" }, tz); };
   // Unread only: filtered by what the server says, so an item read by tapping it here stays in place until the next reload
   const items = (data?.items ?? []).filter((n) => !unreadOnly || !n.read).map((n) => (readNow.has(n.id) || isReadPending(n) ? { ...n, read: true } : n));
-  const shown = me?.features.leads ? TYPES : TYPES.filter(([k]) => k !== "leads");
   const canTask = can("use_tasks");
+  // Team (what your people did): with "See the manager dashboards". Lead alerts aren't here: they're on Leads (Amit, 2026-12-30)
+  const canTeam = can("view_dashboard");
+  const shown = TYPES.filter(([k]) => (k === "team" ? canTeam : k === "tasks" ? canTask : true));
   // Titles start with the person's name ("Ravi Kumar mentioned you…"): match it to show their avatar.
   const byName = [...(meta?.people ?? [])].sort((a, b) => b.name.length - a.name.length);
   const actorOf = (title: string) => byName.find((p) => p.name && title.startsWith(p.name)) ?? null;

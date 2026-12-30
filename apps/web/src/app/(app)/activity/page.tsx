@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { getDb, isFeatureOn, withOrg } from "@connect/db";
-import { permissionsOf } from "@connect/db/people";
+import { withOrg } from "@connect/db";
 import { activityPreview, activityTypesFor, activityUnread, listActivity, type ActivityType } from "@connect/db/home";
 import { and, eq, isNull } from "drizzle-orm";
 import { schema } from "@connect/db";
 import { Icon, type IconName } from "@/components/icons";
 import { btn } from "@/components/ui";
 import { requireOrg } from "@/lib/session";
+import { activityAccess } from "@/lib/team-activity";
 import { userTimezone } from "@/lib/tasks";
 import { Initials } from "@/components/home/avatar";
 import { photosFor } from "@/lib/photos";
@@ -24,12 +24,22 @@ import type { TFn, TKey } from "@/lib/i18n/core";
 export const dynamic = "force-dynamic";
 
 const KIND_LABEL = (k: string, t: TFn) =>
-  t(k.startsWith("lead.") ? "activity.kindLead" : k === "chat.mention" || k === "task.mention" ? "activity.kindMention" : k === "chat.thread" ? "activity.kindThread" : k === "chat.dm" ? "activity.kindDm" : k.startsWith("task.") ? "activity.kindTask" : k === "chat.keyword" ? "activity.kindKeyword" : k === "chat.reaction" ? "activity.kindReaction" : k === "chat.reminder" ? "activity.kindReminder" : "activity.kindNotice");
-const TYPE_KEY: Record<ActivityType, TKey> = { all: "activity.typeAll", mentions: "activity.typeMentions", tasks: "activity.typeTasks", leads: "activity.typeLeads", reactions: "activity.typeReactions" };
+  t(k.startsWith("team.") ? "activity.kindTeam" : k.startsWith("lead.") ? "activity.kindLead" : k === "chat.mention" || k === "task.mention" ? "activity.kindMention" : k === "chat.thread" ? "activity.kindThread" : k === "chat.dm" ? "activity.kindDm" : k.startsWith("task.") ? "activity.kindTask" : k === "chat.keyword" ? "activity.kindKeyword" : k === "chat.reaction" ? "activity.kindReaction" : k === "chat.reminder" ? "activity.kindReminder" : "activity.kindNotice");
+const TYPE_KEY: Record<ActivityType, TKey> = { all: "activity.typeAll", mentions: "activity.typeMentions", tasks: "activity.typeTasks", team: "activity.typeTeam", leads: "activity.kindLead", reactions: "activity.typeReactions" };
 
 /** Kind → badge icon + colour (design: avatar with a small coloured badge — @ mention, reply, done, due change…). */
 const KIND = (k: string): { icon: IconName; cls: string } =>
   k.startsWith("lead.") ? { icon: "target", cls: "bg-danger" }
+  : k === "team.done" ? { icon: "check", cls: "bg-success" }
+  : k === "team.sale" ? { icon: "target", cls: "bg-success" }
+  : k === "team.review" ? { icon: "checks", cls: "bg-warning" }
+  : k === "team.sent_back" ? { icon: "reply", cls: "bg-warning" }
+  : k === "team.blocked" ? { icon: "clock", cls: "bg-danger" }
+  : k === "team.comment" ? { icon: "chat", cls: "bg-info" }
+  : k === "team.joined" ? { icon: "users", cls: "bg-brand" }
+  : k === "team.channel" ? { icon: "hash", cls: "bg-brand" }
+  : k.startsWith("team.lead_") ? { icon: "target", cls: "bg-warning" }
+  : k.startsWith("team.") ? { icon: "tasks", cls: "bg-info" }
   : k === "chat.mention" || k === "task.mention" ? { icon: "at", cls: "bg-brand" }
   : k === "chat.thread" ? { icon: "reply", cls: "bg-success" }
   : k === "chat.dm" ? { icon: "chat", cls: "bg-success" }
@@ -63,21 +73,17 @@ export default async function Activity({ searchParams }: { searchParams: Promise
   const { org, user, role } = await requireOrg();
   const { clock, locale: L } = await getTimePrefs(user.id);
   const t = await getT();
-  const db = getDb();
-  const [leadsFeature, tasksFeature, perms] = await Promise.all([isFeatureOn(db, org.id, "leads"), isFeatureOn(db, org.id, "tasks"), permissionsOf(db, org.id, user.id)]);
-  // Settings → Roles: tasks only with "Use tasks", leads only with "Work on leads"
-  const tasksOn = tasksFeature && perms.has("use_tasks");
-  const leadsOn = leadsFeature && perms.has("use_leads");
-  const types = activityTypesFor(role, { leadsOn, tasksOn });
+  const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? new Date(sp.before) : undefined;
+  const { tasksOn, team } = await activityAccess(org.id, user.id, before);
+  const types = activityTypesFor(role, { tasksOn, team: Boolean(team) });
   // old links used ?tab=mentions|threads|leads — still work
   const tab = (sp.tab && types.includes(sp.tab as ActivityType) ? sp.tab : "all") as ActivityType;
   const unreadOnly = sp.unread === "1";
-  const before = sp.before && !Number.isNaN(Date.parse(sp.before)) ? new Date(sp.before) : undefined;
   const selId = sp.n && /^[0-9a-f-]{36}$/i.test(sp.n) ? sp.n : null;
   const { list, counts, tz, selected, preview, reminders } = await withOrg(org.id, async (tx) => {
     // Opening an item in the preview marks it read
     if (selId) await tx.update(schema.notifications).set({ readAt: new Date() }).where(and(eq(schema.notifications.id, selId), eq(schema.notifications.userId, user.id), isNull(schema.notifications.readAt)));
-    const list = await listActivity(tx, org.id, user.id, { type: tab, unreadOnly, before });
+    const list = await listActivity(tx, org.id, user.id, { type: tab, unreadOnly, before, team });
     const selected = selId ? (list.rows.find((r) => r.id === selId) ?? (await tx.query.notifications.findFirst({ where: and(eq(schema.notifications.id, selId), eq(schema.notifications.userId, user.id)) })) ?? null) : null;
     return {
       list,
@@ -184,7 +190,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
               </ul>
             </div>
           ))}
-          {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? `${t("activity.noUnread")} ` : ""}{t("activity.allCaughtUp")}</p>}
+          {!list.rows.length && <p className="p-8 text-center text-[13px] text-muted">{unreadOnly ? `${t("activity.noUnread")} ` : ""}{t(tab === "team" ? "activity.noTeam" : "activity.allCaughtUp")}</p>}
           {list.more && (
             <div className="py-3 text-center"><Link href={href({ before: list.rows.at(-1)!.createdAt.toISOString() })} className="text-[13px] font-semibold text-brand-text">{t("activity.older")}</Link></div>
           )}
@@ -203,7 +209,7 @@ export default async function Activity({ searchParams }: { searchParams: Promise
                 <h2 className="truncate text-[16px] font-bold">{preview ? preview.title.replace(/^#/, "") : selected.title}</h2>
                 <p className="truncate text-[12px] text-text2">{KIND_LABEL(selected.kind, t)} · {dayLabel(selected.createdAt)}, {time(selected.createdAt)}</p>
               </div>
-              <a href={`/activity/open/${selected.id}`} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><span className="whitespace-nowrap">{preview ? t("activity.jumpToMessage") : t("common.open")}</span><Icon name="right" size={15} /></a>
+              {selected.url && <a href={selected.kind.startsWith("team.") ? selected.url : `/activity/open/${selected.id}`} className={`${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`}><span className="whitespace-nowrap">{preview ? t("activity.jumpToMessage") : t("common.open")}</span><Icon name="right" size={15} /></a>}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto bg-well px-6 py-4">
               {preview ? (

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull, notInArray } from "drizzle-orm";
+import { and, count, desc, eq, isNull, notInArray, notLike } from "drizzle-orm";
 import { getDb, schema } from "@connect/db";
 import { MESSAGE_NOTIFICATION_KINDS, type NotificationPayload } from "@connect/shared";
 import { apiAuth } from "@/lib/access";
@@ -16,8 +16,8 @@ export async function GET() {
   const c = await current();
   if (!c) return Response.json({ error: "unauthorized" }, { status: 401 });
   const db = getDb();
-  // The bell is for everything except messages (those count on the Chats icon)
-  const mine = and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), notInArray(schema.notifications.kind, [...MESSAGE_NOTIFICATION_KINDS]));
+  // The bell is for everything except messages and lead alerts (those count on the Chats and Leads icons)
+  const mine = and(eq(schema.notifications.userId, c.userId), eq(schema.notifications.organizationId, c.orgId), notInArray(schema.notifications.kind, [...MESSAGE_NOTIFICATION_KINDS]), notLike(schema.notifications.kind, "lead.%"));
   const rows = await db.select().from(schema.notifications).where(mine).orderBy(desc(schema.notifications.createdAt)).limit(20);
   const [unread] = await db.select({ n: count() }).from(schema.notifications).where(and(mine, isNull(schema.notifications.readAt)));
   const items = rows.map((r) => ({

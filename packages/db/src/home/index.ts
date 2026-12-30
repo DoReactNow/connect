@@ -12,6 +12,7 @@ import { leadScopeOf, leadScopeWhere, maskLeadNames } from "../leads/access";
 import { conversationUrl, listMyConversations, searchFiles, searchMessages } from "../chat/core";
 import { blockedIdsOf, notBlockedBy } from "../chat/blocks";
 import { clipText, MENTION_RE, plainText } from "../chat/text";
+import { listTeamActivity, type TeamAccess } from "./team-feed";
 import { listTasks, taskUrl, taskPrefix, type TaskRow, type Viewer } from "../tasks/core";
 
 // ---------- time zones ----------
@@ -626,7 +627,9 @@ export async function lastActive(db: Db, organizationId: string, userIds: string
 
 // ---------- Activity feed ----------
 
-export const ACTIVITY_TYPES = { all: "All", mentions: "Mentions", tasks: "Tasks", leads: "Leads", reactions: "Reactions" } as const;
+export { listOrgEvents, type TeamAccess } from "./team-feed";
+/** "leads" is only still answered for phone apps from before 2026-12-30: lead alerts live on the Leads page now. */
+export const ACTIVITY_TYPES = { all: "All", team: "Team", mentions: "Mentions", tasks: "Tasks", leads: "Leads", reactions: "Reactions" } as const;
 export type ActivityType = keyof typeof ACTIVITY_TYPES;
 
 export function activityKindFilter(type: ActivityType): SQL | undefined {
@@ -641,28 +644,34 @@ export function activityKindFilter(type: ActivityType): SQL | undefined {
     case "reactions":
       return eq(k, "chat.reaction");
     default:
-      return undefined;
+      return sql`${k} not like 'lead.%'`;
   }
 }
 
-/** Which Activity filters a person gets: no Tasks for guests, no Leads unless the module is on (and not for guests). */
-export function activityTypesFor(role: string, access: SearchAccess): ActivityType[] {
+/** Which Activity filters a person gets: no Tasks for guests, Team only with "See the manager dashboards". */
+export function activityTypesFor(role: string, access: { tasksOn: boolean; team: boolean }): ActivityType[] {
   const guest = role === "guest";
-  return (Object.keys(ACTIVITY_TYPES) as ActivityType[]).filter((t) => (t === "tasks" ? access.tasksOn && !guest : t === "leads" ? access.leadsOn && !guest : true));
+  return (Object.keys(ACTIVITY_TYPES) as ActivityType[]).filter((t) => (t === "tasks" ? access.tasksOn && !guest : t === "team" ? access.team && !guest : t !== "leads"));
 }
 
 /** Reactions and other chat items from someone this person blocked stay out of Activity (tasks and leads still show). */
 const activityNotBlocked = (userId: string) => sql`(${schema.notifications.kind} not like 'chat.%' or ${notBlockedBy(userId, sql`${schema.notifications.actorId}`)})`;
 
-export async function listActivity(tx: Tx, organizationId: string, userId: string, f: { type: ActivityType; unreadOnly?: boolean; before?: Date; limit?: number }) {
+export async function listActivity(tx: Tx, organizationId: string, userId: string, f: { type: ActivityType; unreadOnly?: boolean; before?: Date; limit?: number; team?: TeamAccess }) {
   const n = schema.notifications;
   const limit = Math.min(f.limit ?? 60, 200);
-  const rows = await tx
+  // What the team did: its own filter, and mixed into All. It has no unread state, so "Unread only" leaves it out.
+  const team = f.team && !f.unreadOnly && (f.type === "team" || f.type === "all") ? await listTeamActivity(tx, organizationId, f.team, { before: f.before, limit: limit + 1 }) : [];
+  const mine = f.type === "team" ? [] : await tx
     .select()
     .from(n)
     .where(and(eq(n.userId, userId), eq(n.organizationId, organizationId), notInArray(n.kind, [...MESSAGE_NOTIFICATION_KINDS]), activityNotBlocked(userId), activityKindFilter(f.type), f.unreadOnly ? isNull(n.readAt) : undefined, f.before ? lt(n.createdAt, f.before) : undefined))
     .orderBy(sql`${n.createdAt} desc`)
     .limit(limit + 1);
+  // Told personally about the same thing ("Ravi completed a task")? Show that one, not the team line as well
+  const told = mine.filter((m) => m.kind.startsWith("task.") && m.actorId);
+  const extra = team.filter((t) => !told.some((m) => m.actorId === t.actorId && m.url === t.url && Math.abs(m.createdAt.getTime() - t.createdAt.getTime()) < 10_000));
+  const rows = [...mine, ...extra.map((t) => ({ ...t, organizationId, userId, priority: "normal", readAt: t.createdAt }))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const page = rows.slice(0, limit);
   // Who caused each item (avatar): stored on newer notifications; for chat ones, the author of the linked message
   const msgIds = page.filter((r) => !r.actorId).map((r) => r.url?.match(/^\/chat\/[0-9a-f-]{36}\?m=([0-9a-f-]{36})/i)?.[1]).filter((x): x is string => Boolean(x));
@@ -670,16 +679,16 @@ export async function listActivity(tx: Tx, organizationId: string, userId: strin
   const authorOf = new Map(authors.map((a) => [a.id, a.authorId]));
   const actorOf = (r: (typeof page)[number]) => r.actorId ?? authorOf.get(r.url?.match(/\?m=([0-9a-f-]{36})/i)?.[1] ?? "") ?? null;
   const nm = await namesOf(tx, page.map((r) => actorOf(r) ?? ""));
-  return { rows: page.map((r) => ({ ...r, actorId: actorOf(r), actorName: nm.get(actorOf(r) ?? "") ?? null })), more: rows.length > limit };
+  return { rows: page.map((r) => ({ ...r, actorId: actorOf(r), actorName: nm.get(actorOf(r) ?? "") ?? null })), more: rows.length > limit || team.length > limit };
 }
 
-/** Unread count per Activity filter (excludes chat message kinds — those count on Chats). */
+/** Unread count per Activity filter (no chat messages or lead alerts — those count on Chats and Leads). */
 export async function activityUnread(tx: Tx, organizationId: string, userId: string): Promise<Record<ActivityType | "bell", number>> {
   const n = schema.notifications;
   const c = (type: ActivityType) => sql<number>`count(*) filter (where ${activityKindFilter(type) ?? sql`true`})`.mapWith(Number);
   const [r] = await tx
     .select({
-      all: c("all"), mentions: c("mentions"), tasks: c("tasks"), leads: c("leads"), reactions: c("reactions"),
+      all: c("all"), team: sql<number>`0`.mapWith(Number), mentions: c("mentions"), tasks: c("tasks"), leads: sql<number>`0`.mapWith(Number), reactions: c("reactions"),
       bell: c("all"),
     })
     .from(n)

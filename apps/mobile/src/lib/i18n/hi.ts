@@ -915,6 +915,7 @@ export const hi: typeof en = {
     title: "गतिविधि",
     types: {
       all: "सभी",
+      team: "टीम",
       mentions: "Mentions",
       threads: "थ्रेड",
       dms: "DM",

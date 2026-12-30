@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isMessageNotification, RealtimeEvent, type NotificationPayload } from "@connect/shared";
+import { isActivityNotification, RealtimeEvent, type NotificationPayload } from "@connect/shared";
 import { usePathname } from "next/navigation";
 import { Icon } from "./icons";
 import { useRealtime } from "./realtime-provider";
@@ -69,8 +69,8 @@ export function NotificationBell({ variant = "button" }: { variant?: "button" | 
   useEffect(() => {
     if (!socket) return;
     const onNew = (n: NotificationPayload) => {
-      // Messages count on the Chats icon, not the bell (they still pop up below and on the desktop)
-      if (!isMessageNotification(n.kind)) {
+      // Messages count on the Chats icon and lead alerts on Leads, not the bell (they still pop up below and on the desktop)
+      if (isActivityNotification(n.kind)) {
         setItems((prev) => [{ ...n, read: false }, ...prev.filter((p) => p.id !== n.id)].slice(0, 20));
         setUnread((u) => u + 1);
       }

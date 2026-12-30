@@ -914,6 +914,7 @@ export const en = {
     title: "Activity",
     types: {
       all: "All",
+      team: "Team",
       mentions: "Mentions",
       threads: "Threads",
       dms: "DMs",
