@@ -53,7 +53,7 @@ export const leadSources = pgTable(
     lastSyncError: text("last_sync_error"),
     // AI texts (2026-12-30, Amit): this website's own AI texts its customers when nobody does (leads/ai-texts.ts)
     aiMode: text("ai_mode").$type<AiMode>().notNull().default("off"),
-    aiName: text("ai_name").notNull().default("Mia"), // a different name on each website; her first text says "…, the AI assistant"
+    aiName: text("ai_name").notNull().default("Mia"), // may be the same on every website; her first text says "…, the AI assistant"
     aiSince: ts("ai_since"), // when the mode was last raised: customers from before that aren't texted
     aiBacklogBefore: ts("ai_backlog_before"), // the one-time catch-up of 2026-12-30: older messages than this are answered from 9 AM the customer's time
     createdAt: createdAt(),
@@ -378,6 +378,7 @@ export const leadAiTexts = pgTable(
     reason: text("reason").$type<AiTextReason>().notNull(),
     status: text("status").$type<AiTextStatus>().notNull().default("requested"),
     text: text("text"),
+    name: text("name"), // the AI's name in this text; a customer keeps talking to the same name
     handOff: text("hand_off"), // why a person must answer (discount, test report…)
     escalatedAt: ts("escalated_at"), // managers were told nobody took it
     error: text("error"),

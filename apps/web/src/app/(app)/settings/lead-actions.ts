@@ -171,19 +171,13 @@ export async function setSourceAi(sourceId: string, mode: string): Promise<Resul
   return { ok: true };
 }
 
-/** The AI's name on one website (each website has a different one). */
+/** The AI's name on one website (the same one on every website is fine). */
 export async function saveAiName(sourceId: string, form: FormData): Promise<Result> {
   const ctx = await requireLeadAdmin();
   const aiName = String(form.get("aiName") ?? "").trim();
   if (!/^\p{L}[\p{L} '-]{1,19}$/u.test(aiName)) return { ok: false, error: "Use a first name, like Mia" };
   if (!(await sourceIn(ctx.org.id, sourceId))) return { ok: false, error: "Not found" };
-  const taken = await withOrg(ctx.org.id, async (tx) => {
-    const all = await tx.query.leadSources.findMany({ where: eq(schema.leadSources.organizationId, ctx.org.id) });
-    const same = all.find((s) => s.id !== sourceId && s.aiName.toLowerCase() === aiName.toLowerCase());
-    if (!same) await tx.update(schema.leadSources).set({ aiName }).where(eq(schema.leadSources.id, sourceId));
-    return same?.name;
-  });
-  if (taken) return { ok: false, error: `${taken} already uses that name` };
+  await withOrg(ctx.org.id, (tx) => tx.update(schema.leadSources).set({ aiName }).where(eq(schema.leadSources.id, sourceId)));
   await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.source_updated", targetType: "lead_source", targetId: sourceId, data: { aiName } });
   revalidatePath("/settings/lead-sources");
   return { ok: true, message: "Saved." };

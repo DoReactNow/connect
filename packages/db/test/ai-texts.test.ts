@@ -381,6 +381,25 @@ test("one answer to everything a customer asks, however long it waited for the a
   }
 });
 
+test("a customer keeps the AI's name when it changes for the website; new customers get the new one", async () => {
+  const set = (aiName: string) => db.update(schema.leadSources).set({ aiName }).where(eq(schema.leadSources.id, JG));
+  hits.length = 0;
+  reply = normal;
+  try {
+    await set("Ava");
+    const old = await newLead({ assignedTo: null, phone: "+16145550771", number: 9201, receivedAt: at(0) });
+    await tick(31);
+    await set("Mia");
+    await addLead({ assignedTo: null, phone: "+16145550772", number: 9202, receivedAt: at(60) });
+    await addLead({ assignedTo: null, phone: "+16145550771", number: 9203, receivedAt: at(60) });
+    await tick(95);
+    const names = hits.filter((h) => h.body.event === "text.write").map((h) => h.body.name).sort();
+    assert.deepEqual(names, ["Ava", "Ava", "Mia"]);
+    const src = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!;
+    assert.equal((await textsInfo(db, await fresh(old.id), src))?.name, "Ava");
+  } finally { await set("Mia"); }
+});
+
 test("the catch-up: one answer for whoever still waits from the last 48 hours, in the morning where they are", async () => {
   const H = 3600;
   const src = async () => (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!;

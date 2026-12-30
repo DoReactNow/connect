@@ -2,7 +2,7 @@
 
 When nobody answers a customer, that website's own AI texts them. **Off by default**, twice: Settings → Leads → AI texts (main switch), and per website in Settings → Lead sources (Off / Test / Everyone). Test texts only the phone numbers listed in Settings → Leads.
 
-**Names (Amit, 2026-12-30):** Mia = Junkyard Gold, Ava = Junkyard Used Parts, Claire = Tagore Fusion, Nora = Used Engine Transmission. Her first text says "…, the AI assistant". She sends by herself; no agent approves each text.
+**Name (Amit, 2026-12-30):** Mia on all four websites (first Mia, Ava, Claire and Nora; one name since migration 0044). Each website gives her its own way of talking. A customer who was already texting with another name keeps that name (`lead_ai_texts.name`). Her first text says "…, the AI assistant". She sends by herself; no agent approves each text.
 
 ## Who does what
 Connect decides **when**. Each website writes and sends **its own** texts, from its own catalog, prices, rules and text number, and keeps the chat. Connect stores what she sent, not the chat.

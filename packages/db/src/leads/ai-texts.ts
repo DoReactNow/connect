@@ -211,6 +211,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
     claimed.map(async (d) => {
       const lead = (await db.query.leads.findFirst({ where: eq(schema.leads.id, d.leadId) })) as Lead;
       const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
+      const name = d.name ?? (await aiNameFor(db, lead, source));
       const giveUp = async (error: string, final: boolean) => {
         await db.transaction(async (tx) => {
           const fresh = (await getLeadForUpdate(tx, lead.id)) as Lead | undefined;
@@ -218,7 +219,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const [saved] = await tx.update(D).set({ status: again ? (d.status === "sending" ? "sending" : "requested") : "failed", error: error.slice(0, 300) }).where(and(eq(D.id, d.id), eq(D.attempts, d.attempts), inArray(D.status, ["writing", "sending"]))).returning();
           if (!saved || saved.status !== "failed" || !fresh) return;
           failed++;
-          await tellAgent(tx, fx, fresh, `Customer waiting · ${leadLabel(fresh)}`, `${leadSummary(fresh)}. ${source.aiName} couldn't text them. Please contact them.`);
+          await tellAgent(tx, fx, fresh, `Customer waiting · ${leadLabel(fresh)}`, `${leadSummary(fresh)}. ${name} couldn't text them. Please contact them.`);
           fx.changed.push({ orgId: d.organizationId, leadId: lead.id });
         });
       };
@@ -234,7 +235,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
         try {
           const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(D).where(and(eq(D.leadId, lead.id), eq(D.status, "sent"), sql`${D.createdAt} > ${now.toISOString()}::timestamptz - interval '1 day'`));
           if (n >= MAX_AI_TEXTS_PER_DAY) return await giveUp("Too many texts in one day", true);
-          const a = await askSite(source, lead, "text.write", { reason: d.reason, name: source.aiName, intro: `${source.aiName}, the AI assistant` }, { timeoutMs: 90_000, send: opts.send });
+          const a = await askSite(source, lead, "text.write", { reason: d.reason, name, intro: `${name}, the AI assistant` }, { timeoutMs: 90_000, send: opts.send });
           w = { text: typeof a.text === "string" ? a.text.trim().slice(0, MAX_TEXT) : "", handOff: typeof a.handOff === "string" && a.handOff.trim() ? a.handOff.trim().slice(0, 300) : null };
         } catch (e) {
           return await giveUp((e as Error).message, e instanceof TextError);
@@ -251,14 +252,14 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const at = clock();
           const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && !tooLate(fresh, at);
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
-          const [saved] = await tx.update(D).set({ status, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
+          const [saved] = await tx.update(D).set({ status, name, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
           if (saved && status === "sent") await handOver(tx, fx, fresh!, w.handOff!);
           return Boolean(saved) && status === "sending";
         });
         if (!go) return;
       }
       try {
-        await askSite(source, lead, "text.send", { sendId: d.id, text: w.text, as: "ai", by: source.aiName }, { timeoutMs: 30_000, send: opts.send });
+        await askSite(source, lead, "text.send", { sendId: d.id, text: w.text, as: "ai", by: name }, { timeoutMs: 30_000, send: opts.send });
       } catch (e) {
         // Stays "sending" and is tried again with the same id, so a lost answer can't text the customer twice
         d.status = "sending";
@@ -270,13 +271,21 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
         if (!saved) return;
         sent++;
         // Not a reply: the reply limit keeps running and the number stays hidden, so somebody still calls
-        await addEvent(tx, fresh, "text", { actorLabel: source.aiName, data: { reason: d.reason } });
+        await addEvent(tx, fresh, "text", { actorLabel: name, data: { reason: d.reason } });
         if (w.handOff) await handOver(tx, fx, fresh, w.handOff);
         fx.changed.push({ orgId: d.organizationId, leadId: lead.id });
       });
     }),
   );
   return { ...fx, sent, failed };
+}
+
+/** Her name for this customer: the one she used in the last 30 days (then she introduces herself again), or the website's. */
+async function aiNameFor(db: DbLike, lead: Pick<Lead, "phone" | "sourceId">, source: Pick<LeadSource, "aiName">) {
+  const D = schema.leadAiTexts, L = schema.leads;
+  if (!lead.phone) return source.aiName;
+  const [last] = await db.select({ name: D.name }).from(D).innerJoin(L, eq(L.id, D.leadId)).where(and(eq(L.sourceId, lead.sourceId), eq(L.phone, lead.phone), eq(D.status, "sent"), sql`${D.text} is not null and ${D.name} is not null and ${D.createdAt} > now() - interval '30 days'`)).orderBy(desc(D.createdAt)).limit(1);
+  return last?.name ?? source.aiName;
 }
 
 /** The switches, for one lead. */
@@ -421,7 +430,7 @@ export async function textsInfo(db: DbLike, lead: Lead, source: LeadSource) {
   const D = schema.leadAiTexts;
   const last = await db.query.leadAiTexts.findFirst({ where: and(eq(D.leadId, lead.id), eq(D.status, "sent"), sql`${D.handOff} is not null`), orderBy: desc(D.createdAt) });
   return {
-    name: source.aiName,
+    name: await aiNameFor(db, lead, source),
     canAuto: !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, { ...lead, aiPaused: false }),
     paused: lead.aiPaused,
     waitSeconds: settings.aiWaitSeconds,
