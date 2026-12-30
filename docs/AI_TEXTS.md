@@ -37,7 +37,7 @@ The website must not send `lead.replied` for these. It sends **`lead.message`** 
 
 Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
 
-Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) Everyone for each website whose AI passed the tests with the real AI. Mia and Claire passed 23 invented customers each (haggling, false price claims, other websites, card numbers, "are you human?", tests, returns). Migration `0041_ai_texts_on` switched those two on. **Ava and Nora wait for an `ANTHROPIC_API_KEY` secret in their websites' GitHub**: without it they can't write, and they have not been tested with the real AI.
+Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) Everyone for each website whose AI passed the tests with the real AI. Mia and Claire passed 23 invented customers each (haggling, false price claims, other websites, card numbers, "are you human?", tests, returns). Migration `0041_ai_texts_on` switched those two on. Ava and Nora were switched on by `0042_ai_texts_on_all` the same day, after Amit added their `ANTHROPIC_API_KEY` secrets and both passed 23 or more invented customers.
 
 To stop all of them at once: Settings → Leads → AI texts off. To stop one: Settings → Lead sources → that website → Off.
 
