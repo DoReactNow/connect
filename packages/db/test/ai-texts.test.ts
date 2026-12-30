@@ -47,7 +47,10 @@ before(async () => {
   ]);
   await db.insert(schema.leadSettings).values({ organizationId: ORG, aiTextsSince: at(-3600), tapToCallSince: at(-3600) });
 });
-after(() => closeDb());
+after(async () => {
+  await db.update(schema.leads).set({ aiPaused: true }).where(eq(schema.leads.organizationId, ORG)); // the next run uses the same clock
+  await closeDb();
+});
 
 async function newLead(over: Partial<typeof schema.leads.$inferInsert> = {}) {
   await db.update(schema.leads).set({ aiPaused: true }).where(eq(schema.leads.organizationId, ORG)); // earlier tests' leads stay quiet
@@ -310,36 +313,68 @@ test("tap to call off: an agent may be on the phone, so their lead is theirs for
   }
 });
 
-test("never a text long after the customer wrote: a late lead, a long reply limit, a waiting or half-sent text", async () => {
+test("one answer to everything a customer asks, however long it waited for the agent, and then quiet", async () => {
   const set = (v: Partial<typeof schema.leadSettings.$inferInsert>) => db.update(schema.leadSettings).set(v).where(eq(schema.leadSettings.organizationId, ORG));
   const { replyLimitMinutes } = (await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, ORG) }))!;
+  const run = async (...secs: number[]) => { for (const s of secs) await tick(s); };
+  const H = 3600;
   try {
-    // Asked in the morning, reached us or was picked up hours later; tapped in the evening without an answer
-    const late = await newLead({ assignedTo: null, receivedAt: at(-61 * 60) });
-    const tapped = await newLead({ receivedAt: at(-11 * 3600), callStartedAt: at(-60), callOutcome: "no_answer" });
-    await tick(0);
-    assert.equal((await texts(late.id)).length + (await texts(tapped.id)).length, 0);
-
-    // A 4 hour reply limit: she still answers after 30 minutes, not after 4 hours
-    await set({ tapToCallSince: null, replyLimitMinutes: 240 });
-    const l = await newLead();
-    await tick(29 * 60);
+    // Answered in the morning; the agent's call in the evening isn't answered: no text out of the blue
+    let l = await newLead();
+    await run(31);
+    assert.equal(sends().length, 1);
+    await db.update(schema.leads).set({ callStartedAt: at(11 * H), callOutcome: "no_answer" }).where(eq(schema.leads.id, l.id));
+    await run(11 * H + 60, 11 * H + 65);
+    assert.equal(sends().length, 1);
+    // Tapping Call while she writes drops her text, and the call isn't answered: their text still gets its answer
+    await newLead({ lastCustomerTextAt: at(100), firstReplyAt: at(50), firstReplyChannel: "call", status: "contacted" });
+    reply = async (h) => { if (h.event === "text.write") await db.update(schema.leads).set({ callStartedAt: at(221), callDueAt: at(400) }).where(eq(schema.leads.externalId, h.body.lead.id)); return { json: { ok: true, text: "Hi" } }; };
+    await run(221);
     assert.equal(sends().length, 0);
-    await tick(30 * 60 + 1);
+    reply = normal;
+    await run(300);
+    assert.equal(sends().length, 0);
+    await run(401, 410);
+    assert.equal(sends().length, 1);
+    l = await newLead();
+    await run(31);
+    // They write again at night: answered
+    await db.update(schema.leads).set({ lastCustomerTextAt: at(12 * H) }).where(eq(schema.leads.id, l.id));
+    await run(12 * H + 5, 12 * H + 10, 20 * H);
+    assert.equal(sends().length, 2);
+
+    // Tap to call off, 4 hour reply limit, the agent does nothing: she answers after 30 minutes, once
+    await set({ tapToCallSince: null, replyLimitMinutes: 240 });
+    await newLead();
+    await run(29 * 60);
+    assert.equal(sends().length, 0);
+    await run(30 * 60 + 1, 31 * 60, 5 * H);
     assert.equal(sends().length, 1);
 
-    // Waiting or half sent when everything stopped for hours: not sent, and a person is told
-    for (const status of ["requested", "sending"] as const) {
-      hits.length = 0;
-      const x = await newLead({ receivedAt: at(0) });
-      await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: x.id, reason: "no_tap", status, text: "Hi", startedAt: at(0), createdAt: at(0) });
-      await tick(11 * 3600);
-      assert.equal(hits.length, 0, status);
-      assert.equal((await texts(x.id))[0]!.status, "failed");
-      // They write again at night: answered
-      await db.update(schema.leads).set({ lastCustomerTextAt: at(11 * 3600 + 60), assignedTo: null }).where(eq(schema.leads.id, x.id));
-      await tick(11 * 3600 + 65);
-      assert.equal(sends().length, 1, status);
+    // The agent only called: the text they sent is still answered. The same when a later text was missed.
+    const called = { firstReplyAt: at(300), firstReplyChannel: "call", status: "contacted" } as const;
+    for (const over of [{ kind: "inbound_text", ...called }, { kind: "quote", ...called, lastCustomerTextAt: at(200) }] as const) {
+      await newLead(over);
+      await run(29 * 60);
+      assert.equal(sends().length, 0);
+      await run(34 * 60, 35 * 60, 5 * H);
+      assert.equal(sends().length, 1, over.kind);
+      assert.equal(hits.find((h) => h.event === "text.write")!.body.reason, "customer_text");
+    }
+    // Not when the agent texted them, or spoke with someone who filled in a form
+    await newLead({ kind: "inbound_text", ...called, firstReplyChannel: "sms", lastStaffTextAt: at(300) });
+    await run(34 * 60, 5 * H);
+    await addLead({ kind: "quote", ...called });
+    await run(34 * 60, 5 * H);
+    assert.equal(sends().length, 0);
+
+    // We were down for hours: still answered. A whole day: a person is told instead.
+    for (const status of ["requested", "sending"] as const) for (const hours of [11, 25]) {
+      const x = await newLead();
+      await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: x.id, reason: "ran_out", status, text: "Hi", startedAt: at(0), createdAt: at(0) });
+      await run(hours * H, hours * H + 5);
+      assert.equal(sends().length, hours === 11 ? 1 : 0, `${status} ${hours}`);
+      assert.equal((await texts(x.id))[0]!.status, hours === 11 ? "sent" : "failed");
     }
   } finally {
     await set({ tapToCallSince: at(-3600), replyLimitMinutes });
@@ -363,13 +398,6 @@ test("the customer's texts are always shown and the agent hears about them, also
     assert.deepEqual(await alerts(l.id), [[ravi, `Customer texted · LD-${l.number}`]]);
     assert.equal(await textsInfo(db, { ...l, phone: null }, src), null);
 
-    // On, but the text reached us 5 hours late: she stays quiet, so the agent must hear about it
-    await mode("on");
-    const x = await newLead();
-    await handleSiteEvent(db, (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!, { event: "lead.message", occurredAt: at(5 * 3600).toISOString(), lead: { id: x.externalId }, message: { at: at(60).toISOString() } }, at(5 * 3600));
-    await tick(5 * 3600 + 5);
-    assert.equal(sends().length, 0);
-    assert.equal((await alerts(x.id)).length, 1);
   } finally {
     await mode("on");
   }

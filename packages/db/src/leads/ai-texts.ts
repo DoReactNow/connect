@@ -100,12 +100,13 @@ const sitesOf = (db: DbLike, orgId: string) =>
 // ───────────── when to text ─────────────
 
 /**
- * She answers at any hour, but only soon after the customer asked or wrote (Amit, 2026-12-30: nobody who wrote in the
- * morning gets a text in the evening). Later than this a person has to contact them.
+ * Every request or text gets one answer, at any hour and however long it waited for a person (Amit, 2026-12-30); after
+ * that she is quiet until the customer writes again. Only after a whole day (we were down) a person has to contact them.
  */
-export const ANSWER_WITHIN_MINUTES = 60;
-const tooLate = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">, now: Date) => now.getTime() - Math.max(lead.receivedAt.getTime(), lead.lastCustomerTextAt?.getTime() ?? 0) > ANSWER_WITHIN_MINUTES * 60_000;
-/** The longest an assigned lead is left to its agent, however long the reply limit is, so she can still answer in time. */
+export const ANSWER_WITHIN_HOURS = 24;
+const askedAt = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">) => Math.max(lead.receivedAt.getTime(), lead.lastCustomerTextAt?.getTime() ?? 0);
+const tooLate = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">, now: Date) => now.getTime() - askedAt(lead) > ANSWER_WITHIN_HOURS * 3600_000;
+/** The longest an assigned lead is left to its agent, however long the reply limit is, so the customer isn't lost (Amit: 30 minutes at most). */
 const AGENT_FIRST_MINUTES = 30;
 
 /**
@@ -134,19 +135,25 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
     const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
     const agentsOwn = sql`(${S.tapToCallSince} is null and ${L.assignedTo} is not null)`; // see maybeOnPhone
     const limit = sql`make_interval(mins => least(${S.replyLimitMinutes}, ${AGENT_FIRST_MINUTES}::int))`;
-    // One text for each event. A text dropped because the lead went to an agent meanwhile leaves room for one after the limit.
-    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and not (d.status = 'dropped' and ${agentsOwn} and d.created_at < ${col} + ${limit}))`;
+    // One text for each event. A dropped one (an agent called or got the lead while she was writing) leaves room for
+    // another; everything that makes her drop a text also keeps it out of this list, so it can't repeat.
+    const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and d.status <> 'dropped')`;
+    // What they last asked or wrote has no text from her yet: a call nobody answered hours later is no reason for a second one
+    const unanswered = sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= greatest(${L.receivedAt}, ${L.lastCustomerTextAt}) and d.status not in ('dropped', 'failed'))`;
     const onCall = sql`coalesce(${L.callDueAt} > ${at}, false)`;
     const from = sql`greatest(${S.aiTextsSince}, ${W.aiSince})`; // switching her on never texts yesterday's customers
     const personTexted = sql`coalesce(${L.lastStaffTextAt} >= ${L.lastCustomerTextAt}, false)`;
+    // A call doesn't answer a text (Amit, 2026-12-30), so a lead that began as a text is answered too when it was only called.
     // A person already works with them: that person gets two minutes to answer first
     const wait = sql`case when ${agentsOwn} then ${limit} else make_interval(secs => case when ${L.firstReplyAt} is null then 0 else ${PERSON_FIRST_SECONDS} end) end`;
     const reason = sql<schema.AiTextReason | null>`case
       when ${onCall} then null
       when ${L.lastCustomerTextAt} >= ${from} and ${L.lastCustomerTextAt} + ${wait} <= ${at} and not ${personTexted} and ${noneSince(L.lastCustomerTextAt)} then 'customer_text'
+      when ${L.kind} = 'inbound_text' and ${L.lastCustomerTextAt} is null and ${L.firstReplyAt} is not null and ${L.firstReplyChannel} <> 'email' and ${L.lastStaffTextAt} is null
+        and ${L.receivedAt} >= ${from} and ${L.receivedAt} + ${wait} <= ${at} and ${noneSince(L.receivedAt)} then 'customer_text'
       when ${L.firstReplyAt} is not null or ${L.status} <> 'new' or ${L.receivedAt} < ${from} then null
-      when ${L.callOutcome} = 'no_answer' and ${noneSince(L.callStartedAt)} then 'no_answer'
-      when ${L.callDueAt} <= ${at} and ${noneSince(L.callDueAt)} then 'ran_out'
+      when ${L.callOutcome} = 'no_answer' and ${unanswered} and ${noneSince(L.callStartedAt)} then 'no_answer'
+      when ${L.callDueAt} <= ${at} and ${unanswered} and ${noneSince(L.callDueAt)} then 'ran_out'
       when ${agentsOwn} and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + ${limit} <= ${at} and ${noneSince(L.receivedAt)} then 'ran_out'
       when not ${agentsOwn} and ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
       end`;
@@ -160,7 +167,7 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
           sql`${S.aiTextsSince} is not null`, eq(W.enabled, true), eq(L.aiPaused, false), isNull(L.deletedAt), eq(L.test, false), sql`${L.phone} is not null`,
           or(eq(W.aiMode, "on"), and(eq(W.aiMode, "test"), sql`${L.phone} = any(${S.aiTestPhones})`)),
           sql`${L.status} not in ('won', 'lost')`,
-          sql`greatest(${L.receivedAt}, ${L.lastCustomerTextAt}) >= ${at} - make_interval(mins => ${ANSWER_WITHIN_MINUTES})`, // see tooLate
+          sql`greatest(${L.receivedAt}, ${L.lastCustomerTextAt}) >= ${at} - make_interval(hours => ${ANSWER_WITHIN_HOURS})`, // see tooLate
           sql`${reason} is not null`,
         ),
       )
@@ -208,6 +215,8 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
 
       const late = "Too long since the customer wrote, so it was not sent";
       if (tooLate(lead, now)) return await giveUp(late, true); // also one that kept failing, or waited while we were down
+      // Half sent when we stopped, and a person has texted them since
+      if (d.status === "sending" && lead.lastStaffTextAt && lead.lastStaffTextAt >= d.createdAt) return void (await db.update(D).set({ status: "dropped" }).where(and(eq(D.id, d.id), eq(D.attempts, d.attempts))));
 
       let w: Written;
       if (d.status === "sending") w = { text: d.text ?? "", handOff: d.handOff };
@@ -300,7 +309,7 @@ export async function escalateHandOffs(db: Db, now = new Date()): Promise<Effect
 // ───────────── the customer texted ─────────────
 
 /** The website says the customer sent a text (event lead.message). Only the time is kept; the chat stays on the website. */
-export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date }, now = msg.at): Promise<Lead> {
+export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date }): Promise<Lead> {
   if (lead.lastCustomerTextAt && lead.lastCustomerTextAt >= msg.at) return lead;
   const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at }).where(eq(schema.leads.id, lead.id)).returning();
   await dropAiText(db, lead.id); // what she was writing didn't know about this text
@@ -308,7 +317,7 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
   // She answers right away unless a person is already working with them; then that person should know
   const settings = await getLeadSettings(db, lead.organizationId);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
-  const hers = !lead.firstReplyAt && !tooLate(updated as Lead, now) && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
+  const hers = !lead.firstReplyAt && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
   if (lead.assignedTo && !lead.test && !hers) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
   return updated as Lead;
 }
