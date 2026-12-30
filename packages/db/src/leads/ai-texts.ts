@@ -99,13 +99,22 @@ const sitesOf = (db: DbLike, orgId: string) =>
 // ───────────── when to text ─────────────
 
 /**
+ * She answers at any hour, but only soon after the customer asked or wrote (Amit, 2026-12-30: nobody who wrote in the
+ * morning gets a text in the evening). Later than this a person has to contact them.
+ */
+export const ANSWER_WITHIN_MINUTES = 60;
+const tooLate = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">, now: Date) => now.getTime() - Math.max(lead.receivedAt.getTime(), lead.lastCustomerTextAt?.getTime() ?? 0) > ANSWER_WITHIN_MINUTES * 60_000;
+/** The longest an assigned lead is left to its agent, however long the reply limit is, so she can still answer in time. */
+const AGENT_FIRST_MINUTES = 30;
+
+/**
  * With tap to call off, nobody can tell whether the agent is on the phone with their customer right now. So a lead that
- * is with an agent is left to them for the reply limit, counted from the request or from the customer's last text.
+ * is with an agent is left to them for the reply limit (30 minutes at most), counted from the request or from the customer's last text.
  */
 const maybeOnPhone = (settings: { tapToCallSince: Date | null; replyLimitMinutes: number }, lead: Pick<Lead, "assignedTo" | "receivedAt" | "lastCustomerTextAt">, reason: string, now: Date) => {
   if (settings.tapToCallSince || !lead.assignedTo) return false;
   const since = reason === "customer_text" ? lead.lastCustomerTextAt ?? lead.receivedAt : lead.receivedAt;
-  return now.getTime() < since.getTime() + settings.replyLimitMinutes * 60_000;
+  return now.getTime() < since.getTime() + Math.min(settings.replyLimitMinutes, AGENT_FIRST_MINUTES) * 60_000;
 };
 
 /** A newer event replaces whatever was waiting. A text that is being sent is left alone. */
@@ -123,7 +132,7 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
   await db.transaction(async (tx) => {
     const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
     const agentsOwn = sql`(${S.tapToCallSince} is null and ${L.assignedTo} is not null)`; // see maybeOnPhone
-    const limit = sql`make_interval(mins => ${S.replyLimitMinutes})`;
+    const limit = sql`make_interval(mins => least(${S.replyLimitMinutes}, ${AGENT_FIRST_MINUTES}::int))`;
     // One text for each event. A text dropped because the lead went to an agent meanwhile leaves room for one after the limit.
     const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and not (d.status = 'dropped' and ${agentsOwn} and d.created_at < ${col} + ${limit}))`;
     const onCall = sql`coalesce(${L.callDueAt} > ${at}, false)`;
@@ -150,7 +159,7 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
           sql`${S.aiTextsSince} is not null`, eq(W.enabled, true), eq(L.aiPaused, false), isNull(L.deletedAt), eq(L.test, false), sql`${L.phone} is not null`,
           or(eq(W.aiMode, "on"), and(eq(W.aiMode, "test"), sql`${L.phone} = any(${S.aiTestPhones})`)),
           sql`${L.status} not in ('won', 'lost')`,
-          sql`greatest(${L.receivedAt}, ${L.lastCustomerTextAt}, ${L.callStartedAt}) >= ${at} - interval '1 day'`, // nothing old
+          sql`greatest(${L.receivedAt}, ${L.lastCustomerTextAt}) >= ${at} - make_interval(mins => ${ANSWER_WITHIN_MINUTES})`, // see tooLate
           sql`${reason} is not null`,
         ),
       )
@@ -196,6 +205,9 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
         });
       };
 
+      const late = "Too long since the customer wrote, so it was not sent";
+      if (tooLate(lead, now)) return await giveUp(late, true); // also one that kept failing, or waited while we were down
+
       let w: Written;
       if (d.status === "sending") w = { text: d.text ?? "", handOff: d.handOff };
       else {
@@ -217,7 +229,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const settings = fresh && (await getLeadSettings(tx, fresh.organizationId));
           const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
           const at = clock();
-          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at);
+          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && !tooLate(fresh, at);
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
           const [saved] = await tx.update(D).set({ status, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
           if (saved && status === "sent") await handOver(tx, fx, fresh!, w.handOff!);

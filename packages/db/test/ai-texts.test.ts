@@ -309,3 +309,39 @@ test("tap to call off: an agent may be on the phone, so their lead is theirs for
     await db.update(schema.leadSettings).set({ tapToCallSince: at(-3600) }).where(eq(schema.leadSettings.organizationId, ORG));
   }
 });
+
+test("never a text long after the customer wrote: a late lead, a long reply limit, a waiting or half-sent text", async () => {
+  const set = (v: Partial<typeof schema.leadSettings.$inferInsert>) => db.update(schema.leadSettings).set(v).where(eq(schema.leadSettings.organizationId, ORG));
+  const { replyLimitMinutes } = (await db.query.leadSettings.findFirst({ where: eq(schema.leadSettings.organizationId, ORG) }))!;
+  try {
+    // Asked in the morning, reached us or was picked up hours later; tapped in the evening without an answer
+    const late = await newLead({ assignedTo: null, receivedAt: at(-61 * 60) });
+    const tapped = await newLead({ receivedAt: at(-11 * 3600), callStartedAt: at(-60), callOutcome: "no_answer" });
+    await tick(0);
+    assert.equal((await texts(late.id)).length + (await texts(tapped.id)).length, 0);
+
+    // A 4 hour reply limit: she still answers after 30 minutes, not after 4 hours
+    await set({ tapToCallSince: null, replyLimitMinutes: 240 });
+    const l = await newLead();
+    await tick(29 * 60);
+    assert.equal(sends().length, 0);
+    await tick(30 * 60 + 1);
+    assert.equal(sends().length, 1);
+
+    // Waiting or half sent when everything stopped for hours: not sent, and a person is told
+    for (const status of ["requested", "sending"] as const) {
+      hits.length = 0;
+      const x = await newLead({ receivedAt: at(0) });
+      await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: x.id, reason: "no_tap", status, text: "Hi", startedAt: at(0), createdAt: at(0) });
+      await tick(11 * 3600);
+      assert.equal(hits.length, 0, status);
+      assert.equal((await texts(x.id))[0]!.status, "failed");
+      // They write again at night: answered
+      await db.update(schema.leads).set({ lastCustomerTextAt: at(11 * 3600 + 60), assignedTo: null }).where(eq(schema.leads.id, x.id));
+      await tick(11 * 3600 + 65);
+      assert.equal(sends().length, 1, status);
+    }
+  } finally {
+    await set({ tapToCallSince: at(-3600), replyLimitMinutes });
+  }
+});
