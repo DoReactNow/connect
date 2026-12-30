@@ -866,8 +866,8 @@ export const hi: typeof en = {
     noCallApp: "यह कॉलिंग ऐप इस फ़ोन पर नहीं है।",
     phoneApp: "फ़ोन",
     phoneOther: "फ़ोन / दूसरा कॉलिंग ऐप",
+    tabs: { label: "लीड के हिस्से", texts: "टेक्स्ट", details: "जानकारी" },
     text: {
-      title: "इस ग्राहक के टेक्स्ट",
       on: "कोई और जवाब न दे तो {name} जवाब देती है",
       off: "इस ग्राहक के लिए {name} बंद है",
       pause: "{name} को बंद करें",

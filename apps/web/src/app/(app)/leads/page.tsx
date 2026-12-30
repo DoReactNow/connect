@@ -4,6 +4,7 @@ import { withOrg } from "@connect/db";
 import { TZ_LABEL, getLeadSettings, leadLabel } from "@connect/db/leads";
 import { AssignControl, LeadMoreMenu, LogReplyButtons, UpdateForm } from "@/components/leads/lead-controls";
 import { CallPanel, CallPill } from "@/components/leads/call-panel";
+import { LeadBody } from "@/components/leads/lead-body";
 import { TextsPanel } from "@/components/leads/texts-panel";
 import { ReplyTimer } from "@/components/leads/timer";
 import { LeadsShift, LeadsTabs, SiteBadge } from "@/components/leads/leads-head";
@@ -125,7 +126,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
   const StatusPill = ({ s }: { s: string }) => <span className={`inline-flex h-[22px] flex-none items-center whitespace-nowrap rounded-full px-2 text-[12px] font-semibold ${statusTone[s] ?? "bg-hover text-text2"}`}>{labelOf(t, "status", STATUS_LABEL, s)}</span>;
   const lab = "mt-[18px] mb-2 text-[12px] font-bold tracking-[.04em] text-text2 uppercase";
   const kv = (k: string, v: React.ReactNode) => (
-    <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[120px] flex-none truncate text-text2" title={k}>{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
+    <div className="flex border-b border-border py-1.5 text-[14px]"><span className="w-[104px] flex-none truncate text-text2" title={k}>{k}</span><span className="min-w-0 flex-1 font-medium break-words">{v}</span></div>
   );
   const assignee = lead ? members.find((m) => m.userId === lead.assignedTo) : undefined;
   const photos = await photosFor([...rows.map((r) => r.assigneeId), assignee?.userId]);
@@ -238,12 +239,15 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   {lead.customerTimezone ? ` (${fmtTime(lead.receivedAt, lead.customerTimezone, false, clock, locale)} ${TZ_LABEL[lead.customerTimezone] ?? ""})` : ""}
                 </div>
               </div>
-              <ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} />
+              {/* Phone width: on its own line, so the customer's name isn't cut to one letter */}
+              <span className="order-last flex w-full empty:hidden sm:order-none sm:w-auto"><ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} /></span>
               <LeadMoreMenu leadId={lead.id} adminUrl={lead.adminUrl} siteName={detail.source.name} canManage={canManage} />
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-4">
-              {detail.call && (
+            <LeadBody
+              key={`b-${lead.id}`}
+              needsYou={Boolean(detail.texts?.handOff)}
+              call={detail.call && (
                 <CallPanel
                   key={lead.id}
                   leadId={lead.id}
@@ -252,84 +256,84 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                   call={{ ...detail.call, waitingSince: detail.call.waitingSince.toISOString(), startedAt: detail.call.startedAt?.toISOString() ?? null, dueAt: detail.call.dueAt?.toISOString() ?? null }}
                 />
               )}
-              {detail.texts && <TextsPanel key={`t-${lead.id}`} leadId={lead.id} canEdit={canEdit} site={detail.source.name} texts={detail.texts} />}
-              <div className={lab}>{t("leads.request")}</div>
-              {kv(t("leads.part"), lead.partType || "—")}
-              {kv(t("leads.vehicle"), lead.vehicle || "—")}
-              {lead.vin && kv(t("leads.vin"), <span className="font-mono text-[13px]">{lead.vin}</span>)}
-              {lead.productUrl && kv(t("leads.product"), (
-                <a href={lead.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 break-all text-brand-text hover:underline">
-                  <span>{lead.productUrl.replace(/^https?:\/\//, "")}</span>
-                  <Icon name="link" size={14} className="shrink-0" />
-                </a>
-              ))}
-              {lead.message && kv(t("leads.customerNote"), <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
+              texts={detail.texts && <TextsPanel leadId={lead.id} canEdit={canEdit} site={detail.source.name} texts={detail.texts} />}
+              details={<>
+                <div className={lab}>{t("leads.request")}</div>
+                {kv(t("leads.part"), lead.partType || "—")}
+                {kv(t("leads.vehicle"), lead.vehicle || "—")}
+                {lead.vin && kv(t("leads.vin"), <span className="font-mono text-[13px]">{lead.vin}</span>)}
+                {lead.productUrl && kv(t("leads.product"), (
+                  <a href={lead.productUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 break-all text-brand-text hover:underline">
+                    <span>{lead.productUrl.replace(/^https?:\/\//, "")}</span>
+                    <Icon name="link" size={14} className="shrink-0" />
+                  </a>
+                ))}
+                {lead.message && kv(t("leads.customerNote"), <span className="whitespace-pre-wrap">“{lead.message}”</span>)}
 
-              <div className={lab}>{t("leads.contact")}</div>
-              {lead.tapHidden ? kv(t("leads.phone"), <span className="text-text2">{t(canEdit ? "leads.call.hidden" : "leads.call.hiddenOther")}</span>) : "masked" in lead && lead.masked ? kv(t("leads.phone"), <span className="text-text2">{lead.phone ?? "—"} <span className="text-[12px] text-muted">· {t("leads.contactHidden")}</span></span>) : kv(t("leads.phone"), lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
-              {"masked" in lead && lead.masked ? kv(t("leads.email"), <span className="text-text2">{lead.email ?? "—"}</span>) : kv(t("leads.email"), lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
-              {kv(t("leads.location"), <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {t("leads.customerTime", { zone: TZ_LABEL[lead.customerTimezone] ?? lead.customerTimezone, time: fmtTime(new Date(), lead.customerTimezone, false, clock, locale) })}</span> : null}</>)}
+                <div className={lab}>{t("leads.contact")}</div>
+                {lead.tapHidden ? kv(t("leads.phone"), <span className="text-text2">{t(canEdit ? "leads.call.hidden" : "leads.call.hiddenOther")}</span>) : "masked" in lead && lead.masked ? kv(t("leads.phone"), <span className="text-text2">{lead.phone ?? "—"} <span className="text-[12px] text-muted">· {t("leads.contactHidden")}</span></span>) : kv(t("leads.phone"), lead.phone ? <a className="text-brand-text" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—")}
+                {"masked" in lead && lead.masked ? kv(t("leads.email"), <span className="text-text2">{lead.email ?? "—"}</span>) : kv(t("leads.email"), lead.email ? <a className="text-brand-text" href={`mailto:${lead.email}`}>{lead.email}</a> : "—")}
+                {kv(t("leads.location"), <>{[lead.city, lead.state, lead.zip].filter(Boolean).join(", ") || "—"}{lead.customerTimezone ? <span className="text-text2"> · {t("leads.customerTime", { zone: TZ_LABEL[lead.customerTimezone] ?? lead.customerTimezone, time: fmtTime(new Date(), lead.customerTimezone, false, clock, locale) })}</span> : null}</>)}
 
-              <div className={lab}>{t("leads.assignment")}</div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {assignee ? (
-                  photos.get(assignee.userId) ? <Photo src={photos.get(assignee.userId)!} size={28} /> : <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
-                ) : (
-                  <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-danger-tint text-danger"><Icon name="users" size={14} /></span>
+                <div className={lab}>{t("leads.assignment")}</div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {assignee ? (
+                    photos.get(assignee.userId) ? <Photo src={photos.get(assignee.userId)!} size={28} /> : <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-tint text-[11px] font-bold text-brand-text">{initials(assignee.name || assignee.email)}</span>
+                  ) : (
+                    <span className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-full bg-danger-tint text-danger"><Icon name="users" size={14} /></span>
+                  )}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[14px] font-semibold ${assignee ? "" : "text-danger"}`}>{assignee ? assignee.name || assignee.email : t("leads.unassigned")}</span>
+                    <span className="block text-[12px] text-text2">{assignLine}</span>
+                  </span>
+                  {canManage && <AssignControl asButton leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
+                </div>
+                {canEdit && (!detail.call || isAdmin) && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
+
+                {detail.related.length > 0 && (
+                  <p className="mt-3 text-[13px] text-text2">
+                    {t("leads.sameCustomer")}{" "}
+                    {detail.related.map((r, i) => (
+                      <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({labelOf(t, "status", STATUS_LABEL, r.status)})</span>
+                    ))}
+                  </p>
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className={`block text-[14px] font-semibold ${assignee ? "" : "text-danger"}`}>{assignee ? assignee.name || assignee.email : t("leads.unassigned")}</span>
-                  <span className="block text-[12px] text-text2">{assignLine}</span>
-                </span>
-                {canManage && <AssignControl asButton leadId={lead.id} current={lead.assignedTo} canManage={canManage} members={members.map((m) => ({ userId: m.userId, name: m.name || m.email, away: m.status === "away" }))} />}
-              </div>
-              {canEdit && (!detail.call || isAdmin) && <div className="mt-3"><LogReplyButtons leadId={lead.id} canEdit={canEdit} /></div>}
-
-              {detail.related.length > 0 && (
-                <p className="mt-3 text-[13px] text-text2">
-                  {t("leads.sameCustomer")}{" "}
-                  {detail.related.map((r, i) => (
-                    <span key={r.id}>{i ? ", " : ""}<Link className="font-semibold text-brand-text" href={qs(base, { id: r.id })}>LD-{r.number}</Link> ({labelOf(t, "status", STATUS_LABEL, r.status)})</span>
-                  ))}
-                </p>
-              )}
-
-              <div className={lab}>{t("leads.timeline")} <span className="font-semibold tracking-normal normal-case text-muted">· {t("leads.timesIn")}</span></div>
-              <ol>
-                {hideImpliedReplies(detail.events).map((e) => {
-                  const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "call" ? "phone" : e.type === "text" ? "chat" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
-                  const tone = e.type === "missed" || e.type === "sync_failed" ? "text-danger" : e.type === "received" ? "text-brand-text" : "text-muted";
-                  return (
-                    <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">
-                      <Icon name={icon} size={15} className={`mt-0.5 ${tone}`} />
-                      <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e, clock, t, locale)}</span>
-                      <span className="tnum shrink-0 text-muted" title={fmtTime(e.type === "received" ? lead.receivedAt : e.at, TZ, true, clock, locale) + " IST"}>{fmtListTime(e.type === "received" ? lead.receivedAt : e.at, TZ, clock, locale)}{sameDay(e.type === "received" ? lead.receivedAt : e.at) ? "" : ` · ${fmtTime(e.type === "received" ? lead.receivedAt : e.at, TZ, false, clock, locale)}`}</span>
+              </>}
+              timeline={<>
+                <p className="mb-2 text-[12px] text-muted">{t("leads.timesIn")}</p>
+                <ol>
+                  {hideImpliedReplies(detail.events).map((e) => {
+                    const icon = e.type === "received" ? "zap" : e.type === "assigned" || e.type === "unassigned" ? "users" : e.type === "replied" ? "reply" : e.type === "call" ? "phone" : e.type === "text" ? "chat" : e.type === "missed" ? "alert" : e.type === "note" ? "edit" : e.type === "follow_up" ? "calendar" : e.type === "site_update" || e.type === "sync_failed" ? "link" : "clock";
+                    const tone = e.type === "missed" || e.type === "sync_failed" ? "text-danger" : e.type === "received" ? "text-brand-text" : "text-muted";
+                    return (
+                      <li key={e.id} className="flex gap-2.5 py-1.5 text-[13px] text-text2">
+                        <Icon name={icon} size={15} className={`mt-0.5 ${tone}`} />
+                        <span className={`flex-1 ${e.type === "missed" || e.type === "sync_failed" ? "text-danger" : ""}`}>{describe(e, clock, t, locale)}</span>
+                        <span className="tnum shrink-0 text-muted" title={fmtTime(e.type === "received" ? lead.receivedAt : e.at, TZ, true, clock, locale) + " IST"}>{fmtListTime(e.type === "received" ? lead.receivedAt : e.at, TZ, clock, locale)}{sameDay(e.type === "received" ? lead.receivedAt : e.at) ? "" : ` · ${fmtTime(e.type === "received" ? lead.receivedAt : e.at, TZ, false, clock, locale)}`}</span>
+                      </li>
+                    );
+                  })}
+                  {lead.timed && !lead.firstReplyAt && lead.status === "new" && lead.replyDueAt && (
+                    <li className="flex gap-2.5 py-1.5 text-[13px] text-text2">
+                      <Icon name="clock" size={15} className="mt-0.5 text-warning" />
+                      {lead.replyDueAt.getTime() < Date.now() ? (
+                        <span className="flex-1 text-danger">{t(shiftSettings.reassignOnMiss ? "leads.limitPassedMove" : "leads.limitPassed", { time: fmtListTime(lead.replyDueAt, TZ, clock, locale) + (sameDay(lead.replyDueAt) ? "" : ` ${fmtTime(lead.replyDueAt, TZ, false, clock, locale)}`) })}</span>
+                      ) : (
+                        <>
+                          <span className="flex-1">{t("leads.reassignsAt", { time: fmtTime(lead.replyDueAt, TZ, false, clock, locale) })}</span>
+                          <span className="text-muted">{t("leads.pending")}</span>
+                        </>
+                      )}
                     </li>
-                  );
-                })}
-                {lead.timed && !lead.firstReplyAt && lead.status === "new" && lead.replyDueAt && (
-                  <li className="flex gap-2.5 py-1.5 text-[13px] text-text2">
-                    <Icon name="clock" size={15} className="mt-0.5 text-warning" />
-                    {lead.replyDueAt.getTime() < Date.now() ? (
-                      <span className="flex-1 text-danger">{t(shiftSettings.reassignOnMiss ? "leads.limitPassedMove" : "leads.limitPassed", { time: fmtListTime(lead.replyDueAt, TZ, clock, locale) + (sameDay(lead.replyDueAt) ? "" : ` ${fmtTime(lead.replyDueAt, TZ, false, clock, locale)}`) })}</span>
-                    ) : (
-                      <>
-                        <span className="flex-1">{t("leads.reassignsAt", { time: fmtTime(lead.replyDueAt, TZ, false, clock, locale) })}</span>
-                        <span className="text-muted">{t("leads.pending")}</span>
-                      </>
-                    )}
-                  </li>
-                )}
-              </ol>
-            </div>
-
-            <div className="border-t border-border bg-well px-5 pt-3.5 pb-4">
-              {canEdit ? (
+                  )}
+                </ol>
+              </>}
+              update={canEdit ? (
                 <UpdateForm key={lead.id} leadId={lead.id} status={lead.status} followUpAt={lead.followUpAt?.toISOString() ?? null} canEdit={canEdit} tz={TZ} siteName={detail.source.name} />
               ) : (
                 <p className="text-[13px] text-muted">{t("leads.onlyAssigned")}</p>
               )}
-            </div>
+            />
           </>
         )}
       </main>

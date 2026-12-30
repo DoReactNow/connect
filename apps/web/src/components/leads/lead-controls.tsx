@@ -96,27 +96,30 @@ export function UpdateForm({ leadId, status, followUpAt, canEdit, tz, siteName }
     return new Date(guess - offset).toISOString();
   };
 
-  // Design board "Leads inbox" → Update response: status chips, one-line note, Follow-up, Save update
+  const save = () => run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote(""));
+
+  // Update response: status chips, a note for the team, Follow-up, Save update (in the details column since 2026-12-30)
   return (
     <div>
       <div className="mb-2 text-[13px] font-bold">{t("leads.updateResponse")}</div>
-      <div role="radiogroup" aria-label={t("leads.leadStatus")} className="mb-2.5 flex flex-wrap gap-1.5">
+      <div role="radiogroup" aria-label={t("leads.leadStatus")} className="mb-2.5 flex flex-wrap gap-1">
         {STATUSES.map((v) => (
           <button key={v} type="button" role="radio" aria-checked={s === v} onClick={() => setS(v)}
-            className={`inline-flex h-8 items-center rounded-full px-3 text-[13px] font-semibold ${s === v ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
+            className={`inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-semibold ${s === v ? "bg-tint text-brand-text" : "text-text2 shadow-[inset_0_0_0_1px_var(--c-border)] hover:bg-hover"}`}>
             {t(`leads.status.${v}`)}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border2 bg-surface py-1 pr-1 pl-3 focus-within:border-brand focus-within:ring-[3px] focus-within:ring-tint">
-        <label htmlFor="note" className="sr-only">{t("leads.note")}</label>
-        <input id="note" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote("")); } }}
-          placeholder={t("leads.notePh")}
-          className="h-9 min-w-[200px] flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted focus-visible:outline-none" />
-        <button type="button" onClick={() => setShowFu((x) => !x)} aria-expanded={showFu} className={`${btn.secondary} h-[34px] gap-1.5 whitespace-nowrap px-3 text-[13px] ${fu ? "text-brand-text" : ""}`}>
+      <label htmlFor="note" className="sr-only">{t("leads.note")}</label>
+      {/* Enter saves, Shift+Enter starts a new line */}
+      <textarea id="note" value={note} rows={2} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!pending) save(); } }}
+        placeholder={t("leads.notePh")}
+        className={`${field} block max-h-40 min-h-[60px] resize-none py-2 text-[14px] leading-5 [field-sizing:content]`} />
+      <div className="mt-2 flex items-center gap-2">
+        <button type="button" onClick={() => setShowFu((x) => !x)} aria-expanded={showFu} className={`${btn.secondary} h-9 flex-1 gap-1.5 whitespace-nowrap px-3 text-[13px] ${fu ? "text-brand-text" : ""}`}>
           <Icon name="calendar" size={15} />{fu ? t("leads.followUpSetBtn") : t("leads.followUp")}
         </button>
-        <button type="button" disabled={pending} onClick={() => run(() => updateLeadAction(leadId, { status: s, note, followUpAt: fuIso() }), () => setNote(""))} className={`${btn.primary} h-[34px] whitespace-nowrap px-3.5 text-[13px]`}>
+        <button type="button" disabled={pending} onClick={save} className={`${btn.primary} h-9 flex-1 whitespace-nowrap px-3.5 text-[13px]`}>
           {pending ? t("leads.saving") : t("leads.saveUpdate")}
         </button>
       </div>
