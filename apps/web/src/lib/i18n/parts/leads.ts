@@ -108,7 +108,7 @@ export const leadsEn = {
   updateResponse: "Update response",
   leadStatus: "Lead status",
   note: "Note",
-  notePh: "What did the customer say? e.g. Quoted $1,450 incl. shipping, calling back 2 PM EST",
+  notePh: "Note for the team, e.g. Quoted $1,450 incl. shipping, calling back 2 PM EST",
   followUpSetBtn: "Follow-up set",
   followUp: "Follow-up",
   saving: "Saving…",
@@ -138,6 +138,7 @@ export const leadsEn = {
   website: "Website",
   allWebsites: "All websites",
   // tap to call
+  tabs: { label: "Lead sections", texts: "Texts", details: "Details", needsYou: "Needs your answer" },
   text: {
     title: "Texts with this customer",
     on: "{name} answers when nobody else does",
@@ -305,7 +306,7 @@ export const leadsHi: Shape<typeof leadsEn> = {
   updateResponse: "जवाब अपडेट करें",
   leadStatus: "लीड स्टेटस",
   note: "नोट",
-  notePh: "ग्राहक ने क्या कहा? जैसे Quoted $1,450 incl. shipping, calling back 2 PM EST",
+  notePh: "टीम के लिए नोट, जैसे Quoted $1,450 incl. shipping, calling back 2 PM EST",
   followUpSetBtn: "फ़ॉलो-अप तय",
   followUp: "फ़ॉलो-अप",
   saving: "सेव हो रहा है…",
@@ -333,6 +334,7 @@ export const leadsHi: Shape<typeof leadsEn> = {
   site: "साइट",
   website: "वेबसाइट",
   allWebsites: "सभी वेबसाइट",
+  tabs: { label: "लीड के हिस्से", texts: "टेक्स्ट", details: "जानकारी", needsYou: "आपका जवाब चाहिए" },
   text: {
     title: "इस ग्राहक के टेक्स्ट",
     on: "कोई और जवाब न दे तो {name} जवाब देती है",

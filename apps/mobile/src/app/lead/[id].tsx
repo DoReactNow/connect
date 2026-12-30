@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, AppState, Keyboard, Linking, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from "react-native";
 import { BottomBar, Btn, Chip, IconButton, KeyValue, Pill, SiteBadge, type Tone } from "@/components/kit";
 import { LeadCallPanel, type LeadCall } from "@/components/lead-call";
-import { LeadTextsPanel, type LeadTexts } from "@/components/lead-texts";
+import { LeadTextBox, LeadTextsList, LeadTextsNeed, useLeadTexts, type LeadTexts } from "@/components/lead-texts";
+import { Segment } from "@/components/insights/bits";
 import { LeadTimerPill } from "@/components/lead-timer";
 import { DetailSkeleton, Empty, Screen, T } from "@/components/ui";
 import { useTheme } from "@/hooks/use-theme";
@@ -33,6 +34,7 @@ type Detail = {
   canEdit: boolean;
   canManage: boolean;
 };
+type Tab = "texts" | "details" | "history";
 const STATUSES: [string, TKey, Tone][] = [["new", "leads.status.new", "brand"], ["contacted", "leads.status.contacted", "info"], ["quoted", "leads.status.quoted", "warning"], ["won", "leads.status.won", "success"], ["lost", "leads.status.lost", "danger"]];
 const EVENTS = ["received", "duplicate", "created", "sync_failed", "deleted", "assigned", "unassigned", "replied", "call", "text", "status", "note", "missed", "follow_up", "synced", "site_update"];
 
@@ -54,7 +56,6 @@ export default function LeadDetail() {
   const [busy, setBusy] = useState(false);
   const askedLog = useRef(false);
   const scroller = useRef<ScrollViewInstance>(null);
-  const noteY = useRef(0);
   const [saved, setSaved] = useState(false);
   useRealtime<{ id?: string }>(RealtimeEvent.LeadChanged, (p) => {
     if (!p?.id || p.id === id) void refresh(); // the server sends { id } — only reload for this lead
@@ -99,6 +100,25 @@ export default function LeadDetail() {
     callWatch.current = sub;
   };
   const lead = data?.lead;
+  const chat = useLeadTexts(id, data?.texts, reload);
+  // Tabs (2026-12-30): Texts / Details / History. A customer waiting for a person opens on the texts; the choice is made
+  // once, so answering them doesn't throw you out of the chat.
+  const [tab, setTab] = useState<Tab | null>(null);
+  if (data && tab === null) setTab(data.texts?.handOff ? "texts" : "details");
+  const shownTab: Tab = tab === "texts" && !data?.texts ? "details" : (tab ?? "details");
+  const texted = chat.data?.messages.length ?? 0;
+  // The newest text is at the bottom: go there when the tab opens and when a text comes in
+  useEffect(() => {
+    if (shownTab !== "texts" || !texted) return;
+    const i = setTimeout(() => scroller.current?.scrollToEnd({ animated: false }), 80);
+    return () => clearTimeout(i);
+  }, [shownTab, texted]);
+  // …and when the keyboard has opened, or it would cover the text being answered (Details: the note box, also last)
+  useEffect(() => {
+    if (shownTab === "history") return;
+    const sub = Keyboard.addListener("keyboardDidShow", () => setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60));
+    return () => sub.remove();
+  }, [shownTab]);
   // Opening the lead marks it seen on the server: update the Leads tab badge
   useEffect(() => {
     if (lead?.id) badgesChanged();
@@ -211,7 +231,8 @@ export default function LeadDetail() {
         }}
       />
       <KeyboardLift iosOffset={100}>
-        <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
+        <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" stickyHeaderIndices={[1]} contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 20 }}>
+          <View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <SiteBadge short={data.source.short} size={44} />
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -227,7 +248,6 @@ export default function LeadDetail() {
           {data.call ? (
             <LeadCallPanel call={data.call} phone={lead.phone} canEdit={data.canEdit} busy={busy} onStart={(incoming) => void act(() => rpc("lead.callStart", id, incoming))} onAnswer={(a) => void act(() => rpc("lead.callAnswer", id, a))} onDial={() => lead.phone && void callNumber(lead.phone, afterCall)} />
           ) : null}
-          {data.texts ? <LeadTextsPanel key={id} leadId={id} texts={data.texts} canEdit={data.canEdit} fmt={fmt} onChanged={reload} /> : null}
           {data.canEdit && timerRunning && !data.call ? (
             <View style={{ marginTop: 10, gap: 8 }}>
               <T size={13} tone="text2">{t("lead.replyQuick")}</T>
@@ -237,6 +257,16 @@ export default function LeadDetail() {
               </View>
             </View>
           ) : null}
+          </View>
+          {/* Stays at the top while scrolling, so the other tabs are always one tap away */}
+          <View style={{ backgroundColor: c.surface, paddingTop: 10, paddingBottom: 6 }}>
+            <Segment<Tab> value={shownTab} label={t("lead.tabs.label")} onChange={(k) => { Keyboard.dismiss(); setTab(k); if (k !== "texts") scroller.current?.scrollTo({ y: 0, animated: false }); }}
+              options={[...(data.texts ? [["texts", `${t("lead.tabs.texts")}${data.texts.handOff ? " •" : ""}`] as [Tab, string]] : []), ["details", t("lead.tabs.details")], ["history", t("lead.history")]]} />
+            {shownTab === "texts" && data.texts?.handOff ? <LeadTextsNeed why={data.texts.handOff} /> : null}
+          </View>
+          {shownTab === "texts" && data.texts ? <LeadTextsList chat={chat} texts={data.texts} canEdit={data.canEdit} fmt={fmt} /> : null}
+          {shownTab === "details" ? (
+          <View>
           <KeyValue label={t("lead.assigned")} width={96}>{assigneeName}</KeyValue>
           {lead.partType ? <KeyValue label={t("lead.part")} width={96}>{lead.partType}</KeyValue> : null}
           {lead.vehicle ? <KeyValue label={t("lead.vehicle")} width={96}>{lead.vehicle}</KeyValue> : null}
@@ -267,7 +297,7 @@ export default function LeadDetail() {
               <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {STATUSES.map(([k, l]) => <Chip key={k} label={t(l)} on={picked === k} onPress={() => setStatus(k)} />)}
               </View>
-              <TextInput onLayout={(e) => (noteY.current = e.nativeEvent.layout.y)} onFocus={() => setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, noteY.current - 140), animated: true }), 250)} accessibilityLabel={t("lead.note")} placeholder={t("lead.notePh")} placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
+              <TextInput accessibilityLabel={t("lead.note")} placeholder={t("lead.notePh")} placeholderTextColor={c.muted} value={note} onChangeText={setNote} multiline
                 style={{ marginTop: 12, minHeight: 80, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, borderRadius: 12, borderWidth: 1, borderColor: c.border2, backgroundColor: c.surface, color: c.text, fontSize: 15, lineHeight: 21, textAlignVertical: "top", letterSpacing: 0 }} />
             </>
           ) : (
@@ -275,15 +305,21 @@ export default function LeadDetail() {
           )}
           {saved ? <T tone="success" weight="600" accessibilityLiveRegion="polite" style={{ marginTop: 8 }}>✓ {t("lead.saved")}</T> : null}
 
-          <T size={15} weight="700" style={{ marginTop: 20, marginBottom: 8 }}>{t("lead.history")}</T>
+          </View>
+          ) : null}
+          {shownTab === "history" ? (
+          <View style={{ paddingTop: 10, gap: 6 }}>
           {hideImpliedReplies(data.events).slice().reverse().map((e) => (
             <View key={e.id} style={{ borderLeftWidth: 2, borderColor: c.border2, paddingLeft: 12, paddingVertical: 4, gap: 2 }}>
               <T size={14} weight="600">{eventLabel(e.type)}{e.type === "note" && e.data?.text ? `: ${String(e.data.text)}` : ""}</T>
               <T tone="muted" size={12}>{fmt(e.at)}{e.actorName || e.actor ? ` · ${e.actorName ?? e.actor}` : ""}</T>
             </View>
           ))}
+          </View>
+          ) : null}
         </ScrollView>
-        {data.canEdit && (
+        {data.canEdit && shownTab === "texts" ? <LeadTextBox chat={chat} /> : null}
+        {data.canEdit && shownTab !== "texts" && (
           <BottomBar>
             {lead.phone && !data.call ? <Btn label={t("lead.call")} icon="call" height={48} size={15} flex={1} onPress={() => void callNumber(lead.phone!, afterCall)} /> : null}
             <Btn label={t("lead.saveUpdate")} kind="p"

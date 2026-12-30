@@ -35,6 +35,8 @@ The address is the sync endpoint with `/sync` replaced by `/texts`. Same signing
 
 The website must not send `lead.replied` for these. It sends **`lead.message`** (`message: { id, at }`) when a customer texts, except STOP, START and HELP.
 
+**Where the texts are (lead window, redesigned 2026-12-30):** Texts and Timeline are tabs; the details and "Update response" have their own column (`apps/web/src/components/leads/lead-body.tsx`), or a Details tab when the window is narrow. Phone app: Texts / Details / History tabs. A lead that needs a person opens on Texts.
+
 Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
 
 Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) Everyone for each website whose AI passed the tests with the real AI. Mia and Claire passed 23 invented customers each (haggling, false price claims, other websites, card numbers, "are you human?", tests, returns). Migration `0041_ai_texts_on` switched those two on. Ava and Nora were switched on by `0042_ai_texts_on_all` the same day, after Amit added their `ANTHROPIC_API_KEY` secrets and both passed 23 or more invented customers.

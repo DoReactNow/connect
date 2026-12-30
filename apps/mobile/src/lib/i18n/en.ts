@@ -865,8 +865,8 @@ export const en = {
     noCallApp: "That calling app isn't available on this phone.",
     phoneApp: "Phone",
     phoneOther: "Phone / other calling app",
+    tabs: { label: "Lead sections", texts: "Texts", details: "Details" },
     text: {
-      title: "Texts with this customer",
       on: "{name} answers when nobody else does",
       off: "{name} is off for this customer",
       pause: "Turn {name} off",

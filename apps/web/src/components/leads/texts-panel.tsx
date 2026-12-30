@@ -1,9 +1,10 @@
 "use client";
 
 import { RealtimeEvent } from "@connect/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { pauseAiAction, sendTextAction } from "@/app/(app)/leads/actions";
 import { useT } from "@/lib/i18n/client";
+import { Icon } from "../icons";
 import { useRealtime } from "../realtime-provider";
 import { btn, fieldBase } from "../ui";
 import { useAction } from "./lead-controls";
@@ -41,7 +42,13 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
   }, [load, leadId, socket]);
   const count = thread?.messages.length ?? 0;
   useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+    const el = list.current;
+    if (!el) return;
+    const toEnd = () => void (el.scrollTop = el.scrollHeight);
+    toEnd();
+    const ro = new ResizeObserver(toEnd); // the tab was opened, or the box below grew: keep the newest text in view
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [count]);
   const send = () => {
     sendId.current ??= crypto.randomUUID(); // the same id on a second try, so the customer can't get it twice
@@ -52,43 +59,57 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
     });
   };
   const who = (m: Msg) => (m.from === "customer" ? t("leads.customer") : m.from === "ai" ? `${texts.name} (AI)` : m.from === "auto" ? t("leads.text.auto") : t("leads.text.staff"));
+  const day = (m: Msg) => new Date(m.at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const bubble = { customer: "rounded-bl-[4px] border border-border bg-well", staff: "rounded-br-[4px] bg-brand text-on-brand", ai: "rounded-br-[4px] bg-tint", auto: "rounded-br-[4px] bg-tint" };
   return (
-    <section aria-label={t("leads.text.title")} className="mt-4 rounded-xl border border-border bg-well p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="flex-1 text-[15px] font-bold">{t("leads.text.title")}</h3>
-        {texts.canAuto && <span className="text-[13px] text-text2">{t(texts.paused ? "leads.text.off" : "leads.text.on", { name: texts.name })}</span>}
-        {texts.canAuto && canEdit && (
-          <button type="button" disabled={pending} onClick={() => run(() => pauseAiAction(leadId, !texts.paused))} className={`${btn.secondary} h-8 px-3 text-[12px]`}>{t(texts.paused ? "leads.text.resume" : "leads.text.pause", { name: texts.name })}</button>
-        )}
-      </div>
-      {texts.handOff && <p className="mt-2 rounded-lg bg-warn-tint px-3 py-2 text-[13px] font-semibold text-warning">{t("leads.text.needsYou", { why: texts.handOff })}</p>}
-      {count > 0 && (
-        <ol ref={list} className="mt-3 flex max-h-80 flex-col gap-2 overflow-y-auto">
-          {thread!.messages.map((m) => (
-            <li key={m.id} className={`max-w-[85%] ${m.from === "customer" ? "self-start" : "self-end"}`}>
-              <div className={`rounded-xl px-3 py-2 text-[14px] leading-5 break-words whitespace-pre-wrap ${m.from === "customer" ? "border border-border bg-surface" : "bg-tint"}`}>{m.text}</div>
-              <div className={`mt-0.5 text-[12px] text-muted ${m.from === "customer" ? "" : "text-right"}`}>
-                {who(m)} · {new Date(m.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
-                {m.failed && <span className="font-semibold text-danger"> · {t("leads.text.notDelivered")}</span>}
-              </div>
-            </li>
+    <section aria-label={t("leads.text.title")} className="flex min-h-0 flex-1 flex-col">
+      {texts.canAuto && (
+        <div className="flex flex-none items-center gap-2 border-b border-border px-5 py-2">
+          <span className={`h-2 w-2 flex-none rounded-full ${texts.paused ? "bg-offline" : "bg-online"}`} />
+          <span className="min-w-0 flex-1 text-[13px] text-text2">{t(texts.paused ? "leads.text.off" : "leads.text.on", { name: texts.name })}</span>
+          {canEdit && <button type="button" disabled={pending} onClick={() => run(() => pauseAiAction(leadId, !texts.paused))} className={`${btn.secondary} h-7 flex-none px-2.5 text-[12px]`}>{t(texts.paused ? "leads.text.resume" : "leads.text.pause", { name: texts.name })}</button>}
+        </div>
+      )}
+      {texts.handOff && <p className="flex flex-none items-start gap-2 bg-warn-tint px-5 py-2.5 text-[13px] font-semibold text-warning"><Icon name="alert" size={15} className="mt-0.5" />{t("leads.text.needsYou", { why: texts.handOff })}</p>}
+      {count > 0 && !failed && (
+        <ol ref={list} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 py-4 before:mt-auto">
+          {thread!.messages.map((m, i, all) => (
+            <Fragment key={m.id}>
+              {(i === 0 || day(all[i - 1]!) !== day(m)) && <li className="py-1 text-center text-[12px] font-semibold text-muted">{day(m)}</li>}
+              <li className={`max-w-[85%] ${m.from === "customer" ? "self-start" : "self-end"}`}>
+                <div className={`w-fit rounded-2xl px-3.5 py-2 text-[14px] leading-5 break-words whitespace-pre-wrap ${bubble[m.from]} ${m.from === "customer" ? "" : "ml-auto"}`}>{m.text}</div>
+                <div className={`mt-1 text-[12px] text-muted ${m.from === "customer" ? "" : "text-right"}`}>
+                  {who(m)} · {new Date(m.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                  {m.failed && <span className="font-semibold text-danger"> · {t("leads.text.notDelivered")}</span>}
+                </div>
+              </li>
+            </Fragment>
           ))}
         </ol>
       )}
-      {failed ? (
-        <p className="mt-2 text-[13px] text-danger">{t("leads.text.cantLoad", { site })} <button type="button" className="font-semibold underline" onClick={() => void load()}>{t("leads.text.retry")}</button></p>
-      ) : (
-        count === 0 && <p className="mt-2 text-[13px] text-text2">{t(thread ? "leads.text.none" : "leads.text.loading")}</p>
-      )}
-      {canEdit && thread && (thread.canText ? (
-        <div className="mt-3 flex items-end gap-2">
-          <textarea aria-label={t("leads.text.write")} placeholder={t("leads.text.write")} value={text} maxLength={1000} rows={2} onChange={(e) => { setText(e.target.value); sendId.current = null; }} className={`${fieldBase} min-h-[60px] flex-1 py-2`} />
-          <button type="button" disabled={pending || !text.trim()} onClick={send} className={`${btn.primary} h-10 px-4 text-[14px]`}>{t(pending ? "leads.text.sending" : "leads.text.send")}</button>
+      {(failed || count === 0) && (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-5 py-6 text-center text-[13px] text-text2">
+          <Icon name="chat" size={24} className="text-muted" />
+          {failed ? (
+            <p className="text-danger">{t("leads.text.cantLoad", { site })} <button type="button" className="font-semibold underline" onClick={() => void load()}>{t("leads.text.retry")}</button></p>
+          ) : (
+            <p>{t(thread ? "leads.text.none" : "leads.text.loading")}</p>
+          )}
         </div>
-      ) : (
-        <p className="mt-2 text-[13px] text-text2">{thread.why ?? t("leads.text.cantText")}</p>
-      ))}
-      {error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>}
+      )}
+      {canEdit && thread && (
+        <div className="flex-none border-t border-border px-5 py-3">
+          {thread.canText ? (
+            <div className="flex items-end gap-2">
+              <textarea aria-label={t("leads.text.write")} placeholder={t("leads.text.write")} value={text} maxLength={1000} rows={2} onChange={(e) => { setText(e.target.value); sendId.current = null; }} className={`${fieldBase} min-h-[56px] flex-1 resize-none py-2 text-[14px] [field-sizing:content] max-h-40`} />
+              <button type="button" disabled={pending || !text.trim()} onClick={send} className={`${btn.primary} h-10 px-4 text-[14px]`}>{t(pending ? "leads.text.sending" : "leads.text.send")}</button>
+            </div>
+          ) : (
+            <p className="text-[13px] text-text2">{thread.why ?? t("leads.text.cantText")}</p>
+          )}
+        </div>
+      )}
+      {error && <p role="alert" className="flex-none px-5 pb-3 text-[13px] text-danger">{error}</p>}
     </section>
   );
 }

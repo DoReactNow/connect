@@ -66,7 +66,7 @@ export function CallPanel({ leadId, canEdit, phone, call }: { leadId: string; ca
   const start = (incoming: boolean) => run(() => startCallAction(leadId, incoming));
   const answer = (a: string) => run(() => answerCallAction(leadId, a));
   const small = `${btn.secondary} h-9 gap-1.5 px-3 text-[13px]`;
-  const box = "mt-4 rounded-xl border p-4";
+  const box = "rounded-xl border p-3.5";
   const err = error && <p role="alert" className="mt-2 text-[13px] text-danger">{error}</p>;
   const number = phone && !call.hidden && <a href={`tel:${phone}`} className="tnum mt-2 inline-block text-[22px] leading-7 font-bold text-brand-text">{pretty(phone)}</a>;
 
