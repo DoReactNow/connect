@@ -291,7 +291,7 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
     if (event === "lead.message") {
       const m = (body.message ?? {}) as Record<string, unknown>;
       const at = parseDate(m.at) ?? occurredAt;
-      current = await customerTexted(tx, fx, current, { at: at > now ? now : at });
+      current = await customerTexted(tx, fx, current, { at: at > now ? now : at }, now);
     }
 
     if (event === "lead.replied") {

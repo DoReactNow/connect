@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
   answerCall, checkOwnText, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
-  sendOwnText, startCall, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+  sendOwnText, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
 const db = getDb();
@@ -343,5 +343,34 @@ test("never a text long after the customer wrote: a late lead, a long reply limi
     }
   } finally {
     await set({ tapToCallSince: at(-3600), replyLimitMinutes });
+  }
+});
+
+test("the customer's texts are always shown and the agent hears about them, also with AI texts off", async () => {
+  const mode = (aiMode: "on" | "off") => db.update(schema.leadSources).set({ aiMode }).where(eq(schema.leadSources.id, JG));
+  await mode("off");
+  try {
+    const l = await newLead();
+    const src = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!;
+    const info = await textsInfo(db, l, src);
+    assert.equal(info?.canAuto, false);
+    reply = () => ({ json: { ok: true, canText: true, messages: [{ id: "1", at: at(1).toISOString(), from: "customer", text: "What is the mileage?" }] } });
+    const chat = await siteThread(src, l, site);
+    assert.equal(chat.messages[0]!.text, "What is the mileage?");
+    assert.equal(chat.canText, false);
+    assert.match(chat.why!, /switched off for Junkyard Gold/);
+    await handleSiteEvent(db, src, { event: "lead.message", occurredAt: at(90).toISOString(), lead: { id: l.externalId }, message: { at: at(90).toISOString() } }, at(91));
+    assert.deepEqual(await alerts(l.id), [[ravi, `Customer texted · LD-${l.number}`]]);
+    assert.equal(await textsInfo(db, { ...l, phone: null }, src), null);
+
+    // On, but the text reached us 5 hours late: she stays quiet, so the agent must hear about it
+    await mode("on");
+    const x = await newLead();
+    await handleSiteEvent(db, (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!, { event: "lead.message", occurredAt: at(5 * 3600).toISOString(), lead: { id: x.externalId }, message: { at: at(60).toISOString() } }, at(5 * 3600));
+    await tick(5 * 3600 + 5);
+    assert.equal(sends().length, 0);
+    assert.equal((await alerts(x.id)).length, 1);
+  } finally {
+    await mode("on");
   }
 });

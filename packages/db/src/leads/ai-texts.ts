@@ -71,7 +71,8 @@ export async function askSite(source: LeadSource, lead: Pick<Lead, "externalId" 
 export async function siteThread(source: LeadSource, lead: Pick<Lead, "externalId" | "sourceId">, send?: SitePost) {
   const a = await askSite(source, lead, "text.thread", {}, { send });
   const messages = (Array.isArray(a.messages) ? a.messages : []) as SiteMessage[];
-  return { messages: messages.filter((m) => m && typeof m.text === "string").slice(-200), canText: a.canText !== false, why: typeof a.why === "string" ? a.why : null };
+  const off = source.aiMode === "off";
+  return { messages: messages.filter((m) => m && typeof m.text === "string").slice(-200), canText: a.canText !== false && !off, why: typeof a.why === "string" ? a.why : off ? `Texting from JD Connect is switched off for ${source.name}.` : null };
 }
 
 // ───────────── keeping the websites apart ─────────────
@@ -299,7 +300,7 @@ export async function escalateHandOffs(db: Db, now = new Date()): Promise<Effect
 // ───────────── the customer texted ─────────────
 
 /** The website says the customer sent a text (event lead.message). Only the time is kept; the chat stays on the website. */
-export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date }): Promise<Lead> {
+export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date }, now = msg.at): Promise<Lead> {
   if (lead.lastCustomerTextAt && lead.lastCustomerTextAt >= msg.at) return lead;
   const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at }).where(eq(schema.leads.id, lead.id)).returning();
   await dropAiText(db, lead.id); // what she was writing didn't know about this text
@@ -307,8 +308,8 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
   // She answers right away unless a person is already working with them; then that person should know
   const settings = await getLeadSettings(db, lead.organizationId);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
-  const hers = !lead.firstReplyAt && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
-  if (lead.assignedTo && !lead.test && source.aiMode !== "off" && !hers) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
+  const hers = !lead.firstReplyAt && !tooLate(updated as Lead, now) && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
+  if (lead.assignedTo && !lead.test && !hers) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
   return updated as Lead;
 }
 
@@ -351,9 +352,12 @@ export async function pauseAi(db: DbLike, fx: Effects, lead: Lead, paused: boole
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
 }
 
-/** For the lead page: is texting on, will she text, and is she waiting for a person? null = no texting for this lead. */
+/**
+ * For the lead page: will she text, and is she waiting for a person? The customer's texts are always shown, also when
+ * texting is switched off for the website (Amit, 2026-12-30). null = no texts possible: no phone, or not connected.
+ */
 export async function textsInfo(db: DbLike, lead: Lead, source: LeadSource) {
-  if (source.aiMode === "off" || lead.test || !lead.phone) return null;
+  if (lead.test || !lead.phone || !textsUrl(source)) return null;
   const settings = await getLeadSettings(db, lead.organizationId);
   const D = schema.leadAiTexts;
   const last = await db.query.leadAiTexts.findFirst({ where: and(eq(D.leadId, lead.id), eq(D.status, "sent"), sql`${D.handOff} is not null`), orderBy: desc(D.createdAt) });

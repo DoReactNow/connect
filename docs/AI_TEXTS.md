@@ -35,6 +35,8 @@ The address is the sync endpoint with `/sync` replaced by `/texts`. Same signing
 
 The website must not send `lead.replied` for these. It sends **`lead.message`** (`message: { id, at }`) when a customer texts, except STOP, START and HELP.
 
+**The customer's texts are always shown** (Amit, 2026-12-30, LD-2284), also when AI texts are off for the website; only writing back is off then. The assigned agent is alerted when a customer texts and the AI won't answer. A text that reaches a website late keeps the time it was sent.
+
 **Where the texts are (lead window, redesigned 2026-12-30):** Texts and Timeline are tabs; the details and "Update response" have their own column (`apps/web/src/components/leads/lead-body.tsx`), or a Details tab when the window is narrow. Phone app: Texts / Details / History tabs. A lead that needs a person opens on Texts.
 
 Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
