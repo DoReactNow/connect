@@ -381,6 +381,22 @@ test("one answer to everything a customer asks, however long it waited for the a
   }
 });
 
+test("a dead AI key: the owners hear it once per website, and each waiting customer still goes to a person", async () => {
+  const told = async () => (await db.select().from(schema.notifications).where(eq(schema.notifications.title, "Mia has stopped · " + (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) }))!.name)));
+  try {
+    for (const nth of [1, 2]) {
+      const l = await newLead();
+      reply = async () => ({ status: 503, json: { ok: false, error: "AI key out of credit" } });
+      for (const s of [31, 36, 41, 46]) await tick(s);
+      assert.equal((await texts(l.id))[0]!.status, "failed");
+      assert.equal((await alerts(l.id)).length, 1, `customer ${nth}`);
+      const all = await told();
+      assert.equal(all.length, new Set(all.map((x) => x.userId)).size, "once each");
+      assert.ok(all.length && all[0]!.body!.includes("out of credit"));
+    }
+  } finally { reply = normal; }
+});
+
 test("a customer keeps the AI's name when it changes for the website; new customers get the new one", async () => {
   const set = (aiName: string) => db.update(schema.leadSources).set({ aiName }).where(eq(schema.leadSources.id, JG));
   hits.length = 0;

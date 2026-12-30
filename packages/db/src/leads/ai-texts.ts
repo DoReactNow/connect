@@ -10,7 +10,7 @@
  *
  * Off until switched on in Settings → Leads and, per website, in Settings → Lead sources ("test" = listed numbers only).
  */
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { publicRequest } from "@connect/shared/net";
 import * as schema from "../schema/index";
 import type { Db } from "../index";
@@ -220,6 +220,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           if (!saved || saved.status !== "failed" || !fresh) return;
           failed++;
           await tellAgent(tx, fx, fresh, `Customer waiting · ${leadLabel(fresh)}`, `${leadSummary(fresh)}. ${name} couldn't text them. Please contact them.`);
+          if (error.startsWith("AI key")) await tellOwnersKeyIsDead(tx, fx, source, d.id, error, name, now);
           fx.changed.push({ orgId: d.organizationId, leadId: lead.id });
         });
       };
@@ -297,6 +298,15 @@ export const aiMayText = (source: Pick<LeadSource, "aiMode" | "enabled">, testPh
 async function tellAgent(db: DbLike, fx: Effects, lead: Lead, title: string, body: string) {
   const to = lead.assignedTo ? [lead.assignedTo] : await filterCanSee(db, lead.organizationId, await adminIds(db, lead.organizationId), lead);
   for (const userId of to) fx.notifications.push(await createNotification(db, { organizationId: lead.organizationId, userId, kind: "lead.text", priority: "high", title, body, url: leadUrl(lead) }));
+}
+
+/** A dead AI key silences her for every customer of that website, so the owners hear it too: at most every six hours. */
+async function tellOwnersKeyIsDead(db: DbLike, fx: Effects, source: LeadSource, id: string, error: string, name: string, now: Date) {
+  const D = schema.leadAiTexts;
+  const [told] = await db.select({ id: D.id }).from(D).innerJoin(schema.leads, eq(schema.leads.id, D.leadId)).where(and(eq(schema.leads.sourceId, source.id), eq(D.status, "failed"), sql`${D.error} like 'AI key%'`, ne(D.id, id), sql`${D.startedAt} > ${now.toISOString()}::timestamptz - interval '6 hours'`)).limit(1);
+  if (told) return;
+  const body = `The website's AI key is ${error.slice(7)}, so ${name} can't answer customers there. Agents have to until the key is replaced or topped up.`;
+  for (const userId of await adminIds(db, source.organizationId)) fx.notifications.push(await createNotification(db, { organizationId: source.organizationId, userId, kind: "lead.text", priority: "high", title: `${name} has stopped · ${source.name}`, body, url: "/leads" }));
 }
 const handOver = (db: DbLike, fx: Effects, lead: Lead, why: string) => tellAgent(db, fx, lead, `Needs your answer · ${leadLabel(lead)}`, `${leadSummary(lead)}. ${why}`);
 

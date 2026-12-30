@@ -6,6 +6,10 @@ When nobody answers a customer, that website's own AI texts them. **Off by defau
 
 **She sells (Amit, 2026-12-30: "It's a sales process and not customer service"):** she compares two or three mileage options, recommends one, asks one question per text, answers doubts about price and trust with facts, and sends the order link when they're ready; an agent then calls to confirm before the card is charged. No made-up urgency, holds or "best price". Parts without a price: she asks the mileage they want and how soon, and an agent gives the price. The wording is in each website's `src/lib/texter.ts`.
 
+**Cost (measured 2026-12-30 on 47 texts per website):** about 0.6 cents a text on JG and JUP, 0.8 on UET and TF, so 3 to 5 cents for a chat of five texts. Sonnet 5.6, low effort; her instructions are cached for an hour. Before that (Opus 5.5, no caching) it was 2 and 4 cents. Haiku 5.5 costs a tenth of a cent but sold clearly worse. Test runs use the same website keys, so they show up in the key totals.
+
+**A dead AI key** (expired, or out of credit): the website answers `AI key …`, the waiting customer goes to a person as with any failure, and owners and admins get "<name> has stopped · <website>", at most every six hours per website.
+
 ## Who does what
 Connect decides **when**. Each website writes and sends **its own** texts, from its own catalog, prices, rules and text number, and keeps the chat. Connect stores what she sent, not the chat.
 
