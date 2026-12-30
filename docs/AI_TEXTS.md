@@ -4,6 +4,8 @@ When nobody answers a customer, that website's own AI texts them. **Off by defau
 
 **Name (Amit, 2026-12-30):** Mia on all four websites (first Mia, Ava, Claire and Nora; one name since migration 0044). Each website gives her its own way of talking. A customer who was already texting with another name keeps that name (`lead_ai_texts.name`). Her first text says "…, the AI assistant". She sends by herself; no agent approves each text.
 
+**She sells (Amit, 2026-12-30: "It's a sales process and not customer service"):** she compares two or three mileage options, recommends one, asks one question per text, answers doubts about price and trust with facts, and sends the order link when they're ready; an agent then calls to confirm before the card is charged. No made-up urgency, holds or "best price". Parts without a price: she asks the mileage they want and how soon, and an agent gives the price. The wording is in each website's `src/lib/texter.ts`.
+
 ## Who does what
 Connect decides **when**. Each website writes and sends **its own** texts, from its own catalog, prices, rules and text number, and keeps the chat. Connect stores what she sent, not the chat.
 
