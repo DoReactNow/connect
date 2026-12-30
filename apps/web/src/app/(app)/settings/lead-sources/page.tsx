@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { and, count, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import { isAdminRole, schema, withOrg } from "@connect/db";
 import { getLeadSettings, isOnShift } from "@connect/db/leads";
 import { ActionButton, ActionForm } from "@/components/action-form";
@@ -62,11 +62,11 @@ export default async function LeadSourcesPage() {
       latest,
       members: await assignableMembers(tx, org.id),
       rotation: await tx.select().from(schema.leadSourceMembers).where(eq(schema.leadSourceMembers.organizationId, org.id)),
-      today: await tx.select({ sourceId: schema.leads.sourceId, n: count() }).from(schema.leads).where(and(gte(schema.leads.receivedAt, since), eq(schema.leads.test, false))).groupBy(schema.leads.sourceId),
+      today: await tx.select({ sourceId: schema.leads.sourceId, n: count() }).from(schema.leads).where(and(gte(schema.leads.receivedAt, since), isNull(schema.leads.deletedAt), eq(schema.leads.test, false))).groupBy(schema.leads.sourceId),
       openByPerson: await tx
         .select({ userId: schema.leads.assignedTo, n: count() })
         .from(schema.leads)
-        .where(and(eq(schema.leads.organizationId, org.id), isNotNull(schema.leads.assignedTo), inArray(schema.leads.status, ["new", "contacted", "quoted"])))
+        .where(and(eq(schema.leads.organizationId, org.id), isNotNull(schema.leads.assignedTo), isNull(schema.leads.deletedAt), inArray(schema.leads.status, ["new", "contacted", "quoted"])))
         .groupBy(schema.leads.assignedTo),
       settings: await getLeadSettings(tx, org.id),
     };

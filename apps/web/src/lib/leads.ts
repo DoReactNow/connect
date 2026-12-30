@@ -139,7 +139,7 @@ export type LeadRow = Awaited<ReturnType<typeof listLeads>>[number];
 export async function getLeadDetail(tx: Tx, id: string, scope: LeadScope) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const raw = await tx.query.leads.findFirst({ where: eq(schema.leads.id, id) });
-  if (!raw || !canSeeLead(scope, raw)) return null;
+  if (!raw || raw.deletedAt || !canSeeLead(scope, raw)) return null;
   const lead = maskLead(scope, raw); // Lead access: phone/email hidden until it's theirs, when switched on
   const source = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
   const events = await tx

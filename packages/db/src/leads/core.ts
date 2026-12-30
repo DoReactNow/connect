@@ -276,6 +276,25 @@ export async function getLeadForUpdate(db: DbLike, id: string) {
   return rows[0] ?? null;
 }
 
+/**
+ * Take a lead out of JD Connect: an admin deleted it, or the website did. The row stays (hidden everywhere), because it is
+ * what stops a website's retry or later update from creating the lead again. Nothing is sent to the website.
+ */
+export async function deleteLead(db: DbLike, fx: Effects, lead: Lead, actor: { userId: string | null; label: string }, now = new Date()): Promise<Lead> {
+  if (lead.deletedAt) return lead;
+  const [gone] = await db.update(schema.leads).set({ deletedAt: now, nextMissCheckAt: null }).where(eq(schema.leads.id, lead.id)).returning();
+  await dropAiText(db, lead.id);
+  await syncFollowUpTask(db, fx, lead.id, { id: actor.userId, label: actor.label }); // removes the open follow-up task
+  // Alerts about it have nothing left to open
+  await db
+    .update(schema.notifications)
+    .set({ readAt: now })
+    .where(and(eq(schema.notifications.organizationId, lead.organizationId), eq(schema.notifications.url, leadUrl(lead)), isNull(schema.notifications.readAt)));
+  await addEvent(db, lead, "deleted", { actorUserId: actor.userId, actorLabel: actor.label });
+  fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+  return gone!;
+}
+
 /** Recipients of a missed-limit alert, per Settings → Leads. */
 export async function missRecipients(db: DbLike, settings: LeadSettings, lead: Lead): Promise<string[]> {
   const ids = new Set<string>(settings.alertUserIds);

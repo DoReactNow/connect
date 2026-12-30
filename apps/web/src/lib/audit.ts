@@ -22,6 +22,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "leads.access_changed": "Changed lead access",
   "leads.access_reset": "Reset lead access",
   "leads.export": "Downloaded leads",
+  "leads.deleted": "Deleted a lead",
   "member.signed_out": "Signed member out everywhere",
   "member.availability": "Changed availability",
   "members.csv_imported": "Imported people (CSV)",

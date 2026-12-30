@@ -1,9 +1,9 @@
 /** Integration tests — need DATABASE_URL pointing at a migrated, disposable database. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
-import { handleSiteEvent, processDueLeads, processReplyWarnings, setStatusFromConnect, newEffects, sign, verify } from "../src/leads/index";
+import { deleteLead, getLeadForUpdate, handleSiteEvent, syncFollowUpTask, processDueLeads, processReplyWarnings, setStatusFromConnect, newEffects, sign, verify } from "../src/leads/index";
 
 const db = getDb();
 const run = Date.now().toString(36);
@@ -262,4 +262,44 @@ test("round-robin: a repeat customer (same phone, same website) goes back to the
   await handleSiteEvent(db, await src(), ev("lead.created", { id: "C4", kind: "quote", name: "Cust", phone: "+13125557001" }), new Date(onShift.getTime() + 2 * six));
   assert.equal((await get("C4")).assignedTo, other);
   await db.update(schema.members).set({ deactivatedAt: null }).where(and(eq(schema.members.organizationId, A), eq(schema.members.userId, agent)));
+});
+
+test("an admin deletes a lead: it stays gone on retries and later updates, until the customer texts again", async () => {
+  const get = async () => (await db.query.leads.findFirst({ where: and(eq(schema.leads.sourceId, SRC), eq(schema.leads.externalId, "DEL1")) }))!;
+  const created = ev("lead.created", { id: "DEL1", kind: "quote", name: "TEST Please Ignore", phone: "+13125557099" });
+  await handleSiteEvent(db, await src(), created, onShift);
+  const follow = new Date(onShift.getTime() + 864e5);
+  await db.update(schema.leads).set({ followUpAt: follow }).where(eq(schema.leads.id, (await get()).id));
+  await syncFollowUpTask(db, newEffects(), (await get()).id, { id: owner, label: "Owner" });
+  const lead = await get();
+  await db.insert(schema.leadAiTexts).values({ organizationId: A, leadId: lead.id, reason: "no_tap" });
+  const mine = and(eq(schema.notifications.organizationId, A), eq(schema.notifications.url, `/leads?id=${lead.id}`), isNull(schema.notifications.readAt));
+  assert.ok((await db.select().from(schema.notifications).where(mine)).length > 0);
+
+  const goneAt = new Date(onShift.getTime() + 60_000);
+  const fx = newEffects();
+  await withOrg(A, async (tx) => deleteLead(tx, fx, (await getLeadForUpdate(tx, lead.id))!, { userId: owner, label: "Owner" }, goneAt));
+  assert.deepEqual(fx.sync, []); // the website is not told
+  assert.equal((await db.select().from(schema.notifications).where(mine)).length, 0);
+  assert.equal((await db.query.leadAiTexts.findFirst({ where: eq(schema.leadAiTexts.leadId, lead.id) }))!.status, "dropped");
+  assert.ok((await db.query.tasks.findFirst({ where: eq(schema.tasks.leadId, lead.id) }))!.deletedAt);
+
+  // the website retries, updates, replies, and delivers an older text late
+  const later = new Date(goneAt.getTime() + 60_000);
+  for (const e of [
+    created,
+    ev("lead.updated", { id: "DEL1", kind: "quote", status: "contacted", name: "Changed", followUpAt: follow.toISOString() }),
+    ev("lead.replied", { id: "DEL1" }, { reply: { at: later.toISOString(), by: "Ravi", channel: "sms" } }),
+    ev("lead.message", { id: "DEL1" }, { message: { id: "1", at: new Date(goneAt.getTime() - 1000).toISOString() } }),
+  ]) {
+    const r = await handleSiteEvent(db, await src(), e, later);
+    assert.equal(r.status, 200); // so the website stops retrying
+    assert.equal(r.fx.notifications.length + r.fx.sync.length + r.fx.changed.length, 0);
+  }
+  assert.equal((await get()).deletedAt!.getTime(), goneAt.getTime());
+  assert.equal((await get()).name, "TEST Please Ignore");
+
+  await handleSiteEvent(db, await src(), ev("lead.message", { id: "DEL1" }, { message: { id: "2", at: later.toISOString() } }), later);
+  assert.equal((await get()).deletedAt, null);
+  assert.equal((await get()).lastCustomerTextAt!.getTime(), later.getTime());
 });

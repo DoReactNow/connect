@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, checkOwnText, closeCallAsAnswered, dropAiText, markLeadRead, getLeadForUpdate, markReplied, newEffects, ownTextSent, pauseAi, sendOwnText, setStatusFromConnect, startCall, syncFollowUpTask, TextError, type Effects, type Lead, type LeadSource } from "@connect/db/leads";
+import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, checkOwnText, closeCallAsAnswered, deleteLead, dropAiText, markLeadRead, getLeadForUpdate, leadLabel, markReplied, newEffects, ownTextSent, pauseAi, sendOwnText, setStatusFromConnect, startCall, syncFollowUpTask, TextError, type Effects, type Lead, type LeadSource } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
@@ -90,6 +90,18 @@ export async function logReplyAction(leadId: string, channel: "call" | "sms"): P
     let current = await markReplied(tx, fx, await closeCallAsAnswered(tx, fx, base), { at: new Date(), by: label, channel, actorUserId: ctx.user.id, fromSite: false });
     if (current.status === "new") current = await setStatusFromConnect(tx, fx, current, "contacted", { userId: ctx.user.id, label });
   });
+}
+
+/** Owners and admins only. The website keeps its own copy. */
+export async function deleteLeadAction(leadId: string): Promise<Result> {
+  const ctx = await requireLeads();
+  if (!ctx.isAdmin) return { ok: false, error: "Only an admin can delete a lead" };
+  let gone: Lead | null = null;
+  const r = await withLead(leadId, false, async ({ fx, lead, tx }) => {
+    gone = await deleteLead(tx, fx, lead, { userId: ctx.user.id, label: ctx.user.name || ctx.user.email });
+  });
+  if (r.ok) await audit(getDb(), { organizationId: ctx.org.id, actorUserId: ctx.user.id, action: "leads.deleted", targetType: "lead", targetId: leadId, data: { lead: leadLabel(gone!) } });
+  return r;
 }
 
 /** Tap to call: "Call customer" (or "They called us") shows the number and starts the timer. */

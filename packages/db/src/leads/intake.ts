@@ -13,6 +13,7 @@ import {
   adminIds,
   assignLead,
   createNotification,
+  deleteLead,
   getLeadSettings,
   leadLabel,
   leadSummary,
@@ -275,23 +276,25 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
 
     if (event === "lead.deleted") {
       if (!existing || existing.deletedAt) return existing ?? null;
-      const [d] = await tx
-        .update(schema.leads)
-        .set({ deletedAt: now, nextMissCheckAt: null })
-        .where(eq(schema.leads.id, existing.id))
-        .returning();
-      await addEvent(tx, existing, "deleted", { actorLabel: `${source.name} (site)` });
-      fx.changed.push({ orgId: existing.organizationId, leadId: existing.id });
-      return d!;
+      return deleteLead(tx, fx, existing, { userId: null, label: `${source.name} (site)` }, now);
+    }
+
+    const m = (body.message ?? {}) as Record<string, unknown>;
+    const textedAt = parseDate(m.at) ?? occurredAt;
+    if (existing?.deletedAt) {
+      // Deleted stays deleted, whatever the website retries or changes. Only a customer who texts again afterwards brings
+      // it back: the website adds that text to the same lead, so it would otherwise reach nobody.
+      if (event !== "lead.message" || textedAt <= existing.deletedAt) return existing;
+      await tx.update(schema.leads).set({ deletedAt: null }).where(eq(schema.leads.id, existing.id));
+      existing.deletedAt = null;
+      await addEvent(tx, existing, "site_update", { actorLabel: `${source.name} (site)`, data: { restored: true } });
     }
 
     let current = existing ?? (await createLead(tx, fx, source, c, now, opts));
     if (existing && (event === "lead.created" || event === "lead.updated")) current = await applySiteUpdate(tx, fx, source, existing, c, occurredAt);
 
     if (event === "lead.message") {
-      const m = (body.message ?? {}) as Record<string, unknown>;
-      const at = parseDate(m.at) ?? occurredAt;
-      current = await customerTexted(tx, fx, current, { at: at > now ? now : at });
+      current = await customerTexted(tx, fx, current, { at: textedAt > now ? now : textedAt });
     }
 
     if (event === "lead.replied") {

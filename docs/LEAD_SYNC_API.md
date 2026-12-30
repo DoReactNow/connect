@@ -63,6 +63,9 @@ Events:
 | `lead.message` | the **customer** sent a text (not STOP, START or HELP) | `"message": { "id": "…", "at": ISO }` (never the text itself; see `docs/AI_TEXTS.md`) |
 | `lead.deleted` | the site deleted the lead row (e.g. abandoned-checkout draft removed after an order) | only `lead.id` is required |
 
+A lead deleted in Connect (owners and admins: lead → … → Delete lead) stays deleted: later events for it are answered `200` and
+ignored, and nothing is sent to the site. The one exception is a `lead.message` newer than the deletion, which brings it back.
+
 Do **not** send `lead.replied` for automatic texts, follow-up sequences or AI auto-replies.
 
 `kind` values: `quote`, `order_request`, `checkout`, `abandoned_checkout`, `price_text`, `inbound_text`, `other`.

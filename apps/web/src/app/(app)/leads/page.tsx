@@ -82,12 +82,13 @@ function describe(e: { type: string; data: unknown; actor: string | null; actorN
       return t(d.reason === "customer_text" ? "leads.text.evAnswered" : "leads.text.evTexted", { name: who });
     case "site_update": {
       const s = d.status as { to?: string } | undefined;
+      if (d.restored) return t("leads.ev.restored");
       return t("leads.ev.siteUpdate") + (s?.to ? t("leads.ev.siteStatus", { status: st(s.to) }) : "") + (d.statusIgnored ? t("leads.ev.keptStatus") : "");
     }
     case "sync_failed":
       return t("leads.ev.syncFailed", { error: String(d.error ?? "") });
     case "deleted":
-      return t("leads.ev.deleted");
+      return t("leads.ev.deleted", { name: who });
     default:
       return e.type;
   }
@@ -241,7 +242,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
               </div>
               {/* Phone width: on its own line, so the customer's name isn't cut to one letter */}
               <span className="order-last flex w-full empty:hidden sm:order-none sm:w-auto"><ReplyTimer size="md" timed={lead.timed} receivedAt={lead.receivedAt.toISOString()} dueAt={lead.replyDueAt?.toISOString() ?? null} repliedAt={lead.firstReplyAt?.toISOString() ?? null} closed={lead.status === "won" || lead.status === "lost"} /></span>
-              <LeadMoreMenu leadId={lead.id} adminUrl={lead.adminUrl} siteName={detail.source.name} canManage={canManage} />
+              <LeadMoreMenu leadId={lead.id} adminUrl={lead.adminUrl} siteName={detail.source.name} canManage={canManage} canDelete={isAdmin} name={lead.name || leadLabel(lead)} listHref={qs(base, { id: undefined })} />
             </div>
 
             <LeadBody

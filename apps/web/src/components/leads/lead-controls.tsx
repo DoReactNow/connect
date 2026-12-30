@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { assignLeadAction, logReplyAction, setAvailabilityAction, updateLeadAction } from "@/app/(app)/leads/actions";
+import { assignLeadAction, deleteLeadAction, logReplyAction, setAvailabilityAction, updateLeadAction } from "@/app/(app)/leads/actions";
+import { confirmDialog } from "../dialog";
 import { Icon } from "../icons";
+import { toast } from "../toast";
 import { btn, field, fieldBase } from "../ui";
 import { useT } from "@/lib/i18n/client";
 
@@ -153,12 +155,22 @@ export function LogReplyButtons({ leadId, canEdit }: { leadId: string; canEdit: 
   );
 }
 
-/** Lead header "More" menu (board LeadsInbox → ibtn more): open on the website, copy a link, lead settings. */
-export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId: string; adminUrl: string | null; siteName: string; canManage: boolean }) {
+/** Lead header "More" menu (board LeadsInbox → ibtn more): open on the website, copy a link, lead settings, delete (admins). */
+export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage, canDelete, name, listHref }: { leadId: string; adminUrl: string | null; siteName: string; canManage: boolean; canDelete: boolean; name: string; listHref: string }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const t = useT();
   const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] hover:bg-hover";
+  const remove = async () => {
+    setOpen(false);
+    if (!(await confirmDialog({ title: t("leads.deleteAsk", { name }), body: t("leads.deleteBody", { site: siteName }), confirmLabel: t("leads.delete"), danger: true }))) return;
+    const r = await deleteLeadAction(leadId).catch(() => ({ ok: false as const, error: t("leads.failed") }));
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    toast(t("leads.deletedToast"), { tone: "success" });
+    router.replace(listHref);
+    router.refresh();
+  };
   return (
     <div className="relative" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
       <button type="button" aria-label={t("leads.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover">
@@ -184,6 +196,7 @@ export function LeadMoreMenu({ leadId, adminUrl, siteName, canManage }: { leadId
           </button>
           {canManage && <a role="menuitem" href="/settings/lead-sources" className={item}><Icon name="settings" size={15} className="text-text2" />{t("leads.leadSources")}</a>}
           {canManage && <a role="menuitem" href="/settings/leads" className={item}><Icon name="clock" size={15} className="text-text2" />{t("leads.shiftLimit")}</a>}
+          {canDelete && <button type="button" role="menuitem" onClick={remove} className={`${item} text-danger`}><Icon name="x" size={15} />{t("leads.delete")}</button>}
         </div>
       )}
     </div>
