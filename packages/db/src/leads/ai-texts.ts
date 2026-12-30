@@ -320,7 +320,7 @@ export async function escalateHandOffs(db: Db, now = new Date()): Promise<Effect
   let escalated = 0;
   await db.transaction(async (tx) => {
     const cut = new Date(now.getTime() - ESCALATE_MINUTES * 60_000);
-    const rows = await tx.select({ id: D.id, leadId: D.leadId, handOff: D.handOff, createdAt: D.createdAt }).from(D).where(and(eq(D.status, "sent"), sql`${D.handOff} is not null`, isNull(D.escalatedAt), lt(D.createdAt, cut))).orderBy(asc(D.createdAt)).limit(50).for("update", { skipLocked: true });
+    const rows = await tx.select({ id: D.id, leadId: D.leadId, handOff: D.handOff, text: D.text, name: D.name, createdAt: D.createdAt }).from(D).where(and(eq(D.status, "sent"), sql`${D.handOff} is not null`, isNull(D.escalatedAt), lt(D.createdAt, cut))).orderBy(asc(D.createdAt)).limit(50).for("update", { skipLocked: true });
     for (const d of rows) {
       await tx.update(D).set({ escalatedAt: now }).where(eq(D.id, d.id));
       const lead = (await tx.query.leads.findFirst({ where: eq(L.id, d.leadId) })) as Lead;
@@ -328,7 +328,7 @@ export async function escalateHandOffs(db: Db, now = new Date()): Promise<Effect
       const settings = await getLeadSettings(tx, lead.organizationId);
       let to = await missRecipients(tx, { ...settings, alertAssignee: false }, lead);
       if (!to.length) to = await filterCanSee(tx, lead.organizationId, await adminIds(tx, lead.organizationId), lead);
-      for (const userId of to) if (userId !== lead.assignedTo) fx.notifications.push(await createNotification(tx, { organizationId: lead.organizationId, userId, kind: "lead.text", priority: "high", title: `Nobody has answered yet · ${leadLabel(lead)}`, body: `${leadSummary(lead)}. ${d.handOff}`, url: leadUrl(lead) }));
+      for (const userId of to) if (userId !== lead.assignedTo) fx.notifications.push(await createNotification(tx, { organizationId: lead.organizationId, userId, kind: "lead.text", priority: "high", title: `${d.text ? "Needs a person" : "Nobody has answered yet"} · ${leadLabel(lead)}`, body: `${leadSummary(lead)}. ${d.text ? `${d.name ?? "The AI"} texted them, but this needs a person: ` : ""}${d.handOff}`, url: leadUrl(lead) }));
       escalated++;
     }
   });

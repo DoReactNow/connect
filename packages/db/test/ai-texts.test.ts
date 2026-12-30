@@ -166,7 +166,7 @@ test("a discount goes to the agent, then to the owner when nobody takes it", asy
   assert.equal((await alerts(l.id)).length, 1);
   await escalateHandOffs(db, at(400));
   await escalateHandOffs(db, at(700));
-  assert.deepEqual((await alerts(l.id)).slice(1), [[owner, `Nobody has answered yet · LD-${l.number}`]]);
+  assert.deepEqual((await alerts(l.id)).slice(1), [[owner, `Needs a person · LD-${l.number}`]]);
 });
 
 test("the website is down: tried again, never sent twice under a new id, and the agent is told in the end", async () => {
