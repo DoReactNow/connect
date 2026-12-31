@@ -1,6 +1,7 @@
 /** Runs after each deploy: does every connected website accept Connect's signed text requests? Asks about a lead that doesn't exist, so nothing is written or sent. */
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { closeDb, getDb, schema } from "./index";
+import { mustSayAi } from "./leads/customer-hours";
 import { askSite, customersToFollowUp, customersToText, readBacklog, siteThread, textsUrl } from "./leads/ai-texts";
 
 const settings = await getDb().select({ on: schema.leadSettings.aiTextsSince, follow: schema.leadSettings.aiFollowUpsSince }).from(schema.leadSettings);
@@ -35,6 +36,21 @@ console.log(`AI answers in two days: ${lately.map((d) => `${d.n} ${d.status === 
 const due = await customersToFollowUp(getDb(), new Date());
 const chased = await getDb().select({ status: D.status, n: sql<number>`count(*)::int` }).from(D).where(eq(D.reason, "follow_up")).groupBy(D.status);
 console.log(`Follow-ups: ${settings.some((s) => s.follow) ? "on" : "off"}, ${due.length} customers due; so far ${chased.map((d) => `${d.n} ${d.status}`).join(", ") || "none"}`);
+
+// Her texts in blocks of three hours (UTC): how many carry an opt-out line or bring up AI. Totals only: this log is public.
+const wrote = await getDb().select({ site: schema.leadSources.name, at: D.createdAt, text: D.text, reason: D.reason, phone: schema.leads.phone, zip: schema.leads.zip, state: schema.leads.state })
+  .from(D).innerJoin(schema.leads, eq(schema.leads.id, D.leadId)).innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId))
+  .where(and(eq(D.status, "sent"), sql`${D.text} is not null and ${D.createdAt} > now() - interval '36 hours'`));
+const spans = new Map<string, number[]>();
+for (const w of wrote) {
+  const from = new Date(Math.floor(w.at.getTime() / 3600_000 / 3) * 3 * 3600_000).toISOString().slice(5, 13);
+  const n = spans.get(`${from}h ${w.site}`) ?? [0, 0, 0, 0];
+  n[0]!++;
+  if (/\bSTOP\b|\bopt(?:ing)?[ -]?out\b|\b(?:reply|text|say|send) ["“']?stop\b|\bunsubscribe\b|\b(?:no (?:more|further)|rather not get|don['’]t want) (?:any )?(?:more )?(?:texts|messages)\b/i.test(w.text!)) n[1]!++;
+  if (/\bA\.?I\b|\b(?:automated|virtual|digital) assistant\b|\bbot\b/.test(w.text!)) n[mustSayAi(w.phone ?? "", w.zip, w.state) ? 2 : 3]!++;
+  spans.set(`${from}h ${w.site}`, n);
+}
+for (const [k, n] of [...spans].sort()) console.log(`Her texts from ${k}: ${n[0]} sent, ${n[1]} with an opt-out line, AI named: ${n[2]} in ME/NJ/CA, ${n[3]} elsewhere`);
 
 // Open leads from the last two weeks that no text of ours has reached, and why. Totals only: this log is public.
 const L = schema.leads;

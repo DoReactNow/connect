@@ -84,13 +84,16 @@ for (const part of ZIP_RANGES.split(",")) {
   for (let n = +from; n <= +to; n++) zipStates.set(String(n).padStart(3, "0"), state);
 }
 
+const statesGiven = (zip?: string | null, state?: string | null) =>
+  [zipStates.get(zip?.trim().match(/^(\d{3})\d{2}(?:-\d{4})?$/)?.[1] ?? ""), state?.trim().toUpperCase()].filter((s): s is string => !!s && s in STATE_ZONES);
+
 /** `phone` is E.164 (+13105550123). */
 export function customerPlace(phone: string, zip?: string | null, state?: string | null): Place {
   const spots = spotsByArea.get(phone.match(/^\+?1?(\d{3})\d{7}$/)?.[1] ?? "");
   // Toll-free, foreign or brand-new area code: only hours that suit the whole country, from the East Coast to Hawaii
   if (!spots) return { spots: [{ state: "??", tz: E }, { state: "??", tz: "Pacific/Honolulu" }], sure: false };
 
-  const known = [zipStates.get(zip?.trim().match(/^(\d{3})\d{2}(?:-\d{4})?$/)?.[1] ?? ""), state?.trim().toUpperCase()].filter((s): s is string => !!s && s in STATE_ZONES);
+  const known = statesGiven(zip, state);
   const home = spots[0]!.state;
   const others = [...new Set(known)].filter((s) => s !== home);
   return {
@@ -100,13 +103,18 @@ export function customerPlace(phone: string, zip?: string | null, state?: string
 }
 
 /**
- * States where a business must say up front that an AI is writing (checked 2026-12-31, not legal advice). Maine: any text
- * chat in trade (10 MRSA 1500-DD). New Jersey (56:18-2) and California (B&P 17941) speak of bots "online", so texts are
- * arguably outside, but the safe reading costs one short line. Utah and the rest: only when the customer asks, which she
- * always answers honestly.
+ * States where she says in her first text that an AI is writing (checked 2026-12-31, not legal advice). Maine: any text
+ * chat in trade that could pass for a person (10 MRSA 1500-DD). New Jersey: a sales bot must say so at the start, but the
+ * law speaks of "online" accounts, so texts may be outside (56:18-1, 56:18-2). California: only forbids hiding it to
+ * deceive, online; saying it is the safe side (B&P 17940, 17941). Everywhere else, unknown places included: only when the
+ * customer asks, which she always answers honestly.
  */
-const SAY_AI_FIRST = new Set(["ME", "NJ", "CA", "??"]);
-export const mustSayAi = (place: Place) => place.spots.some((s) => SAY_AI_FIRST.has(s.state));
+const SAY_AI_FIRST = new Set(["ME", "NJ", "CA"]);
+/** The ZIP or state they gave says where they live; the area code only when they gave neither (people keep numbers when they move). */
+export function mustSayAi(phone: string, zip?: string | null, state?: string | null) {
+  const given = statesGiven(zip, state);
+  return (given.length ? given : customerPlace(phone).spots.map((s) => s.state)).some((s) => SAY_AI_FIRST.has(s));
+}
 
 /**
  * Our own hours: 10 AM to 8 PM where the customer is, any day. That is inside the federal limit (8 AM–9 PM local time,

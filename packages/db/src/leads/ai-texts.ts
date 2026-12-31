@@ -330,7 +330,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(D).where(and(eq(D.leadId, lead.id), eq(D.status, "sent"), sql`${D.createdAt} > ${now.toISOString()}::timestamptz - interval '1 day'`));
           if (n >= MAX_AI_TEXTS_PER_DAY) return await giveUp("Too many texts in one day", true);
           // She doesn't bring up that she's an AI (Amit, 2026-12-31), except where the law wants it said first
-          const intro = mustSayAi(place) ? `${name}, the AI assistant` : name;
+          const intro = mustSayAi(lead.phone ?? "", lead.zip, lead.state) ? `${name}, the AI assistant` : name;
           const extra = following ? await followUpFacts(db, lead) : {};
           const a = await askSite(source, lead, "text.write", { reason: d.reason, name, intro, ...extra }, { timeoutMs: 90_000, send: opts.send });
           w = { text: typeof a.text === "string" ? a.text.trim().slice(0, MAX_TEXT) : "", handOff: typeof a.handOff === "string" && a.handOff.trim() ? a.handOff.trim().slice(0, 300) : null, done: DONE.includes(a.done as string) ? (a.done as string) : null, later: typeof a.later === "string" && !isNaN(Date.parse(a.later)) ? new Date(a.later) : null };
