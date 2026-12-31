@@ -50,7 +50,7 @@ for (const w of wrote) {
   if (/\bA\.?I\b|\b(?:automated|virtual|digital) assistant\b|\bbot\b/.test(w.text!)) n[mustSayAi(w.phone ?? "", w.zip, w.state) ? 2 : 3]!++;
   spans.set(`${from}h ${w.site}`, n);
 }
-for (const [k, n] of [...spans].sort()) console.log(`Her texts from ${k}: ${n[0]} sent, ${n[1]} with an opt-out line, AI named: ${n[2]} in ME/NJ/CA, ${n[3]} elsewhere`);
+for (const [k, n] of [...spans].sort()) console.log(`Her texts from ${k}: ${n[0]} sent, ${n[1]} with an opt-out line, AI named: ${n[2]} where the law asks, ${n[3]} elsewhere`);
 
 // Open leads from the last two weeks that no text of ours has reached, and why. Totals only: this log is public.
 const L = schema.leads;

@@ -617,9 +617,9 @@ test("the website may put a follow-up off; an empty one isn't asked for every mi
 });
 
 test("she says she is an AI first only where the law wants it", async () => {
-  assert.deepEqual(["+12075550123", "+12015550123", "+13105550123", "+18005550123", "+16145550187"].map((p) => mustSayAi(p)), [true, true, true, false, false]);
+  assert.deepEqual(["+12075550123", "+12015550123", "+13105550123", "+18005550123", "+16145550187"].map((p) => mustSayAi(p)), [true, false, false, false, false]);
   assert.equal(mustSayAi(PHONE, "04101"), true, "an Ohio number with a Maine ZIP");
-  assert.equal(mustSayAi("+13105550123", "43004"), false, "a California number, living in Ohio");
+  assert.equal(mustSayAi("+12075550123", "43004"), false, "a Maine number, living in Ohio");
   await only({ zip: "04101", state: "ME" });
   await tick(31);
   assert.equal(hits[0]!.body.intro, "Mia, the AI assistant");

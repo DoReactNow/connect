@@ -104,12 +104,12 @@ export function customerPlace(phone: string, zip?: string | null, state?: string
 
 /**
  * States where she says in her first text that an AI is writing (checked 2026-12-31, not legal advice). Maine: any text
- * chat in trade that could pass for a person (10 MRSA 1500-DD). New Jersey: a sales bot must say so at the start, but the
- * law speaks of "online" accounts, so texts may be outside (56:18-1, 56:18-2). California: only forbids hiding it to
- * deceive, online; saying it is the safe side (B&P 17940, 17941). Everywhere else, unknown places included: only when the
- * customer asks, which she always answers honestly.
+ * chat in trade that could pass for a person (10 MRSA 1500-DD). Left out by Amit's choice, 2026-12-31, after he saw what
+ * these say: New Jersey (a sales bot must say so at the start, but the law speaks of "online" accounts, 56:18-1 and -2)
+ * and California (forbids hiding it online to deceive a buyer, B&P 17940, 17941). Everywhere, unknown places included,
+ * she says it when the customer asks.
  */
-const SAY_AI_FIRST = new Set(["ME", "NJ", "CA"]);
+const SAY_AI_FIRST = new Set(["ME"]);
 /** The ZIP or state they gave says where they live; the area code only when they gave neither (people keep numbers when they move). */
 export function mustSayAi(phone: string, zip?: string | null, state?: string | null) {
   const given = statesGiven(zip, state);
