@@ -37,11 +37,13 @@ The address is the sync endpoint with `/sync` replaced by `/texts`. Same signing
 
 | event | extra | answer |
 |---|---|---|
-| `text.thread` | | `messages: [{ id, at, from: customer / staff / ai / auto, text, failed? }]`, `canText`, `why` |
+| `text.thread` | | `messages: [{ id, at, from: customer / staff / ai / auto, text, failed? }]`, `canText`, `canAttach`, `why`. A text Connect asked for also has `sendId` |
 | `text.write` | `reason` (`no_tap`, `no_answer`, `ran_out`, `customer_text`), `name`, `intro` | `text`, `handOff` (why a person must answer, or null). Empty text and no handOff = nothing to answer |
-| `text.send` | `sendId`, `text`, `as` (`ai` / `staff`), `by` | Sent once per `sendId`. Refused when the customer opted out |
+| `text.send` | `sendId`, `text`, `files?`, `as` (`ai` / `staff`), `by` | Sent once per `sendId`. Refused when the customer opted out |
 
 The website must not send `lead.replied` for these. It sends **`lead.message`** (`message: { id, at }`) when a customer texts, except STOP, START and HELP.
+
+**Attachments (Amit, 2026-12-31):** staff can send up to 3 photos or PDFs with a text, so the team texts from Connect and she knows what was sent. `files: [{ name, mime, data }]` (base64; JPEG, PNG, GIF, PDF; 1.45 MB together, the phone company takes 1.5 MB). The website sends them as an MMS from its own number and stores the text with a last line `[Attached: photo-1.jpg]`, which is all its AI sees: she can't look inside a file. Connect keeps the files (`lead_text_files`, storage folder `lead-texts`) and shows them in the chat instead of that line. The attach button appears only when the website answers `canAttach: true`, so websites go live before Connect. Photos are always redrawn before upload, which removes where they were taken, and go out as `photo-1.jpg`; a PDF keeps its name, and one named after another of the websites is refused. Nobody checks what is written inside a PDF. Code: `packages/db/src/leads/text-files.ts`, `apps/web/src/app/api/leads/[id]/texts/files`.
 
 **The customer's texts are always shown** (Amit, 2026-12-30, LD-2284), also when AI texts are off for the website; only writing back is off then. The assigned agent is alerted when a customer texts and the AI won't answer. A text that reaches a website late keeps the time it was sent.
 

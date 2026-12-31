@@ -5,13 +5,18 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { pauseAiAction, sendTextAction } from "@/app/(app)/leads/actions";
 import { useT } from "@/lib/i18n/client";
 import { Icon } from "../icons";
+import { shrinkImage } from "@/lib/shrink-image";
 import { useRealtime } from "../realtime-provider";
 import { btn, fieldBase } from "../ui";
 import { useAction } from "./lead-controls";
 
-type Msg = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean };
-type Thread = { messages: Msg[]; canText: boolean; why: string | null };
+type Msg = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean; files?: Attached[] };
+type Attached = { id: string; name: string; mime: string };
+type Thread = { messages: Msg[]; canText: boolean; canAttach?: boolean; why: string | null };
 type Texts = { name: string; canAuto: boolean; paused: boolean; waitSeconds: number; handOff: string | null };
+
+const MAX_FILES = 3;
+const MAX_PHOTO = 480_000; // three of them fit in one text (1.5 MB at the phone company)
 
 /** The text chat with this customer, read live from the website the lead came from. Agents answer here (2026-12-30). */
 export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; canEdit: boolean; site: string; texts: Texts }) {
@@ -22,6 +27,11 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
   const sendId = useRef<string | null>(null);
+  const [files, setFiles] = useState<Attached[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const src = (f: Attached) => `/api/leads/${leadId}/texts/files/${f.id}`;
   const list = useRef<HTMLOListElement>(null);
   const load = useCallback(async () => {
     try {
@@ -50,11 +60,35 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
     ro.observe(el);
     return () => ro.disconnect();
   }, [count]);
+  const add = async (picked: File[]) => {
+    setFileError(null);
+    setAdding(true);
+    try {
+      const room = MAX_FILES - files.length;
+      if (picked.length > room) setFileError(t("leads.text.fileMax", { n: MAX_FILES }));
+      for (const original of picked.slice(0, room)) {
+        const form = new FormData();
+        form.set("file", await shrinkImage(original, MAX_PHOTO, true));
+        const r = await fetch(`/api/leads/${leadId}/texts/files`, { method: "POST", body: form }).catch(() => null);
+        const a = (await r?.json().catch(() => null)) as (Attached & { error?: string }) | null;
+        if (!r?.ok || !a?.id) {
+          setFileError(a?.error ?? t("leads.text.fileFailed", { name: original.name }));
+          break;
+        }
+        sendId.current = null;
+        setFiles((x) => [...x, a]);
+      }
+    } finally {
+      setAdding(false);
+    }
+  };
   const send = () => {
     sendId.current ??= crypto.randomUUID(); // the same id on a second try, so the customer can't get it twice
-    run(() => sendTextAction(leadId, text, sendId.current!), () => {
+    run(() => sendTextAction(leadId, text, sendId.current!, files.map((f) => f.id)), () => {
       sendId.current = null;
       setText("");
+      setFiles([]);
+      setFileError(null);
       void load();
     });
   };
@@ -77,7 +111,17 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
             <Fragment key={m.id}>
               {(i === 0 || day(all[i - 1]!) !== day(m)) && <li className="py-1 text-center text-[12px] font-semibold text-muted">{day(m)}</li>}
               <li className={`max-w-[85%] ${m.from === "customer" ? "self-start" : "self-end"}`}>
-                <div className={`w-fit rounded-2xl px-3.5 py-2 text-[14px] leading-5 break-words whitespace-pre-wrap ${bubble[m.from]} ${m.from === "customer" ? "" : "ml-auto"}`}>{m.text}</div>
+                {m.files?.map((f) => (
+                  <a key={f.id} href={src(f)} target="_blank" rel="noreferrer" className={`mb-1 block w-fit ${m.from === "customer" ? "" : "ml-auto"}`}>
+                    {f.mime.startsWith("image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={src(f)} alt={f.name} className="max-h-56 max-w-full rounded-2xl border border-border" />
+                    ) : (
+                      <span className="flex items-center gap-2 rounded-2xl border border-border bg-well px-3.5 py-2 text-[14px] font-semibold break-all"><Icon name="file" size={16} className="flex-none text-muted" />{f.name}</span>
+                    )}
+                  </a>
+                ))}
+                {m.text && <div className={`w-fit rounded-2xl px-3.5 py-2 text-[14px] leading-5 break-words whitespace-pre-wrap ${bubble[m.from]} ${m.from === "customer" ? "" : "ml-auto"}`}>{m.text}</div>}
                 <div className={`mt-1 text-[12px] text-muted ${m.from === "customer" ? "" : "text-right"}`}>
                   {who(m)} · {new Date(m.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                   {m.failed && <span className="font-semibold text-danger"> · {t("leads.text.notDelivered")}</span>}
@@ -100,15 +144,39 @@ export function TextsPanel({ leadId, canEdit, site, texts }: { leadId: string; c
       {canEdit && thread && (
         <div className="flex-none border-t border-border px-5 py-3">
           {thread.canText ? (
+            <>
+            {files.length > 0 && (
+              <ul className="mb-2 flex flex-wrap gap-2">
+                {files.map((f) => (
+                  <li key={f.id} className="relative">
+                    {f.mime.startsWith("image/") ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={src(f)} alt={f.name} className="h-16 w-16 rounded-xl border border-border object-cover" />
+                    ) : (
+                      <span className="flex h-16 max-w-44 items-center gap-2 rounded-xl border border-border bg-well py-2 pr-6 pl-3 text-[12px] font-semibold"><Icon name="file" size={16} className="flex-none text-muted" /><span className="line-clamp-2 break-all">{f.name}</span></span>
+                    )}
+                    <button type="button" disabled={pending} aria-label={t("leads.text.fileRemove", { name: f.name })} onClick={() => { sendId.current = null; setFiles((x) => x.filter((y) => y.id !== f.id)); }} className="absolute -top-1.5 -right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-text2 hover:bg-hover"><Icon name="x" size={12} /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex items-end gap-2">
-              <textarea aria-label={t("leads.text.write")} placeholder={t("leads.text.write")} value={text} maxLength={1000} rows={2} onChange={(e) => { setText(e.target.value); sendId.current = null; }} className={`${fieldBase} min-h-[56px] flex-1 resize-none py-2 text-[14px] [field-sizing:content] max-h-40`} />
-              <button type="button" disabled={pending || !text.trim()} onClick={send} className={`${btn.primary} h-10 px-4 text-[14px]`}>{t(pending ? "leads.text.sending" : "leads.text.send")}</button>
+              {thread.canAttach && (
+                <>
+                  <input ref={picker} type="file" multiple hidden accept="image/*,application/pdf" onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+                  <button type="button" disabled={pending || adding || files.length >= MAX_FILES} aria-label={t("leads.text.attach")} title={t("leads.text.attach")} onClick={() => picker.current?.click()} className={`${btn.secondary} h-10 w-10 flex-none px-0`}><Icon name={adding ? "loader" : "plus"} size={18} className={adding ? "animate-spin" : ""} /></button>
+                </>
+              )}
+              <textarea aria-label={t("leads.text.write")} placeholder={t(files.length ? "leads.text.writeWithFile" : "leads.text.write")} onPaste={(e) => { const pasted = Array.from(e.clipboardData.files); if (pasted.length && thread.canAttach && !pending && !adding) { e.preventDefault(); void add(pasted); } }} value={text} maxLength={1000} rows={2} onChange={(e) => { setText(e.target.value); sendId.current = null; }} className={`${fieldBase} min-h-[56px] flex-1 resize-none py-2 text-[14px] [field-sizing:content] max-h-40`} />
+              <button type="button" disabled={pending || adding || (!text.trim() && !files.length)} onClick={send} className={`${btn.primary} h-10 px-4 text-[14px]`}>{t(pending ? "leads.text.sending" : "leads.text.send")}</button>
             </div>
+            </>
           ) : (
             <p className="text-[13px] text-text2">{thread.why ?? t("leads.text.cantText")}</p>
           )}
         </div>
       )}
+      {fileError && <p role="alert" className="flex-none px-5 pb-3 text-[13px] text-danger">{fileError}</p>}
       {error && <p role="alert" className="flex-none px-5 pb-3 text-[13px] text-danger">{error}</p>}
     </section>
   );

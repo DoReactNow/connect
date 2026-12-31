@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { audit, getDb, schema, withOrg } from "@connect/db";
-import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, checkOwnText, closeCallAsAnswered, deleteLead, dropAiText, markLeadRead, getLeadForUpdate, leadLabel, markReplied, newEffects, ownTextSent, pauseAi, sendOwnText, setStatusFromConnect, startCall, syncFollowUpTask, TextError, type Effects, type Lead, type LeadSource } from "@connect/db/leads";
+import { addEvent, answerCall, assignLead, CALL_ANSWERS, CallError, canSeeLead, checkOwnText, claimTextFiles, customerFileNames, markFilesSent, TEXT_FILES, type LeadTextFile, closeCallAsAnswered, deleteLead, dropAiText, markLeadRead, getLeadForUpdate, leadLabel, markReplied, newEffects, ownTextSent, pauseAi, sendOwnText, setStatusFromConnect, startCall, syncFollowUpTask, TextError, type Effects, type Lead, type LeadSource } from "@connect/db/leads";
 import { LEAD_STATUSES, type LeadStatus } from "@connect/db/schema";
 import { runEffects } from "@/lib/effects";
 import { requireLeads } from "@/lib/leads";
+import { getFile } from "@/lib/storage";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -121,20 +122,30 @@ export async function answerCallAction(leadId: string, answer: string): Promise<
 }
 
 /** An agent texts the customer from JD Connect, from that website's own number. `sendId` stays the same on a second try. */
-export async function sendTextAction(leadId: string, text: string, sendId: string): Promise<Result> {
+export async function sendTextAction(leadId: string, text: string, sendId: string, fileIds: string[] = []): Promise<Result> {
   if (!/^[0-9a-f-]{36}$/i.test(String(sendId))) return { ok: false, error: "Something went wrong — try again" };
-  let ready: { text: string; source: LeadSource; lead: Lead } | null = null;
+  if (!Array.isArray(fileIds) || fileIds.length > TEXT_FILES.max || !fileIds.every((id) => /^[0-9a-f-]{36}$/i.test(String(id)))) return { ok: false, error: `Attach up to ${TEXT_FILES.max} files` };
+  let ready: { text: string; source: LeadSource; lead: Lead; files: LeadTextFile[] } | null = null;
   let actor = { userId: "", label: "" };
   const checked = await withLead(leadId, false, async ({ lead, ctx, tx }) => {
     actor = { userId: ctx.user.id, label: ctx.user.name || ctx.user.email };
-    ready = { ...(await checkOwnText(tx, lead as Lead, String(text))), lead: lead as Lead };
+    const files = await claimTextFiles(tx, lead, fileIds, sendId);
+    if (!files) throw new TextError("A file is no longer there. Attach it again.");
+    if (files.reduce((n, f) => n + f.size, 0) > TEXT_FILES.bytes) throw new TextError("The files are too big for one text. Send them in two texts.");
+    ready = { ...(await checkOwnText(tx, lead as Lead, String(text), new Date(), files.map((f) => f.name))), lead: lead as Lead, files };
     await dropAiText(tx, lead.id); // a person is answering
   });
   if (!checked.ok) return checked;
-  const { source, lead, text: clean } = ready!;
-  const sent = await sendOwnText(source, lead, { text: clean, sendId }, actor);
+  const { source, lead, text: clean, files } = ready!;
+  const names = customerFileNames(files);
+  const read = await Promise.all(files.map(async (f, i) => ({ name: names[i]!, mime: f.mime, data: (await getFile(f.storageKey)).data.toString("base64") }))).catch(() => null);
+  if (!read) return { ok: false, error: "A file is no longer there. Attach it again." };
+  const sent = await sendOwnText(source, lead, { text: clean, sendId, files: read }, actor);
   if (!sent.ok) return sent;
-  return withLead(leadId, false, async ({ fx, lead: l, tx }) => ownTextSent(tx, fx, await closeCallAsAnswered(tx, fx, l), actor));
+  return withLead(leadId, false, async ({ fx, lead: l, tx }) => {
+    if (files.length) await markFilesSent(tx, sendId, l.id);
+    await ownTextSent(tx, fx, await closeCallAsAnswered(tx, fx, l), actor);
+  });
 }
 
 /** Switch the AI off or on for one customer. */

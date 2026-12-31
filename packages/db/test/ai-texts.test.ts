@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
-  answerCall, checkOwnText, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
+  answerCall, checkOwnText, claimTextFiles, customerFileNames, dropUnsentTextFiles, markFilesSent, withTextFiles, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
   sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
@@ -483,4 +483,34 @@ test("the customer's texts are always shown and the agent hears about them, also
   } finally {
     await mode("on");
   }
+});
+
+test("an agent sends files: tied to one text, renamed for the customer, never named after another website, shown in the chat", async () => {
+  const l = await newLead();
+  const add = async (name: string, mime: string, over = {}) => (await db.insert(schema.leadTextFiles).values({ organizationId: ORG, leadId: l.id, name, mime, size: 3, storageKey: `x/${name}`, ...over }).returning())[0]!;
+  const a = await add("Used_Engine_Transmission_4411.jpg", "image/jpeg");
+  const b = await add("Quote #12 [final].pdf", "application/pdf");
+  assert.deepEqual(customerFileNames([a, b, a]), ["photo-1.jpg", "Quote 12 final.pdf", "photo-2.jpg"]);
+  await assert.rejects(lock(l.id, (tx, x) => checkOwnText(tx, x, "", at(60))), /Write a text first/);
+  await assert.rejects(lock(l.id, (tx, x) => checkOwnText(tx, x, "", at(60), ["Used_Engine_Transmission_quote.pdf"])), /named after Used Engine Transmission/);
+  const { text, source } = await lock(l.id, (tx, x) => checkOwnText(tx, x, "", at(60), [b.name]));
+  assert.equal((await claimTextFiles(db, l, [b.id, a.id], "s1"))!.map((f) => f.id).join(), [b.id, a.id].join(), "in the order the agent added them");
+  assert.ok(await claimTextFiles(db, l, [b.id, a.id], "s2"), "the first try failed, so they may go with another text");
+  await markFilesSent(db, "s2", l.id);
+  assert.ok(await claimTextFiles(db, l, [a.id], "s2"), "the same text again");
+  assert.equal(await claimTextFiles(db, l, [a.id], "s3"), null, "already sent");
+  const other = await addLead({ phone: "+16145550199" });
+  assert.equal(await claimTextFiles(db, other, [b.id], "s2"), null, "another customer's file");
+  assert.deepEqual(await sendOwnText(source, l, { text, sendId: "s2", files: [{ name: "Quote 12 final.pdf", mime: b.mime, data: "eHh4" }] }, act, site), { ok: true });
+  assert.deepEqual(hits[0]!.body.files, [{ name: "Quote 12 final.pdf", mime: "application/pdf", data: "eHh4" }]);
+  reply = () => ({ json: { ok: true, canText: true, canAttach: true, messages: [
+    { id: "1", at: at(1).toISOString(), from: "staff", text: "Yours\n[Attached: Quote 12 final.pdf, photo-1.jpg]", sendId: "s2" },
+    { id: "2", at: at(2).toISOString(), from: "customer", text: "[Attached: hi.jpg]" },
+  ] } });
+  const chat = await siteThread(source, l, site);
+  assert.equal(chat.canAttach, true);
+  const shown = await withTextFiles(db, l.id, chat.messages);
+  assert.deepEqual([shown[0]!.text, shown[0]!.files!.length, shown[1]!.text, shown[1]!.files], ["Yours", 2, "[Attached: hi.jpg]", undefined]);
+  await add("old.pdf", "application/pdf", { createdAt: new Date(Date.now() - 2 * 86_400_000) });
+  assert.deepEqual(await dropUnsentTextFiles(db, l.id), ["x/old.pdf"]);
 });

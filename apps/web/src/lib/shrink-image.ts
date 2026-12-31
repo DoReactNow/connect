@@ -2,11 +2,12 @@
  * Browser-side: make a big photo fit the 2 MB file limit (decision D07, kept 2026-11-25) before uploading, the same way
  * the phone app does (apps/mobile/src/lib/upload.ts: longest side 1600 px, JPEG 75%). Files that are already small,
  * and anything that isn't a still photo (PDFs, GIFs, SVGs), are returned unchanged.
+ * `always`: also redraw a small photo. For customers: a redrawn photo no longer says where and on which phone it was taken.
  */
 const SHRINKABLE = /^image\/(jpeg|png|webp|heic|heif|bmp)$/i;
 
-export async function shrinkImage(file: File, maxBytes: number): Promise<File> {
-  if (file.size <= maxBytes || !SHRINKABLE.test(file.type)) return file;
+export async function shrinkImage(file: File, maxBytes: number, always = false): Promise<File> {
+  if ((!always && file.size <= maxBytes) || !SHRINKABLE.test(file.type)) return file;
   let bmp: ImageBitmap;
   try {
     bmp = await createImageBitmap(file);

@@ -392,3 +392,27 @@ export const leadAiTexts = pgTable(
     index("lead_ai_texts_todo_idx").on(t.createdAt).where(sql`${t.status} in ('requested','writing','sending')`),
   ],
 );
+
+/**
+ * Pictures and PDFs staff text to a customer. The website sends them and keeps only the names; the file stays here, so
+ * the chat can show it. send_id ties a file to the text it went out with (null: added, not sent).
+ */
+export const leadTextFiles = pgTable(
+  "lead_text_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: orgId(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    uploaderId: text("uploader_id").references(() => users.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    mime: text("mime").notNull(),
+    size: integer("size").notNull(),
+    storageKey: text("storage_key").notNull(),
+    sendId: text("send_id"),
+    sentAt: ts("sent_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lead_text_files_lead_idx").on(t.leadId, t.sendId)],
+);

@@ -20,6 +20,7 @@ import {
   newEffects, setStatusFromConnect, type DbLike, type Effects, type Lead, type LeadSource,
 } from "./core";
 import { signedHeaders } from "./signing";
+import type { OutgoingFile } from "./text-files";
 
 export type LeadAiText = typeof schema.leadAiTexts.$inferSelect;
 type Actor = { userId: string; label: string };
@@ -39,12 +40,12 @@ const MAX_ATTEMPTS = 3;
 
 // ───────────── talking to the website ─────────────
 
-export type SiteMessage = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean };
+export type SiteMessage = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean; /** set for texts Connect asked for */ sendId?: string };
 type SiteAnswer = Record<string, unknown> & { ok?: boolean; error?: string };
 export type SitePost = (url: string, init: { headers: Record<string, string>; body: string; timeoutMs: number }) => Promise<{ status: number; text: string }>;
 
 const post: SitePost = async (url, init) => {
-  const res = await publicRequest(url, { method: "POST", headers: init.headers, body: init.body, timeoutMs: init.timeoutMs, allowPrivate: process.env.NODE_ENV !== "production" });
+  const res = await publicRequest(url, { method: "POST", headers: init.headers, body: init.body, timeoutMs: init.timeoutMs, maxResponseBytes: 1024 * 1024, allowPrivate: process.env.NODE_ENV !== "production" });
   return { status: res.status, text: await res.text() };
 };
 
@@ -72,7 +73,7 @@ export async function siteThread(source: LeadSource, lead: Pick<Lead, "externalI
   const a = await askSite(source, lead, "text.thread", {}, { send });
   const messages = (Array.isArray(a.messages) ? a.messages : []) as SiteMessage[];
   const off = source.aiMode === "off";
-  return { messages: messages.filter((m) => m && typeof m.text === "string").slice(-200), canText: a.canText !== false && !off, why: typeof a.why === "string" ? a.why : off ? `Texting from JD Connect is switched off for ${source.name}.` : null };
+  return { messages: messages.filter((m) => m && typeof m.text === "string").slice(-200), canText: a.canText !== false && !off, canAttach: a.canAttach === true, why: typeof a.why === "string" ? a.why : off ? `Texting from JD Connect is switched off for ${source.name}.` : null };
 }
 
 // ───────────── keeping the websites apart ─────────────
@@ -394,23 +395,26 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
 // ───────────── an agent texts from Connect ─────────────
 
 /** Texting works for a website once its AI mode isn't "off" (that is also when its side is ready). */
-export async function checkOwnText(db: DbLike, lead: Lead, raw: string, now = new Date()): Promise<{ text: string; source: LeadSource }> {
+export async function checkOwnText(db: DbLike, lead: Lead, raw: string, now = new Date(), fileNames: string[] = []): Promise<{ text: string; source: LeadSource }> {
   const text = raw.trim();
-  if (!text) throw new TextError("Write a text first");
+  if (!text && !fileNames.length) throw new TextError("Write a text first");
   if (text.length > MAX_TEXT) throw new TextError(`Keep the text under ${MAX_TEXT} characters`);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
   if (source.aiMode === "off") throw new TextError(`Texting from JD Connect is switched off for ${source.name}`);
   if (lead.test) throw new TextError("This is a test lead, so nothing is sent");
   if (!lead.phone) throw new TextError("This customer has no phone number");
-  const other = otherSiteIn(text, source, await sitesOf(db, lead.organizationId));
+  const sites = await sitesOf(db, lead.organizationId);
+  const other = otherSiteIn(text, source, sites);
   if (other) throw new TextError(`This customer came from ${source.name}. Take "${other}" out of the text.`);
+  const inName = otherSiteIn(fileNames.map((f) => f.replace(/[-_.]+/g, " ")).join("\n"), source, sites) ?? otherSiteIn(fileNames.join("\n"), source, sites);
+  if (inName) throw new TextError(`This customer came from ${source.name}, but a file is named after ${inName}. Attach the right file or rename it.`);
   return { text, source };
 }
 
 /** `sendId` stays the same when the agent tries again: the website sends each id once. */
-export async function sendOwnText(source: LeadSource, lead: Lead, input: { text: string; sendId: string }, actor: Actor, send?: SitePost): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function sendOwnText(source: LeadSource, lead: Lead, input: { text: string; sendId: string; files?: OutgoingFile[] }, actor: Actor, send?: SitePost): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await askSite(source, lead, "text.send", { sendId: input.sendId, text: input.text, as: "staff", by: actor.label }, { timeoutMs: 30_000, send });
+    await askSite(source, lead, "text.send", { sendId: input.sendId, text: input.text, ...(input.files?.length ? { files: input.files } : {}), as: "staff", by: actor.label }, { timeoutMs: input.files?.length ? 60_000 : 30_000, send });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: `Not sent: ${(e as Error).message}`.slice(0, 300) };

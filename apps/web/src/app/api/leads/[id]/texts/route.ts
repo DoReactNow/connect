@@ -1,11 +1,11 @@
 import { schema, withOrg } from "@connect/db";
-import { canSeeLead, hidePhonesIn, maskLead, siteThread, textsInfo, type Lead } from "@connect/db/leads";
+import { canSeeLead, hidePhonesIn, maskLead, siteThread, textsInfo, withTextFiles, type Lead } from "@connect/db/leads";
 import { eq } from "drizzle-orm";
 import { apiLeads } from "@/lib/mobile";
 
 export const dynamic = "force-dynamic";
 
-/** The text chat of one lead, read live from the website it came from (docs/AI_TEXTS.md). Nothing is stored here. */
+/** The text chat of one lead, read live from the website it came from (docs/AI_TEXTS.md). Only files staff sent are stored here. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const a = await apiLeads();
   if (a instanceof Response) return a;
@@ -19,7 +19,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   });
   if (!found?.texts) return Response.json({ error: "Lead not found" }, { status: 404 });
   try {
-    const thread = await siteThread(found.source, found.lead);
+    const chat = await siteThread(found.source, found.lead);
+    const thread = { ...chat, messages: await withOrg(a.orgId, (tx) => withTextFiles(tx, found.lead.id, chat.messages)) };
     const m = maskLead(a.scope, found.lead);
     return Response.json(m.tapHidden || m.masked ? hidePhonesIn(thread) : thread);
   } catch {

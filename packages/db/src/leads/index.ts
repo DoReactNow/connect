@@ -10,3 +10,4 @@ export * from "./reads";
 export * from "./sales";
 export * from "./calls";
 export * from "./ai-texts";
+export * from "./text-files";

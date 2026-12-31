@@ -72,7 +72,7 @@ const ACTIONS: Record<string, Fn | { form: (f: FormData) => Promise<unknown> }> 
   "lead.update": leads.updateLeadAction,
   "lead.logReply": leads.logReplyAction,
   "lead.callStart": leads.startCallAction, // (leadId, incoming?) tap to call: shows the number, starts the timer
-  "lead.text": leads.sendTextAction, // (leadId, text, sendId)
+  "lead.text": leads.sendTextAction, // (leadId, text, sendId, fileIds?)
   "lead.aiPause": leads.pauseAiAction, // (leadId, paused)
   "lead.callAnswer": leads.answerCallAction, // (leadId, "still_talking" | "spoke" | "no_answer" | "wrong_number")
   "lead.assign": leads.assignLeadAction,
