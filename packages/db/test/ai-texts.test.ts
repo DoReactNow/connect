@@ -4,11 +4,11 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
   answerCall, checkOwnText, claimTextFiles, customerFileNames, dropUnsentTextFiles, markFilesSent, withTextFiles, readPictureId, sitePicture, withCustomerPictures, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
-  canTextAt, customerPlace, mustSayAi, queueFollowUps, sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+  canTextAt, customerPlace, mustSayAi, queueFollowUps, sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, lastMessageAt, leadScopeOf, leadsNeedingYou, markLeadRead, unreadText, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
 const db = getDb();
@@ -667,4 +667,42 @@ test("a customer's picture: a person is alerted even when she answers, and it is
   assert.deepEqual([hits[0]!.site, hits[0]!.secretOk, hits[0]!.event, hits[0]!.body.lead.id, hits[0]!.body.message, hits[0]!.body.n], ["JG", true, "text.picture", l.externalId, "7", 1]);
   reply = () => ({ status: 404, json: { ok: false, error: "no such picture" } });
   await assert.rejects(sitePicture(source, l, "7", 1, site), /no such picture/);
+});
+
+test("a customer's text is unread until a person opens the lead or answers, and the list follows the newest message", async () => {
+  const list = async (userId: string) => {
+    const scope = await leadScopeOf(db, ORG, userId);
+    const rows = await db.select({ id: schema.leads.id, unread: unreadText(userId).mapWith(Boolean), needs: leadsNeedingYou(userId, scope).mapWith(Boolean), last: lastMessageAt() })
+      .from(schema.leads).innerJoin(schema.leadSources, eq(schema.leadSources.id, schema.leads.sourceId)).where(eq(schema.leads.aiPaused, false)).orderBy(desc(lastMessageAt()));
+    return rows.filter((r) => mine.includes(r.id));
+  };
+  const mine: string[] = [];
+  const old = await newLead({ status: "contacted", firstReplyAt: at(10), firstReplyChannel: "call" });
+  const young = await addLead({ receivedAt: at(50), phone: "+16145550188" });
+  const first = await addLead({ receivedAt: at(40), phone: "+16145550189", kind: "inbound_text" });
+  mine.push(old.id, young.id, first.id);
+  const see = async (id: string, userId = ravi) => { const r = (await list(userId)).find((x) => x.id === id)!; return [r.unread, r.needs]; };
+  assert.deepEqual((await list(ravi)).map((r) => r.id), [young.id, first.id, old.id]);
+  assert.deepEqual([await see(old.id), await see(young.id), await see(first.id)], [[false, false], [false, true], [true, true]]);
+
+  // Opened a moment before Connect hears of a text sent earlier: still unread
+  await markLeadRead(db, ORG, old.id, ravi);
+  await lock(old.id, (tx, l) => customerTexted(tx, newEffects(), l, { at: at(100) }, new Date(Date.now() + 5)));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal((await list(ravi))[0]!.id, old.id);
+  assert.deepEqual((await list(ravi))[0]!.last, at(100));
+  assert.deepEqual([await see(old.id), await see(old.id, owner)], [[true, true], [true, false]]);
+
+  // The AI's answer moves a lead up but nobody has read the text yet
+  await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: first.id, reason: "customer_text", status: "sent", text: "Hi", createdAt: at(200), startedAt: at(210) });
+  await db.insert(schema.leadAiTexts).values({ organizationId: ORG, leadId: young.id, reason: "no_tap", status: "dropped", text: "Hi", createdAt: at(300) });
+  assert.deepEqual((await list(ravi)).map((r) => r.id), [first.id, old.id, young.id]);
+  assert.deepEqual(await see(first.id), [true, true]);
+
+  // Opening it counts for that person only; a person's own answer counts for everybody
+  await markLeadRead(db, ORG, old.id, ravi);
+  assert.deepEqual([await see(old.id), await see(old.id, owner)], [[false, false], [true, false]]);
+  await lock(old.id, (tx, l) => ownTextSent(tx, newEffects(), l, act));
+  assert.deepEqual(await see(old.id, owner), [false, false]);
+  assert.equal((await list(ravi))[0]!.id, old.id);
 });

@@ -71,3 +71,12 @@ Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) 
 To stop all of them at once: Settings → Leads → AI texts off. To stop one: Settings → Lead sources → that website → Off.
 
 After every deploy the log of "Deploy on VPS via SSH" ends with one line per website (`packages/db/src/check-texts.ts`): Off / Test / Everyone, her name, and what the website answered. "Lead not found" is right: the address and the shared secret work.
+
+## The lead list: newest message first, unread texts (2026-12-31)
+
+Rules in `packages/db/src/leads/reads.ts`; used by the web and desktop inbox and the phone's `/api/leads`.
+
+- **Order:** the newest message either way: the customer's, an agent's or Mia's (follow-ups too). A lead without texts goes by when it came in. The time in the list is that time; hovering it also shows when the lead came in.
+- **Unread:** the customer's newest text came after you last opened the lead. "New text" and the highlight stay until you open it, or a person here texts back (then it clears for everybody). Mia's answer doesn't clear it. A lead left open while nobody is at the window stays unread.
+- **"Unread texts"** lists them for every lead you may see, also won and lost ones. "New for you" and the number on the Leads icon count unread texts on your own and unassigned leads.
+- Unread counts from `customer_text_in_at`, when Connect heard of the text, not from when it was sent: a website can report it a minute late, after somebody already looked.

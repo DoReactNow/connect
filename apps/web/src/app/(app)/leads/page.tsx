@@ -167,10 +167,10 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           </div>
           {/* Views on one line (scrolls sideways on narrow screens) */}
           <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]" role="tablist" aria-label={t("leads.views")}>
-            {(scope.level !== "own" ? (["new", "open", ...(scope.unassigned ? (["unassigned"] as const) : []), "late", "mine", "won"] as const) : (["new", "open", "late", "won"] as const)).map((v) => (
+            {(scope.level !== "own" ? (["unread", "new", "open", ...(scope.unassigned ? (["unassigned"] as const) : []), "late", "mine", "won"] as const) : (["unread", "new", "open", "late", "won"] as const)).map((v) => (
               <Link key={v} role="tab" aria-selected={view === v} href={qs(base, { view: v === "open" ? undefined : v, id: undefined })} className={`${chip(view === v)} flex-none`}>
                 {scope.level === "own" && v === "open" ? t("leads.myOpen") : labelOf(t, "view", VIEW_LABEL, v)}
-                {counts[v] ? (v === "new" ? <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">{counts[v]}</span> : <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span>) : null}
+                {counts[v] ? (v === "new" || v === "unread" ? <span className="tnum inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">{counts[v]}</span> : <span className={`tnum text-[11px] ${(v === "late" || v === "unassigned") && counts[v] ? "text-danger" : view === v ? "text-brand-text" : "text-muted"}`}>{counts[v]}</span>) : null}
               </Link>
             ))}
           </div>
@@ -186,8 +186,8 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
             <li key={r.id}>
               <Link href={qs(base, { id: r.id })} aria-current={sp.id === r.id ? "true" : undefined} data-unread={r.unread ? "true" : undefined}
                 className={`relative flex items-center gap-3 rounded-[10px] px-3 py-2.5 ${sp.id === r.id ? "bg-tint" : r.unread ? "bg-brand/[0.09] hover:bg-hover" : "hover:bg-hover"}`}>
-                {/* Not opened yet: dot on the left + bold name (counted on the Leads icon) */}
-                {r.unread && sp.id !== r.id && <span role="img" aria-label={t("leads.notOpened")} className="absolute top-1/2 left-[3px] h-2 w-2 -translate-y-1/2 rounded-full bg-brand" />}
+                {/* Not opened yet, or a text you haven't read: dot on the left + bold name (yours and unassigned ones count on the Leads icon) */}
+                {(r.newText || (r.unread && sp.id !== r.id)) && <span role="img" aria-label={t(r.newText ? "leads.unreadText" : "leads.notOpened")} className="absolute top-1/2 left-[3px] h-2 w-2 -translate-y-1/2 rounded-full bg-brand" />}
                 <SiteBadge short={r.sourceShort} size={30} />
                 <span className="flex min-w-0 flex-1 flex-col gap-px">
                   <span className="flex min-w-0 items-baseline gap-2">
@@ -195,7 +195,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                     {r.state && <span className="min-w-0 shrink-[2] truncate text-[12px] text-muted">{r.state}</span>}
                     {r.test && <span className="text-[11px] font-semibold text-muted">{t("leads.test")}</span>}
                     <span className="flex-1" />
-                    <span className="tnum shrink-0 text-[12px] text-muted" title={fmtTime(r.receivedAt, TZ, true, clock, locale) + " IST"}>{fmtListTime(r.receivedAt, TZ, clock, locale)}</span>
+                    <span className="tnum shrink-0 text-[12px] text-muted" title={t("leads.lastAndCame", { last: fmtTime(r.lastMessageAt, TZ, true, clock, locale), came: fmtTime(r.receivedAt, TZ, true, clock, locale) })}>{fmtListTime(r.lastMessageAt, TZ, clock, locale)}</span>
                   </span>
                   <span className="truncate text-[13px] text-text2">{[r.partType, r.vehicle].filter(Boolean).join(" · ") || labelOf(t, "kind", KIND_LABEL, r.kind)}</span>
                   <span className="mt-[5px] flex items-center gap-2">
@@ -209,7 +209,8 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
                     )}
                     <span className="flex-1" />
                     <span className="flex flex-none items-center gap-2">
-                    {r.callDueAt ? <CallPill dueAt={r.callDueAt.toISOString()} /> : <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />}
+                    {r.callDueAt ? <CallPill dueAt={r.callDueAt.toISOString()} /> : r.newText && (r.firstReplyAt || !r.timed) ? null : <ReplyTimer timed={r.timed} receivedAt={r.receivedAt.toISOString()} dueAt={r.replyDueAt?.toISOString() ?? null} repliedAt={r.firstReplyAt?.toISOString() ?? null} closed={r.status === "won" || r.status === "lost"} />}
+                    {r.newText && <span className="inline-flex h-[22px] flex-none items-center whitespace-nowrap rounded-full bg-brand px-2 text-[12px] font-bold text-white">{t("leads.newText")}</span>}
                     <StatusPill s={r.status} />
                     </span>
                   </span>
@@ -226,7 +227,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
           <div className="flex h-full items-center justify-center text-[14px] text-muted">{sp.id ? t("leads.notFound") : t("leads.selectOne")}</div>
         ) : (
           <>
-            <LeadSeen key={lead.id} leadId={lead.id} />
+            <LeadSeen key={lead.id} leadId={lead.id} newest={(lead.customerTextInAt ?? lead.lastCustomerTextAt)?.toISOString() ?? null} />
             <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
               <Link href={qs(base, { id: undefined })} aria-label={t("leads.allLeads")} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-text2 hover:bg-hover lg:hidden"><Icon name="right" size={18} className="rotate-180" /></Link>
               <SiteBadge short={detail.source.short} name={detail.source.name} size={40} />
@@ -247,7 +248,7 @@ export default async function LeadsInbox({ searchParams }: { searchParams: Promi
 
             <LeadBody
               key={`b-${lead.id}`}
-              needsYou={Boolean(detail.texts?.handOff)}
+              needsYou={Boolean(detail.texts?.handOff || rows.find((r) => r.id === lead.id)?.newText)} // so an unread text is what opens first on a narrow screen
               call={detail.call && (
                 <CallPanel
                   key={lead.id}

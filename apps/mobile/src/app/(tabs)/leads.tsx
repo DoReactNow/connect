@@ -19,8 +19,8 @@ import { Icon } from "@/components/icon";
 import { useT } from "@/lib/i18n";
 import { t as tr } from "@/lib/i18n/core";
 
-type Lead = { id: string; number: number; name: string | null; state: string | null; partType: string | null; vehicle: string | null; kind: string; status: string; timed: boolean; receivedAt: string; replyDueAt: string | null; firstReplyAt: string | null; callDueAt?: string | null; sourceShort: string; assignee: string | null; unread?: boolean };
-type Counts = { new?: number; open: number; unassigned: number; late: number; mine: number; won: number };
+type Lead = { id: string; number: number; name: string | null; state: string | null; partType: string | null; vehicle: string | null; kind: string; status: string; timed: boolean; receivedAt: string; replyDueAt: string | null; firstReplyAt: string | null; callDueAt?: string | null; sourceShort: string; assignee: string | null; unread?: boolean; newText?: boolean; lastMessageAt?: string };
+type Counts = { unread?: number; new?: number; open: number; unassigned: number; late: number; mine: number; won: number };
 const STATUSES = ["new", "contacted", "quoted", "won", "lost"];
 /** "New" / "Contacted"… in the person's language (an unknown status as it is). */
 const leadStatusLabel = (s: string) => (STATUSES.includes(s) ? tr(`leads.status.${s as "new"}`) : s);
@@ -47,7 +47,7 @@ export default function Leads() {
   useRealtime(RealtimeEvent.LeadChanged, () => void refresh().then(() => setNow(Date.now())));
   if (me && !me.features.leads) return <Screen><SafeAreaView><Empty title={t("leads.notOn")} /></SafeAreaView></Screen>;
   // "New for you" = leads you haven't opened yet (the same ones the website counts on the Leads icon)
-  const views: [string, string][] = data?.canManage ? [["new", t("leads.newForYou")], ["open", t("leads.allOpen")], ["unassigned", t("leads.unassigned")], ["late", t("leads.late")], ["mine", t("leads.mine")], ["won", t("leads.won")]] : [["new", t("leads.newForYou")], ["open", t("leads.myOpen")], ["late", t("leads.late")], ["won", t("leads.won")]];
+  const views: [string, string][] = data?.canManage ? [["unread", t("leads.unreadTexts")], ["new", t("leads.newForYou")], ["open", t("leads.allOpen")], ["unassigned", t("leads.unassigned")], ["late", t("leads.late")], ["mine", t("leads.mine")], ["won", t("leads.won")]] : [["unread", t("leads.unreadTexts")], ["new", t("leads.newForYou")], ["open", t("leads.myOpen")], ["late", t("leads.late")], ["won", t("leads.won")]];
   const statusTone: Record<string, [string, string]> = { new: [c.tint, c.brandText], contacted: [c.infoTint, c.info], quoted: [c.warnTint, c.warning], won: [c.successTint, c.success], lost: [c.dangerTint, c.danger] };
   const away = data?.myStatus === "away";
   // My On shift / Away switch (round-robin skips Away people) — same as the website's header switch
@@ -113,7 +113,7 @@ export default function Leads() {
             const on = v === view;
             return (
               <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => setView(v)} style={{ height: 34, justifyContent: "center", paddingHorizontal: 12, borderRadius: 17, backgroundColor: on ? c.tint : c.surface, borderWidth: 1, borderColor: on ? c.brand : c.border }}>
-                <T size={14} weight="600" tone={on ? "brandText" : (v === "late" || v === "new") && n ? "danger" : "text2"}>{label}{n != null ? ` ${n}` : ""}</T>
+                <T size={14} weight="600" tone={on ? "brandText" : (v === "late" || v === "new" || v === "unread") && n ? "danger" : "text2"}>{label}{n != null ? ` ${n}` : ""}</T>
               </Pressable>
             );
           })}
@@ -128,10 +128,11 @@ export default function Leads() {
           ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: c.border, marginLeft: Spacing.four }} />}
           renderItem={({ item }) => (
             <Pressable onPress={() => router.push(`/lead/${item.id}`)} accessibilityRole="button" style={({ pressed }) => ({ paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, gap: 3, backgroundColor: pressed ? c.hover : item.unread ? c.tint : "transparent" })}>
-              {item.unread ? <View accessibilityLabel={t("leads.notOpened")} style={{ position: "absolute", left: 5, top: "50%", width: 8, height: 8, marginTop: -4, borderRadius: 4, backgroundColor: c.brand }} /> : null}
+              {item.unread ? <View accessibilityLabel={t(item.newText ? "leads.newText" : "leads.notOpened")} style={{ position: "absolute", left: 5, top: "50%", width: 8, height: 8, marginTop: -4, borderRadius: 4, backgroundColor: c.brand }} /> : null}
               <View style={{ flexDirection: "row", alignItems: "center", gap: Spacing.two }}>
                 <SiteBadge short={item.sourceShort} />
                 <T weight="700" tone={item.unread ? "text" : undefined} size={16} style={{ flex: 1 }} numberOfLines={1}>{item.name || t("leads.customer")}{item.state ? <T tone="muted" size={13}> {item.state}</T> : null}</T>
+                {item.newText ? <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: c.brand }}><T size={12} weight="700" style={{ color: c.onBrand }}>{t("leads.newText")}</T></View> : null}
                 {item.callDueAt ? <LeadCallTimer dueAt={item.callDueAt} /> : item.timed && item.status === "new" ? <LeadTimer dueAt={item.replyDueAt} repliedAt={item.firstReplyAt} /> : (
                   <View style={{ borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: (statusTone[item.status] ?? [c.hover, c.text2])[0] }}>
                     <T size={12} weight="600" style={{ color: (statusTone[item.status] ?? [c.hover, c.text2])[1] }}>{leadStatusLabel(item.status)}</T>
@@ -139,7 +140,7 @@ export default function Leads() {
                 )}
               </View>
               <T tone="text2" size={14} numberOfLines={1} style={{ marginLeft: 38 }}>{[item.partType, item.vehicle].filter(Boolean).join(" · ") || item.kind}</T>
-              <T tone="muted" size={12} style={{ marginLeft: 38 }} numberOfLines={1}>LD-{item.number} · {ago(item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? t("leads.unassigned")}` : ""}</T>
+              <T tone="muted" size={12} style={{ marginLeft: 38 }} numberOfLines={1}>LD-{item.number} · {ago(item.lastMessageAt ?? item.receivedAt)}{data?.canManage ? ` · ${item.assignee ?? t("leads.unassigned")}` : ""}</T>
 
             </Pressable>
           )}

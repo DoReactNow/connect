@@ -156,6 +156,7 @@ export const leads = pgTable(
     callDueAt: ts("call_due_at"),
     callOutcome: text("call_outcome").$type<CallOutcome>(),
     lastCustomerTextAt: ts("last_customer_text_at"), // the customer's newest text, as told by the website
+    customerTextInAt: ts("customer_text_in_at"), // when Connect heard of it: "unread" counts from here, because the website can be a minute behind
     lastStaffTextAt: ts("last_staff_text_at"),
     aiPaused: boolean("ai_paused").notNull().default(false), // an agent switched the AI off for this customer
     // Her follow-ups (2026-12-31): over until the customer writes again, and why ("stop", "bought", "not_interested", "no_texts")

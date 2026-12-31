@@ -30,6 +30,7 @@ type Detail = {
   events: { id: string; type: string; at: string; actor: string | null; actorName: string | null; data: Record<string, unknown> | null }[];
   members: AssignableMember[];
   call?: LeadCall | null; // tap to call (null = switched off, or the customer already has a reply)
+  newText?: boolean; // the customer's newest text was unread
   texts?: LeadTexts | null; // text chat (null = texting is off for this website)
   canEdit: boolean;
   canManage: boolean;
@@ -104,7 +105,7 @@ export default function LeadDetail() {
   // Tabs (2026-12-30): Texts / Details / History. A customer waiting for a person opens on the texts; the choice is made
   // once, so answering them doesn't throw you out of the chat.
   const [tab, setTab] = useState<Tab | null>(null);
-  if (data && tab === null) setTab(data.texts?.handOff ? "texts" : "details");
+  if (data && tab === null) setTab(data.texts && (data.texts.handOff || data.newText) ? "texts" : "details");
   const shownTab: Tab = tab === "texts" && !data?.texts ? "details" : (tab ?? "details");
   const texted = chat.data?.messages.length ?? 0;
   // The newest text is at the bottom: go there when the tab opens and when a text comes in

@@ -775,6 +775,8 @@ export const hi: typeof en = {
     notOn: "आपके लिए Leads चालू नहीं हैं",
     allOpen: "सभी खुली",
     newForYou: "आपके लिए नई",
+    unreadTexts: "बिना पढ़े मैसेज",
+    newText: "नया मैसेज",
     notOpened: "अभी खोली नहीं",
     unassigned: "किसी को नहीं दी",
     late: "देर",

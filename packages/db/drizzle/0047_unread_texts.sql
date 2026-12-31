@@ -1,0 +1,1 @@
+ALTER TABLE "leads" ADD COLUMN "customer_text_in_at" timestamp with time zone;

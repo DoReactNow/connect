@@ -485,11 +485,16 @@ export async function readBacklog(db: Db, send?: SitePost) {
 // ───────────── the customer texted ─────────────
 
 /** The website says the customer sent a text (event lead.message). Only the time is kept; the chat stays on the website. */
-export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date; pictures?: number }): Promise<Lead> {
+export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date; pictures?: number }, now = new Date()): Promise<Lead> {
   // The AI can't look at a picture, so a person always hears about one, also when she answers the words
   if (msg.pictures && !lead.test) await tellAgent(db, fx, lead, `${msg.pictures > 1 ? "Pictures" : "Picture"} from a customer · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to see ${msg.pictures > 1 ? "them" : "it"}.`);
-  if (lead.lastCustomerTextAt && lead.lastCustomerTextAt >= msg.at) return lead;
-  const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at }).where(eq(schema.leads.id, lead.id)).returning();
+  if (lead.lastCustomerTextAt && lead.lastCustomerTextAt >= msg.at) {
+    // Texts that arrive out of order: nothing new to answer, but nobody has read this one either
+    const [late] = await db.update(schema.leads).set({ customerTextInAt: now }).where(eq(schema.leads.id, lead.id)).returning();
+    fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
+    return late as Lead;
+  }
+  const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at, customerTextInAt: now }).where(eq(schema.leads.id, lead.id)).returning();
   await dropAiText(db, lead.id); // what she was writing didn't know about this text
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
   // She answers right away unless a person is already working with them; then that person should know

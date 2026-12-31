@@ -774,6 +774,8 @@ export const en = {
     notOn: "Leads aren’t switched on for you",
     allOpen: "All open",
     newForYou: "New for you",
+    unreadTexts: "Unread texts",
+    newText: "New text",
     notOpened: "Not opened yet",
     unassigned: "Unassigned",
     late: "Late",
