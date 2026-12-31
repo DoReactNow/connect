@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
   answerCall, checkOwnText, claimTextFiles, customerFileNames, dropUnsentTextFiles, markFilesSent, withTextFiles, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
-  sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
+  canTextAt, customerPlace, mustSayAi, queueFollowUps, sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
 const db = getDb();
@@ -77,7 +77,7 @@ test("nobody taps Call within 30 seconds: she texts once, and it isn't a reply",
   assert.equal((await tick(31)).sent, 1);
   await tick(40);
   assert.deepEqual(hits.map((h) => h.event), ["text.write", "text.send"]);
-  assert.deepEqual({ ...hits[0]!.body, occurredAt: 0 }, { event: "text.write", occurredAt: 0, lead: { id: l.externalId }, reason: "no_tap", name: "Mia", intro: "Mia, the AI assistant" });
+  assert.deepEqual({ ...hits[0]!.body, occurredAt: 0 }, { event: "text.write", occurredAt: 0, lead: { id: l.externalId }, reason: "no_tap", name: "Mia", intro: "Mia" });
   const now = await fresh(l.id);
   assert.equal(now.firstReplyAt, null);
   assert.equal(now.status, "new");
@@ -513,4 +513,133 @@ test("an agent sends files: tied to one text, renamed for the customer, never na
   assert.deepEqual([shown[0]!.text, shown[0]!.files!.length, shown[1]!.text, shown[1]!.files], ["Yours", 2, "[Attached: hi.jpg]", undefined]);
   await add("old.pdf", "application/pdf", { createdAt: new Date(Date.now() - 2 * 86_400_000) });
   assert.deepEqual(await dropUnsentTextFiles(db, l.id), ["x/old.pdf"]);
+});
+
+// ───────────── follow-ups ─────────────
+
+const DAY = 86400;
+/** Every minute of the worker is too many for a test: look at each given moment (seconds after t0). */
+const chase = async (sec: number) => { const q = await queueFollowUps(db, at(sec)); await runAiTexts(db, { now: () => at(sec), send: site }); return q.queued; };
+/** The row is dated by the clock of the test, not of the database. */
+const quiet = { firstReplyAt: at(60), firstReplyChannel: "sms", lastStaffTextAt: at(60), status: "contacted" as const };
+const followOn = async () => {
+  await db.update(schema.leadSources).set({ aiMode: "on", aiBacklogBefore: null, aiSince: null }).where(eq(schema.leadSources.organizationId, ORG));
+  await db.update(schema.leadSettings).set({ aiFollowUpsSince: at(-DAY), aiTextsSince: at(-40 * DAY) }).where(eq(schema.leadSettings.organizationId, ORG));
+};
+/** Alone in the organisation: what a customer did on another lead counts here. */
+const only = async (over: Partial<typeof schema.leads.$inferInsert> = {}) => { await followOn(); await db.delete(schema.leads).where(eq(schema.leads.organizationId, ORG)); return newLead(over); };
+
+test("after an agent's quote she follows up at 1, 3, 7 … days, further and further apart, and ends after 80", async () => {
+  const l = await only(quiet);
+  const days: number[] = [];
+  for (let h = 1; h < 100 * 24; h += 1) if (await chase(h * 3600)) days.push(Math.round(h / 24));
+  assert.deepEqual(days, [1, 3, 7, 14, 21, 31, 45, 59, 80]);
+  const asked = hits.filter((h) => h.event === "text.write").map((h) => h.body);
+  assert.deepEqual(asked.map((b) => b.attempt), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual([asked[0]!.reason, asked[0]!.intro, asked[0]!.spokenTo], ["follow_up", "Mia", false]);
+  assert.equal(sends().length, 9);
+  assert.equal((await fresh(l.id)).status, "contacted");
+});
+
+test("a new text or an agent's text starts the wait again; an agent's planned follow-up comes first", async () => {
+  await only({ ...quiet, lastStaffTextAt: at(DAY) });
+  assert.equal(await chase(1.5 * DAY), 0);
+  assert.equal(await chase(2.05 * DAY), 1);
+  await only({ ...quiet, lastCustomerTextAt: at(5 * DAY), lastStaffTextAt: at(5 * DAY + 60) });
+  assert.equal(await chase(5.9 * DAY), 0);
+  assert.equal(await chase(6.05 * DAY), 1);
+  await only({ ...quiet, followUpAt: at(3 * DAY) });
+  assert.equal(await chase(2 * DAY), 0);
+  assert.equal(await chase(4.05 * DAY), 1);
+});
+
+test("no follow-up after a purchase, a stop, a no, Won, Lost, a wrong number, or with her off", async () => {
+  for (const over of [{ status: "won" }, { status: "lost" }, { aiPaused: true }, { kind: "checkout" }, { kind: "abandoned_checkout" }, { callOutcome: "wrong_number" }, { phone: null }, { test: true }] as Partial<Lead>[]) {
+    await only({ ...quiet, ...over });
+    assert.equal(await chase(1.05 * DAY), 0, JSON.stringify(over));
+  }
+  // bought: an order on any of the websites, or a sale in JD CRM
+  await only(quiet);
+  const order = await addLead({ kind: "checkout", sourceId: UET, receivedAt: at(3600), aiPaused: true });
+  assert.equal(await chase(1.05 * DAY), 0);
+  await db.update(schema.leads).set({ kind: "quote", deletedAt: at(0) }).where(eq(schema.leads.id, order.id));
+  assert.equal(await chase(1.05 * DAY), 1);
+  const sold = await only(quiet);
+  await db.delete(schema.leads).where(eq(schema.leads.id, order.id));
+  await db.insert(schema.leadSales).values({ organizationId: ORG, externalId: `s${run}`, leadId: sold.id, matchedBy: "phone", amount: "100", orderDay: "2026-12-29", soldAt: at(100) });
+  assert.equal(await chase(1.05 * DAY), 0);
+  await db.delete(schema.leadSales).where(eq(schema.leadSales.leadId, sold.id));
+
+  // she reads in the chat that they said stop: quiet, until they write again
+  const l = await only(quiet);
+  reply = () => ({ json: { ok: true, text: "", handOff: null, done: "stop" } });
+  assert.equal(await chase(1.05 * DAY), 1);
+  assert.equal(sends().length, 0);
+  assert.equal((await fresh(l.id)).aiDoneWhy, "stop");
+  assert.equal(await chase(9 * DAY), 0);
+  await addLead({ ...quiet, sourceId: UET, receivedAt: t0 });
+  assert.equal(await chase(9 * DAY), 0, "a stop counts for the customer's other requests too");
+  reply = normal;
+  await db.update(schema.leads).set({ lastCustomerTextAt: at(10 * DAY), lastStaffTextAt: at(10 * DAY + 60) }).where(eq(schema.leads.id, l.id));
+  assert.equal(await chase(11.05 * DAY), 1);
+});
+
+test("follow-ups keep to the daytime where the customer is, one per website at a time, and one per customer", async () => {
+  assert.equal(canTextAt(customerPlace("+13105550123", "90001"), new Date("2026-12-29T16:00:00Z")), false, "8 AM in Los Angeles");
+  assert.equal(canTextAt(customerPlace("+13105550123", "90001"), new Date("2026-12-29T18:30:00Z")), true);
+  assert.equal(canTextAt(customerPlace("+17175550123", "17331", "PA"), new Date("2027-01-03T18:00:00Z")), false, "no Sundays in Pennsylvania");
+  await only(quiet);
+  assert.equal(await chase(DAY + 10 * 3600), 0, "11 PM in Ohio");
+  assert.equal(await chase(DAY + 23 * 3600), 1);
+  // two customers on one website: three minutes apart
+  await only(quiet);
+  await addLead({ ...quiet, phone: "+16145550199" });
+  assert.equal(await chase(1.02 * DAY), 1);
+  assert.equal(await chase(1.02 * DAY + 60), 0);
+  assert.equal(await chase(1.02 * DAY + 240), 1);
+  // one customer on two websites: only where they asked last
+  await only(quiet);
+  await addLead({ ...quiet, sourceId: UET, receivedAt: at(30) });
+  assert.equal(await chase(1.02 * DAY), 1);
+  assert.equal(hits[0]!.site, "UET");
+});
+
+test("the website may put a follow-up off; an empty one isn't asked for every minute", async () => {
+  await only(quiet);
+  reply = () => ({ json: { ok: true, text: "", handOff: null, later: at(1.2 * DAY).toISOString() } });
+  assert.equal(await chase(1.02 * DAY), 1);
+  assert.equal(await chase(1.1 * DAY), 0);
+  reply = () => ({ json: { ok: true, text: "", handOff: null } });
+  assert.equal(await chase(1.21 * DAY), 1);
+  assert.equal(await chase(1.3 * DAY), 0);
+  reply = normal;
+  assert.equal(await chase(4.25 * DAY), 1);
+});
+
+test("she says she is an AI first only where the law wants it", async () => {
+  assert.deepEqual(["+12075550123", "+12015550123", "+13105550123", "+18005550123", "+16145550187"].map((p) => mustSayAi(customerPlace(p))), [true, true, true, true, false]);
+  assert.equal(mustSayAi(customerPlace(PHONE, "04101")), true, "an Ohio number with a Maine ZIP");
+  await only({ zip: "04101", state: "ME" });
+  await tick(31);
+  assert.equal(hits[0]!.body.intro, "Mia, the AI assistant");
+});
+
+test("someone who left checkout gets one text after 45 minutes, unless they ordered", async () => {
+  await only({ kind: "abandoned_checkout" });
+  await tick(40 * 60);
+  assert.equal(hits.length, 0);
+  await tick(46 * 60);
+  await tick(60 * 60);
+  assert.deepEqual(hits.map((h) => h.body.reason ?? h.event), ["left_checkout", "text.send"]);
+  await only({ kind: "abandoned_checkout" });
+  await addLead({ kind: "checkout", receivedAt: at(600) });
+  await tick(46 * 60);
+  assert.equal(hits.length, 0);
+  // Two tries at the checkout: one text, about the last one
+  await only({ kind: "abandoned_checkout" });
+  await addLead({ kind: "abandoned_checkout", receivedAt: at(1) });
+  await tick(50 * 60);
+  await addLead({ kind: "abandoned_checkout", receivedAt: at(3 * 3600) });
+  await tick(4 * 3600);
+  assert.equal(hits.filter((h) => h.event === "text.send").length, 1);
 });

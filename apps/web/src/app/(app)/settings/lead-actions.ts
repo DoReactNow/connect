@@ -79,6 +79,7 @@ export async function saveLeadSettings(form: FormData): Promise<Result> {
         callExtendMinutes: num("callExtendMinutes", 2, 60) || before.callExtendMinutes,
         callAlertMinutes: num("callAlertMinutes", 5, 240) || before.callAlertMinutes,
         aiTextsSince: form.get("aiTexts") === "on" ? (before.aiTextsSince ?? new Date()) : null,
+        aiFollowUpsSince: form.get("aiFollowUps") === "on" ? (before.aiFollowUpsSince ?? new Date()) : null,
         aiWaitSeconds: num("aiWaitSeconds", 15, 900) || before.aiWaitSeconds,
         aiTestPhones: [...new Set(typed.map((x) => normalizePhone(x)!))],
         updatedAt: new Date(),

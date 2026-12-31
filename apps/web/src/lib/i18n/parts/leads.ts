@@ -146,7 +146,7 @@ export const leadsEn = {
   tabs: { label: "Lead sections", texts: "Texts", details: "Details", needsYou: "Needs your answer" },
   text: {
     title: "Texts with this customer",
-    on: "{name} answers when nobody else does",
+    on: "{name} answers when nobody else does, and follows up",
     off: "{name} is off for this customer",
     pause: "Turn {name} off",
     resume: "Turn {name} on",

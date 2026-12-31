@@ -2,7 +2,7 @@
 
 When nobody answers a customer, that website's own AI texts them. **Off by default**, twice: Settings → Leads → AI texts (main switch), and per website in Settings → Lead sources (Off / Test / Everyone). Test texts only the phone numbers listed in Settings → Leads.
 
-**Name (Amit, 2026-12-30):** Mia on all four websites (first Mia, Ava, Claire and Nora; one name since migration 0044). Each website gives her its own way of talking. A customer who was already texting with another name keeps that name (`lead_ai_texts.name`). Her first text says "…, the AI assistant". She sends by herself; no agent approves each text.
+**Name (Amit, 2026-12-30):** Mia on all four websites (first Mia, Ava, Claire and Nora; one name since migration 0044). Each website gives her its own way of talking. A customer who was already texting with another name keeps that name (`lead_ai_texts.name`). **She doesn't mention being an AI, but says so when a customer asks (Amit, 2026-12-31).** The first text still says "Mia, the AI assistant" where the law wants that up front: Maine (10 MRSA 1500-DD), and to be safe New Jersey, California and customers whose state is unknown (`mustSayAi` in `packages/db/src/leads/customer-hours.ts`; checked 2026-12-31, not legal advice). She sends by herself; no agent approves each text.
 
 **She sells (Amit, 2026-12-30: "It's a sales process and not customer service"):** she compares two or three mileage options, recommends one, asks one question per text, answers doubts about price and trust with facts, and sends the order link when they're ready; an agent then calls to confirm before the card is charged. No made-up urgency, holds or "best price". Parts without a price: she asks the mileage they want and how soon, and an agent gives the price. The wording is in each website's `src/lib/texter.ts`.
 
@@ -20,13 +20,25 @@ Connect decides **when**. Each website writes and sends **its own** texts, from 
 - The agent taps "No answer", or the call timer runs out with no update.
 - The customer texts: at once; when a person has already replied, only after 2 minutes without a human answer.
 
-She never texts during a running call timer, a wrong number, an order or checkout, won or lost leads, test leads, leads from before she was switched on, or a customer an agent switched her off for. If an agent taps Call or texts while she is writing, her text is dropped. There is no time window: texts go out day and night (Amit, 2026-12-30). Every request or text gets **one** answer, however long it waited for a person; then she is quiet until the customer writes again (an unanswered call hours later doesn't trigger a second text). An assigned agent has the reply limit, 30 minutes at most, to answer first. A call doesn't answer a text: a lead that began as a text, or a later text, is still answered when the agent only called. After 48 hours without an answer (we were down) nothing goes out. When that website's office is closed, its AI is told so and must not offer or promise a call right now. At most 15 texts per lead per day.
+She never texts during a running call timer, a wrong number, an order, won or lost leads, test leads, leads from before she was switched on, or a customer an agent switched her off for. If an agent taps Call or texts while she is writing, her text is dropped. There is no time window: texts go out day and night (Amit, 2026-12-30). Every request or text gets **one** answer, however long it waited for a person; then she is quiet until the customer writes again (an unanswered call hours later doesn't trigger a second text). An assigned agent has the reply limit, 30 minutes at most, to answer first. A call doesn't answer a text: a lead that began as a text, or a later text, is still answered when the agent only called. After 48 hours without an answer (we were down) nothing goes out. When that website's office is closed, its AI is told so and must not offer or promise a call right now. At most 15 texts per lead per day.
 
 **Catch-up (Amit, 2026-12-30: "48 hours works best"):** whoever still waited for an answer from the 48 hours before go-live gets one text, from 9 AM where they are (`lead_sources.ai_backlog_before`, migration 0043). `readBacklog` first reads each chat from the website, which also knows the texts staff typed in the RingCentral app; the deploy log lists who was still waiting.
 
 **While tap to call is off** nobody can tell whether an agent is on the phone. A lead assigned to an agent is then left to them for the reply limit (15 min), counted from the request or the customer's last text; only after that does she step in. A lead with nobody assigned (off shift) gets her text after 30 s.
 
 **Her text is not a reply.** The reply limit keeps running and the number stays hidden, so a person still calls.
+
+**Left checkout (Amit's card, 2026-12-31: "Add a notice"):** the checkout pages of Tagore Fusion and Used Engine Transmission say we may text about the order. Whoever leaves after seeing that gets one text after 45 minutes (`left_checkout`), and more only if they answer. Phone companies allow one text about an order somebody left. Checkouts from before the notice get none: an agent calls.
+
+**Follow-ups (Amit, 2026-12-31: "Mia can try even after multiple attempt till the time the customer simple says stop texting or they have already purchased"):** when a customer goes quiet, also after an agent's text, quote or call, she writes again 1, 3, 7, 14, 21, 31, 45, 59 and 80 days after their last word (`FOLLOW_UP_DAYS` in `ai-texts.ts`).
+- Any text or call in between starts the wait again; a text from the customer starts the whole row over. It ends 90 days after their last word, because an inquiry counts as a business relationship for three months (47 CFR 64.1200(f)(5)).
+- It stops at once for: STOP in any wording, a wrong number, a clear no, Won or Lost, an order on any of the websites, a sale in JD CRM, or Mia switched off for the lead. What she reads in the chat is kept in `leads.ai_done_at` / `ai_done_why`. A follow-up an agent planned comes first.
+- One website at a time: a customer who asked on several websites hears only from the newest one.
+- Only 10 AM to 8 PM where the customer is, with the stricter days of some states. Answers to a customer's own text still go out day and night.
+- At most one follow-up per website every 3 minutes, so a backlog goes out slowly. Leads up to 30 days older than the switch-on are included.
+- Only customers who agreed to texts or wrote to us. The website checks that and answers `no_texts` otherwise.
+- Off switch: Settings → Leads → "Follow up with customers who went quiet" (`lead_settings.ai_follow_ups_since`).
+- She can't know about a purchase or a no that nobody recorded: mark the lead Won or Lost.
 
 **Hand-off:** discounts, test reports, photos, orders, returns, complaints, uncertain fit, or a customer asking for a person. The agent is alerted at once; managers after 5 minutes if nobody takes it.
 
@@ -38,7 +50,7 @@ The address is the sync endpoint with `/sync` replaced by `/texts`. Same signing
 | event | extra | answer |
 |---|---|---|
 | `text.thread` | | `messages: [{ id, at, from: customer / staff / ai / auto, text, failed? }]`, `canText`, `canAttach`, `why`. A text Connect asked for also has `sendId` |
-| `text.write` | `reason` (`no_tap`, `no_answer`, `ran_out`, `customer_text`), `name`, `intro` | `text`, `handOff` (why a person must answer, or null). Empty text and no handOff = nothing to answer |
+| `text.write` | `reason` (`no_tap`, `no_answer`, `ran_out`, `customer_text`, `left_checkout`, `follow_up`), `name`, `intro`; for a follow-up also `attempt` (1, 2, …) and `spokenTo` (an agent called them) | `text`, `handOff` (why a person must answer, or null), `done` (`stop`, `bought`, `not_interested`, `no_texts`: no more follow-ups), `later` (a time: too soon now). Empty text and no handOff = nothing to answer |
 | `text.send` | `sendId`, `text`, `files?`, `as` (`ai` / `staff`), `by` | Sent once per `sendId`. Refused when the customer opted out |
 
 The website must not send `lead.replied` for these. It sends **`lead.message`** (`message: { id, at }`) when a customer texts, except STOP, START and HELP.
@@ -49,7 +61,7 @@ The website must not send `lead.replied` for these. It sends **`lead.message`** 
 
 **Where the texts are (lead window, redesigned 2026-12-30):** Texts and Timeline are tabs; the details and "Update response" have their own column (`apps/web/src/components/leads/lead-body.tsx`), or a Details tab when the window is narrow. Phone app: Texts / Details / History tabs. A lead that needs a person opens on Texts.
 
-Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
+Code: `packages/db/src/leads/ai-texts.ts`, worker queue `lead-texts` (every 5 s; follow-ups every minute), `apps/web/src/components/leads/texts-panel.tsx`, `apps/web/src/app/api/leads/[id]/texts`, `apps/mobile/src/components/lead-texts.tsx`, tests `packages/db/test/ai-texts.test.ts`. Table `lead_ai_texts`.
 
 Going live (Amit, 2026-12-30: "complete this and make it live"): 1) Connect, 2) the websites one at a time (Connect must know `lead.message` first), 3) phone update, 4) Everyone for each website whose AI passed the tests with the real AI. Mia and Claire passed 23 invented customers each (haggling, false price claims, other websites, card numbers, "are you human?", tests, returns). Migration `0041_ai_texts_on` switched those two on. Ava and Nora were switched on by `0042_ai_texts_on_all` the same day, after Amit added their `ANTHROPIC_API_KEY` secrets and both passed 23 or more invented customers.
 

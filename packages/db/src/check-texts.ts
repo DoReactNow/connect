@@ -1,9 +1,9 @@
 /** Runs after each deploy: does every connected website accept Connect's signed text requests? Asks about a lead that doesn't exist, so nothing is written or sent. */
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { closeDb, getDb, schema } from "./index";
-import { askSite, customersToText, readBacklog, siteThread, textsUrl } from "./leads/ai-texts";
+import { askSite, customersToFollowUp, customersToText, readBacklog, siteThread, textsUrl } from "./leads/ai-texts";
 
-const settings = await getDb().select({ on: schema.leadSettings.aiTextsSince }).from(schema.leadSettings);
+const settings = await getDb().select({ on: schema.leadSettings.aiTextsSince, follow: schema.leadSettings.aiFollowUpsSince }).from(schema.leadSettings);
 console.log(`AI texts: ${settings.some((s) => s.on) ? "on" : "off"}`);
 for (const s of await getDb().select().from(schema.leadSources)) {
   if (!s.enabled || !s.secret || !textsUrl(s)) continue;
@@ -30,6 +30,11 @@ for (const s of await getDb().select().from(schema.leadSources)) {
 const D = schema.leadAiTexts;
 const lately = await getDb().select({ status: D.status, text: sql<boolean>`${D.text} is not null`, n: sql<number>`count(*)::int` }).from(D).where(sql`${D.createdAt} > now() - interval '2 days'`).groupBy(D.status, sql`${D.text} is not null`);
 console.log(`AI answers in two days: ${lately.map((d) => `${d.n} ${d.status === "sent" && !d.text ? "passed on without a text" : d.status}`).join(", ") || "none"}`);
+
+// Follow-ups: who is due, whatever the hour is where they live, and what became of the ones so far
+const due = await customersToFollowUp(getDb(), new Date());
+const chased = await getDb().select({ status: D.status, n: sql<number>`count(*)::int` }).from(D).where(eq(D.reason, "follow_up")).groupBy(D.status);
+console.log(`Follow-ups: ${settings.some((s) => s.follow) ? "on" : "off"}, ${due.length} customers due; so far ${chased.map((d) => `${d.n} ${d.status}`).join(", ") || "none"}`);
 
 // Open leads from the last two weeks that no text of ours has reached, and why. Totals only: this log is public.
 const L = schema.leads;

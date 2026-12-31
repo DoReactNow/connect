@@ -11,3 +11,4 @@ export * from "./sales";
 export * from "./calls";
 export * from "./ai-texts";
 export * from "./text-files";
+export * from "./customer-hours";

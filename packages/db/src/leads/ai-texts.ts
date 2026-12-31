@@ -19,6 +19,7 @@ import {
   addEvent, adminIds, assignLead, createNotification, dropAiText, getLeadForUpdate, getLeadSettings, leadLabel, leadSummary, leadUrl, markReplied, missRecipients,
   newEffects, setStatusFromConnect, type DbLike, type Effects, type Lead, type LeadSource,
 } from "./core";
+import { canTextAt, customerPlace, mustSayAi } from "./customer-hours";
 import { signedHeaders } from "./signing";
 import type { OutgoingFile } from "./text-files";
 
@@ -27,8 +28,10 @@ type Actor = { userId: string; label: string };
 /** A message the person sees. */
 export class TextError extends Error {}
 
-/** She starts a chat for these. Orders and checkouts go straight to a person. */
-export const AI_KINDS = ["quote", "price_text", "inbound_text", "other"] as const;
+/** She starts a chat for these. A placed order ("checkout") goes straight to a person; for "abandoned_checkout" see CHECKOUT_MINUTES. */
+export const AI_KINDS = ["quote", "price_text", "inbound_text", "other", "order_request"] as const;
+/** The website reports a checkout as soon as the phone number is typed. This long without an order means they left (and a placed order takes the lead away). */
+const CHECKOUT_MINUTES = 45;
 export const MAX_TEXT = 1000;
 /** After a person has replied, she only answers a new customer text when nobody else has within this time. */
 const PERSON_FIRST_SECONDS = 120;
@@ -127,6 +130,11 @@ async function requestText(db: DbLike, lead: Pick<Lead, "id" | "organizationId">
   return rows.length > 0;
 }
 
+const askedSql = sql`greatest(${schema.leads.receivedAt}, ${schema.leads.lastCustomerTextAt})`;
+/** This customer has bought: an order on the website, a lead marked Won, or a sale in JD CRM. Any of our websites counts: nobody should be sold a part they have. */
+const bought = sql`exists (select 1 from leads b where b.organization_id = ${schema.leads.organizationId} and b.phone = ${schema.leads.phone} and b.deleted_at is null and b.received_at > ${schema.leads.receivedAt} - interval '1 day'
+  and (b.status = 'won' or b.kind = 'checkout' or exists (select 1 from lead_sales s where s.lead_id = b.id)))`;
+
 /** Which customers need a text at this moment. */
 export function customersToText(tx: DbLike, now: Date) {
   const at = sql`${now.toISOString()}::timestamptz`;
@@ -144,6 +152,9 @@ export function customersToText(tx: DbLike, now: Date) {
   // A call doesn't answer a text (Amit, 2026-12-30), so a lead that began as a text is answered too when it was only called.
   // A person already works with them: that person gets two minutes to answer first
   const wait = sql`case when ${agentsOwn} then ${limit} else make_interval(secs => case when ${L.firstReplyAt} is null then 0 else ${PERSON_FIRST_SECONDS} end) end`;
+  const newest = sql`not exists (select 1 from leads n where n.source_id = ${L.sourceId} and n.phone = ${L.phone} and n.received_at > ${L.receivedAt} and n.deleted_at is null and not n.test)`;
+  // Phone companies allow one text about an order somebody left, so not again for a second try or a second lead of theirs
+  const heard = sql`exists (select 1 from leads n join lead_ai_texts d on d.lead_id = n.id where n.organization_id = ${L.organizationId} and n.phone = ${L.phone} and n.id <> ${L.id} and d.created_at > ${L.receivedAt} - interval '7 days' and d.status <> 'dropped')`;
   const reason = sql<schema.AiTextReason | null>`case
     when ${onCall} then null
     when ${L.lastCustomerTextAt} >= ${from} and ${L.lastCustomerTextAt} + ${wait} <= ${at} and not ${personTexted} and ${noneSince(L.lastCustomerTextAt)} then 'customer_text'
@@ -154,14 +165,14 @@ export function customersToText(tx: DbLike, now: Date) {
     when ${L.callDueAt} <= ${at} and ${unanswered} and ${noneSince(L.callDueAt)} then 'ran_out'
     when ${agentsOwn} and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + ${limit} <= ${at} and ${noneSince(L.receivedAt)} then 'ran_out'
     when not ${agentsOwn} and ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
+    when ${L.kind} = 'abandoned_checkout' and ${L.callStartedAt} is null and ${L.receivedAt} + make_interval(mins => ${CHECKOUT_MINUTES}::int) <= ${at} and ${noneSince(L.receivedAt)} and ${newest} and not ${heard} and not ${bought} then 'left_checkout'
     end`;
-  const asked = sql`greatest(${L.receivedAt}, ${L.lastCustomerTextAt})`;
+  const asked = askedSql;
   const hours = sql`make_interval(hours => ${ANSWER_WITHIN_HOURS})`;
   // The catch-up: messages from the two days before this was switched on. Not at night, and once for a customer who asked
   // more than once. Where the customer is unknown, it waits until it is 9 AM on the west coast.
   const backlog = sql`coalesce(${asked} < ${W.aiBacklogBefore}, false)`;
   const daytime = sql`extract(hour from ${at} at time zone coalesce(${L.customerTimezone}, 'America/Los_Angeles')) between 9 and 19`;
-  const newest = sql`not exists (select 1 from leads n where n.source_id = ${L.sourceId} and n.phone = ${L.phone} and n.received_at > ${L.receivedAt} and n.deleted_at is null and not n.test)`;
   return tx
     .select({ id: L.id, organizationId: L.organizationId, sourceId: L.sourceId, number: L.number, backlog: sql<boolean>`${backlog}`, reason })
     .from(L)
@@ -179,6 +190,76 @@ export function customersToText(tx: DbLike, now: Date) {
     .orderBy(asc(L.receivedAt));
 }
 
+// ───────────── follow-ups (2026-12-31) ─────────────
+
+/**
+ * Amit: "only 10-20% buy on the first call, rest takes weeks", so she keeps in touch until the customer buys or says stop,
+ * also after an agent's quote. Days of quiet before each one: 1, 3, 7, 14, 21, 31, 45, 59 and 80 days after they last
+ * wrote. Any text or call in between, hers or an agent's, starts the wait again. It ends three months after the customer's
+ * last word: that is how long an inquiry counts as a business relationship (47 CFR 64.1200(f)(5)). A new text starts over.
+ */
+export const FOLLOW_UP_DAYS = [1, 2, 4, 7, 7, 10, 14, 14, 21];
+const FOLLOW_UP_WITHIN_DAYS = 90;
+/** Customers from before this was switched on are followed up too, back to here. */
+const FOLLOW_UP_BACK_DAYS = 30;
+/** One website's number sends a follow-up at most this often, so many due at once go out spread over the day. */
+const FOLLOW_UP_EVERY_MINUTES = 3;
+
+/** Who has gone quiet and is due, in any place at any hour; queueFollowUps then looks at the clock where they are. */
+export function customersToFollowUp(tx: DbLike, now: Date) {
+  const at = sql`${now.toISOString()}::timestamptz`;
+  const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
+  const sentTo = sql`from lead_ai_texts d where d.lead_id = ${L.id} and d.status = 'sent' and d.text is not null`;
+  const count = sql<number>`(select count(*)::int ${sentTo} and d.reason = 'follow_up' and d.created_at >= ${askedSql})`;
+  const touched = sql`greatest(${askedSql}, ${L.lastStaffTextAt}, ${L.firstReplyAt}, ${L.callStartedAt}, (select max(d.created_at) ${sentTo}))`;
+  const gap = sql`make_interval(days => (array[${sql.raw(FOLLOW_UP_DAYS.join(","))}]::int[])[${count} + 1])`;
+  // Someone who asked on more than one of our websites, or twice, hears from one of them only: where they wrote last
+  const newest = sql`not exists (select 1 from leads n where n.organization_id = ${L.organizationId} and n.phone = ${L.phone} and n.id <> ${L.id} and n.deleted_at is null and not n.test
+    and (greatest(n.received_at, n.last_customer_text_at), n.id) > (${askedSql}, ${L.id}))`;
+  const saidStop = sql`exists (select 1 from leads n where n.organization_id = ${L.organizationId} and n.phone = ${L.phone} and n.ai_done_why = 'stop' and n.ai_done_at >= ${askedSql})`;
+  return tx
+    .select({ id: L.id, organizationId: L.organizationId, sourceId: L.sourceId, number: L.number, phone: L.phone, zip: L.zip, state: L.state, count })
+    .from(L)
+    .innerJoin(S, eq(S.organizationId, L.organizationId))
+    .innerJoin(W, eq(W.id, L.sourceId))
+    .where(
+      and(
+        sql`${S.aiTextsSince} is not null and ${S.aiFollowUpsSince} is not null`, eq(W.enabled, true), eq(L.aiPaused, false), isNull(L.deletedAt), eq(L.test, false), sql`${L.phone} is not null`,
+        or(eq(W.aiMode, "on"), and(eq(W.aiMode, "test"), sql`${L.phone} = any(${S.aiTestPhones})`)),
+        sql`${L.status} not in ('won', 'lost') and ${L.kind} <> 'checkout'`,
+        // Phone companies allow one text about a checkout somebody left; more only once they have answered
+        sql`(${L.kind} <> 'abandoned_checkout' or ${L.lastCustomerTextAt} is not null)`,
+        sql`coalesce(${L.callOutcome}, '') <> 'wrong_number'`,
+        sql`${askedSql} > ${at} - make_interval(days => ${FOLLOW_UP_WITHIN_DAYS}::int) and ${askedSql} > ${S.aiFollowUpsSince} - make_interval(days => ${FOLLOW_UP_BACK_DAYS}::int)`,
+        sql`${count} < ${FOLLOW_UP_DAYS.length}::int and ${touched} + ${gap} <= ${at}`,
+        sql`(${L.aiDoneAt} is null or ${L.lastCustomerTextAt} > ${L.aiDoneAt})`,
+        sql`(${L.aiNotBefore} is null or ${L.aiNotBefore} <= ${at}) and (${L.callDueAt} is null or ${L.callDueAt} <= ${at})`,
+        sql`(${L.followUpAt} is null or ${L.followUpAt} < ${at} - interval '1 day')`, // an agent has planned to contact them
+        // Being written right now, or it failed today
+        sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and (d.status in ('requested', 'writing', 'sending') or (d.status in ('failed', 'dropped') and d.reason = 'follow_up' and d.created_at > ${at} - interval '6 hours')))`,
+        newest, sql`not ${saidStop}`, sql`not ${bought}`,
+      ),
+    )
+    .orderBy(desc(askedSql));
+}
+
+/** Worker, every minute: the next customer of each website who may be texted now where they are. */
+export async function queueFollowUps(db: Db, now = new Date()): Promise<{ queued: number }> {
+  let queued = 0;
+  await db.transaction(async (tx) => {
+    const D = schema.leadAiTexts;
+    const due = await customersToFollowUp(tx, now);
+    if (!due.length) return;
+    const busy = new Set((await tx.selectDistinct({ id: schema.leads.sourceId }).from(D).innerJoin(schema.leads, eq(schema.leads.id, D.leadId)).where(and(eq(D.reason, "follow_up"), sql`${D.createdAt} > ${now.toISOString()}::timestamptz - make_interval(mins => ${FOLLOW_UP_EVERY_MINUTES}::int)`))).map((x) => x.id));
+    for (const l of due) {
+      if (busy.has(l.sourceId) || !canTextAt(customerPlace(l.phone!, l.zip, l.state), now)) continue;
+      const [free] = await tx.select({ id: schema.leads.id }).from(schema.leads).where(eq(schema.leads.id, l.id)).for("update", { skipLocked: true });
+      if (free && (await requestText(tx, l, "follow_up", now))) { queued++; busy.add(l.sourceId); }
+    }
+  });
+  return { queued };
+}
+
 /** Worker, every few seconds: puts them on the list. */
 export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & { queued: number }> {
   const fx = newEffects();
@@ -192,7 +273,9 @@ export async function queueAiTexts(db: Db, now = new Date()): Promise<Effects & 
 
 // ───────────── writing and sending ─────────────
 
-type Written = { text: string; handOff: string | null };
+type Written = { text: string; handOff: string | null; done: string | null; later: Date | null };
+/** What the website can say about a customer she shouldn't follow up any more. */
+const DONE = ["stop", "bought", "not_interested", "no_texts"];
 
 /** Worker: each waiting text is written by that lead's own website, checked, and sent from that website's number. */
 export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePost; limit?: number } = {}): Promise<Effects & { sent: number; failed: number }> {
@@ -220,25 +303,30 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const [saved] = await tx.update(D).set({ status: again ? (d.status === "sending" ? "sending" : "requested") : "failed", error: error.slice(0, 300) }).where(and(eq(D.id, d.id), eq(D.attempts, d.attempts), inArray(D.status, ["writing", "sending"]))).returning();
           if (!saved || saved.status !== "failed" || !fresh) return;
           failed++;
-          await tellAgent(tx, fx, fresh, `Customer waiting · ${leadLabel(fresh)}`, `${leadSummary(fresh)}. ${name} couldn't text them. Please contact them.`);
+          if (d.reason !== "follow_up") await tellAgent(tx, fx, fresh, `Customer waiting · ${leadLabel(fresh)}`, `${leadSummary(fresh)}. ${name} couldn't text them. Please contact them.`);
           if (error.startsWith("AI key")) await tellOwnersKeyIsDead(tx, fx, source, d.id, error, name, now);
           fx.changed.push({ orgId: d.organizationId, leadId: lead.id });
         });
       };
 
       const late = "Too long since the customer wrote, so it was not sent";
-      if (tooLate(lead, now)) return await giveUp(late, true); // also one that kept failing, or waited while we were down
+      const following = d.reason === "follow_up";
+      const place = customerPlace(lead.phone ?? "", lead.zip, lead.state);
+      if (following ? !canTextAt(place, now) : tooLate(lead, now)) return await giveUp(following ? "Outside the hours for follow-ups where they are" : late, true); // also one that kept failing, or waited while we were down
       // Half sent when we stopped, and a person has texted them since
       if (d.status === "sending" && lead.lastStaffTextAt && lead.lastStaffTextAt >= d.createdAt) return void (await db.update(D).set({ status: "dropped" }).where(and(eq(D.id, d.id), eq(D.attempts, d.attempts))));
 
       let w: Written;
-      if (d.status === "sending") w = { text: d.text ?? "", handOff: d.handOff };
+      if (d.status === "sending") w = { text: d.text ?? "", handOff: d.handOff, done: null, later: null };
       else {
         try {
           const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(D).where(and(eq(D.leadId, lead.id), eq(D.status, "sent"), sql`${D.createdAt} > ${now.toISOString()}::timestamptz - interval '1 day'`));
           if (n >= MAX_AI_TEXTS_PER_DAY) return await giveUp("Too many texts in one day", true);
-          const a = await askSite(source, lead, "text.write", { reason: d.reason, name, intro: `${name}, the AI assistant` }, { timeoutMs: 90_000, send: opts.send });
-          w = { text: typeof a.text === "string" ? a.text.trim().slice(0, MAX_TEXT) : "", handOff: typeof a.handOff === "string" && a.handOff.trim() ? a.handOff.trim().slice(0, 300) : null };
+          // She doesn't bring up that she's an AI (Amit, 2026-12-31), except where the law wants it said first
+          const intro = mustSayAi(place) ? `${name}, the AI assistant` : name;
+          const extra = following ? await followUpFacts(db, lead) : {};
+          const a = await askSite(source, lead, "text.write", { reason: d.reason, name, intro, ...extra }, { timeoutMs: 90_000, send: opts.send });
+          w = { text: typeof a.text === "string" ? a.text.trim().slice(0, MAX_TEXT) : "", handOff: typeof a.handOff === "string" && a.handOff.trim() ? a.handOff.trim().slice(0, 300) : null, done: DONE.includes(a.done as string) ? (a.done as string) : null, later: typeof a.later === "string" && !isNaN(Date.parse(a.later)) ? new Date(a.later) : null };
         } catch (e) {
           return await giveUp((e as Error).message, e instanceof TextError);
         }
@@ -252,9 +340,12 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const settings = fresh && (await getLeadSettings(tx, fresh.organizationId));
           const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
           const at = clock();
-          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && !tooLate(fresh, at);
+          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && (following ? !!settings.aiFollowUpsSince : !tooLate(fresh, at));
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
           const [saved] = await tx.update(D).set({ status, name, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
+          // A follow-up she didn't write, without a reason: look again in a few days, not every minute
+          if (following && !w.text && !w.done) w.later ??= new Date(at.getTime() + 3 * 86400_000);
+          if (saved && status !== "dropped" && (w.done || w.later)) await tx.update(schema.leads).set({ ...(w.done ? { aiDoneAt: at, aiDoneWhy: w.done } : {}), ...(w.later ? { aiNotBefore: w.later } : {}) }).where(eq(schema.leads.id, lead.id));
           if (saved && status === "sent") await handOver(tx, fx, fresh!, w.handOff!);
           return Boolean(saved) && status === "sending";
         });
@@ -280,6 +371,14 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
     }),
   );
   return { ...fx, sent, failed };
+}
+
+/** Which follow-up this is since they last wrote, and whether an agent has been in touch. The website knows the chat itself. */
+async function followUpFacts(db: DbLike, lead: Lead) {
+  const D = schema.leadAiTexts;
+  const asked = new Date(askedAt(lead));
+  const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)::int` }).from(D).where(and(eq(D.leadId, lead.id), eq(D.reason, "follow_up"), eq(D.status, "sent"), sql`${D.text} is not null and ${D.createdAt} >= ${asked.toISOString()}::timestamptz`));
+  return { attempt: n + 1, spokenTo: lead.firstReplyChannel === "call" || lead.callOutcome === "spoke" };
 }
 
 /** Her name for this customer: the one she used in the last 30 days (then she introduces herself again), or the website's. */

@@ -103,6 +103,7 @@ export const leadSettings = pgTable("lead_settings", {
   // AI texts (2026-12-30, Amit): the main switch; each website has its own mode too. null = off everywhere
   aiTextsSince: ts("ai_texts_since"),
   aiWaitSeconds: integer("ai_wait_seconds").notNull().default(30), // nobody tapped Call by then: she texts
+  aiFollowUpsSince: ts("ai_follow_ups_since"), // follow-ups to customers who went quiet; null = off
   aiTestPhones: text("ai_test_phones").array().notNull().default(sql`'{}'::text[]`),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
@@ -157,6 +158,10 @@ export const leads = pgTable(
     lastCustomerTextAt: ts("last_customer_text_at"), // the customer's newest text, as told by the website
     lastStaffTextAt: ts("last_staff_text_at"),
     aiPaused: boolean("ai_paused").notNull().default(false), // an agent switched the AI off for this customer
+    // Her follow-ups (2026-12-31): over until the customer writes again, and why ("stop", "bought", "not_interested", "no_texts")
+    aiDoneAt: ts("ai_done_at"),
+    aiDoneWhy: text("ai_done_why"),
+    aiNotBefore: ts("ai_not_before"), // the website says another text went out a moment ago
     followUpAt: ts("follow_up_at"),
     followUpNotifiedAt: ts("follow_up_notified_at"),
     test: boolean("test").notNull().default(false),
@@ -359,8 +364,8 @@ export const leadCalls = pgTable(
 
 // ───────────── AI texts (2026-12-30, Amit: no customer left waiting) ─────────────
 
-/** Why she texts: nobody tapped Call in time, no answer, the call timer ran out, or the customer texted. */
-export const AI_TEXT_REASONS = ["no_tap", "no_answer", "ran_out", "customer_text"] as const;
+/** Why she texts: nobody tapped Call in time, no answer, the call timer ran out, the customer texted, they left checkout without ordering, or they went quiet. */
+export const AI_TEXT_REASONS = ["no_tap", "no_answer", "ran_out", "customer_text", "left_checkout", "follow_up"] as const;
 export type AiTextReason = (typeof AI_TEXT_REASONS)[number];
 /** requested → writing → sending → sent. "dropped": a person took over or something newer replaced it. "nothing": nothing to answer. */
 export const AI_TEXT_STATUSES = ["requested", "writing", "sending", "sent", "dropped", "nothing", "failed"] as const;

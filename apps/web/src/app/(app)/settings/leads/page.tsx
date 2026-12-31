@@ -65,6 +65,8 @@ export default async function LeadSettingsPage() {
           <legend className={h}>AI texts</legend>
           <label className={label}><input className={box} type="checkbox" name="aiTexts" defaultChecked={Boolean(s.aiTextsSince)} />Let each website’s AI text customers nobody has answered</label>
           <p className="text-[13px] text-text2">She texts when nobody taps Call customer in time, when a call isn’t answered, and when the customer texts back. While tap to call is off, she can’t tell if an agent is on the phone, so she leaves an agent’s lead alone until the reply limit has passed; leads with nobody assigned get a text right away. Discounts, test reports and orders go to the agent. Choose the websites in <a href="/settings/lead-sources" className="font-semibold text-brand-text">Lead sources</a>.</p>
+          <label className={label}><input className={box} type="checkbox" name="aiFollowUps" defaultChecked={Boolean(s.aiFollowUpsSince)} />Follow up with customers who went quiet</label>
+          <p className="text-[13px] text-text2">Also after an agent’s text or quote: 1, 3, 7, 14, 21, 31, 45, 59 and 80 days after the customer last wrote, in the daytime where they are. It ends when they buy, say stop or no, or the lead is Won or Lost, and starts over when they write again. To stop it for one customer, turn her off on the lead’s Texts tab.</p>
           <label className="flex flex-wrap items-center gap-2 text-[14px]">
             Text a new lead after
             <input type="number" name="aiWaitSeconds" min={15} max={900} defaultValue={s.aiWaitSeconds} className={`${fieldBase} h-9 w-[80px]`} />

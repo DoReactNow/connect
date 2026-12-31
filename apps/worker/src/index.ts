@@ -14,7 +14,7 @@ import { runDailyDigests } from "@connect/db/home/digest";
 import { getDb, schema } from "@connect/db";
 import { eraseOverdueDeletions } from "@connect/db/people";
 import { installServerErrorReporting, pruneClientErrors } from "@connect/db/client-errors";
-import { buildSyncRequest, escalateHandOffs, processCallTimers, processDueLeads, processFollowUps, processReplyWarnings, queueAiTexts, recordSyncResult, runAiTexts, signedHeaders, type Effects } from "@connect/db/leads";
+import { buildSyncRequest, escalateHandOffs, processCallTimers, processDueLeads, processFollowUps, processReplyWarnings, queueAiTexts, queueFollowUps, recordSyncResult, runAiTexts, signedHeaders, type Effects } from "@connect/db/leads";
 import { deliverNotification, type DeliverDeps, type ExpoPushTicket } from "./deliver";
 import { emailFrom, escapeHtml, renderEmail } from "@connect/shared/email";
 import { publicRequest, type PublicResponse } from "@connect/shared/net";
@@ -170,7 +170,8 @@ void leadsQueue.upsertJobScheduler("lead-call-timers", { every: 10_000 }, { name
 const textsQueue = new Queue(QueueName.LeadTexts, { connection });
 const textsWorker = new Worker(
   QueueName.LeadTexts,
-  async () => {
+  async (job) => {
+    if (job.name === "follow-ups") return queueFollowUps(db);
     await runEffects(await queueAiTexts(db));
     await runEffects(await escalateHandOffs(db));
     const r = await runAiTexts(db);
@@ -182,6 +183,7 @@ const textsWorker = new Worker(
 );
 textsWorker.on("failed", (_job, err) => logError("worker", "AI texts run failed", err));
 void textsQueue.upsertJobScheduler("ai-texts", { every: 5_000 }, { name: "run", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
+void textsQueue.upsertJobScheduler("follow-ups", { every: 60_000 }, { name: "follow-ups", data: {}, opts: { removeOnComplete: 10, removeOnFail: 50 } });
 
 // ---------- Chat: link previews + "missed mentions" emails ----------
 const chatQueue = new Queue(QueueName.Chat, { connection });
