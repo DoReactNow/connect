@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, Pressable, TextInput, View } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
@@ -28,7 +29,7 @@ const isPhoto = (f: Attached) => f.mime.startsWith("image/");
  */
 export function useLeadTexts(leadId: string, texts: LeadTexts | null | undefined, onChanged: () => Promise<unknown>) {
   const t = useT();
-  const { data, refresh, error } = useApi<{ messages: Msg[]; canText: boolean; canAttach?: boolean; why: string | null }>(texts ? `/api/leads/${leadId}/texts` : null);
+  const { data, refresh, error } = useApi<{ messages: Msg[]; canText: boolean; canAttach?: boolean; why: string | null }>(texts ? `/api/leads/${leadId}/texts?pictures=1` : null);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attached[]>([]);
   const [adding, setAdding] = useState(false);
@@ -101,6 +102,10 @@ export function LeadTextsList({ chat, texts, canEdit, fmt }: { chat: Chat; texts
   const { data, error, refresh, busy } = chat;
   const who = (m: Msg) => (m.from === "customer" ? t("leads.customer") : m.from === "ai" ? `${texts.name} (AI)` : m.from === "auto" ? t("lead.text.auto") : t("lead.text.staff"));
   const messages = data?.messages ?? [];
+  const open = (m: Msg, f: Attached) => {
+    const photos = m.files!.filter(isPhoto);
+    router.push({ pathname: "/image-viewer", params: { lead: chat.leadId, ids: photos.map((x) => x.id).join(","), start: String(photos.indexOf(f)) } });
+  };
   const shown = all ? messages : messages.slice(-12);
   return (
     <View style={{ gap: 12, paddingTop: 12 }}>
@@ -114,14 +119,19 @@ export function LeadTextsList({ chat, texts, canEdit, fmt }: { chat: Chat; texts
       {shown.map((m) => {
         const customer = m.from === "customer";
         const staff = m.from === "staff";
+        const name = (f: Attached) => (customer ? t(isPhoto(f) ? "lead.text.theirPicture" : "lead.text.theirFile") : f.name);
         return (
           <View key={m.id} style={{ alignSelf: customer ? "flex-start" : "flex-end", maxWidth: "86%", gap: 3 }}>
             {m.files?.map((f) => (
-              <View key={f.id} style={{ alignSelf: "flex-end" }}>
-                {isPhoto(f) ? <AuthedImage path={`/api/leads/${chat.leadId}/texts/files/${f.id}`} width={200} height={200} radius={16} label={f.name} /> : (
+              <View key={f.id} style={{ alignSelf: customer ? "flex-start" : "flex-end" }}>
+                {isPhoto(f) ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel={name(f)} onPress={() => open(m, f)}>
+                    <AuthedImage path={`/api/leads/${chat.leadId}/texts/files/${f.id}`} width={200} height={200} radius={16} label={name(f)} />
+                  </Pressable>
+                ) : (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingHorizontal: 13, paddingVertical: 9 }}>
                     <Icon name="file" size={18} color={c.muted} />
-                    <T size={14} weight="700" style={{ flexShrink: 1 }}>{f.name}</T>
+                    <T size={14} weight="700" style={{ flexShrink: 1 }}>{name(f)}</T>
                   </View>
                 )}
               </View>

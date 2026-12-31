@@ -60,7 +60,7 @@ Events:
 | `lead.created` | a new lead row is created (every form, checkout, draft, inbound text that creates a lead) | — |
 | `lead.updated` | the **site** changed status, assignee or follow-up (site staff, Stripe "won", automatic rules) | — (send the full current `lead`) |
 | `lead.replied` | a **staff** member replied for the first time or again: a staff SMS sent from the site, or "logged call" | `"reply": { "at": ISO, "by": "Ravi", "channel": "sms" \| "call" }` |
-| `lead.message` | the **customer** sent a text (not STOP, START or HELP) | `"message": { "id": "…", "at": ISO }` (never the text itself; see `docs/AI_TEXTS.md`) |
+| `lead.message` | the **customer** sent a text (not STOP, START or HELP) | `"message": { "id": "…", "at": ISO, "pictures"?: 2 }` (never the text itself; see `docs/AI_TEXTS.md`) |
 | `lead.deleted` | the site deleted the lead row (e.g. abandoned-checkout draft removed after an order) | only `lead.id` is required |
 
 A lead deleted in Connect (owners and admins: lead → … → Delete lead) stays deleted: later events for it are answered `200` and

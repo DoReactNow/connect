@@ -878,6 +878,8 @@ export const en = {
       loading: "Loading texts…",
       write: "Text this customer",
       attach: "Attach a photo or PDF",
+      theirPicture: "Picture from the customer",
+      theirFile: "File from the customer. Open it on the computer.",
       writeWithFile: "Say what it is, e.g. price and mileage",
       fileRemove: "Remove {name}",
       send: "Send",

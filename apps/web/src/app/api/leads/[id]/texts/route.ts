@@ -1,12 +1,15 @@
 import { schema, withOrg } from "@connect/db";
-import { canSeeLead, hidePhonesIn, maskLead, siteThread, textsInfo, withTextFiles, type Lead } from "@connect/db/leads";
+import { canSeeLead, hidePhonesIn, maskLead, siteThread, textsInfo, withCustomerPictures, withTextFiles, type Lead } from "@connect/db/leads";
 import { eq } from "drizzle-orm";
 import { apiLeads } from "@/lib/mobile";
 
 export const dynamic = "force-dynamic";
 
-/** The text chat of one lead, read live from the website it came from (docs/AI_TEXTS.md). Only files staff sent are stored here. */
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+/**
+ * The text chat of one lead, read live from the website it came from (docs/AI_TEXTS.md). Only files staff sent are stored here.
+ * `?pictures=1`: the caller can show a customer's pictures. A phone app from before that gets the line "[Picture from the customer]".
+ */
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const a = await apiLeads();
   if (a instanceof Response) return a;
   const { id } = await ctx.params;
@@ -21,6 +24,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const chat = await siteThread(found.source, found.lead);
     const thread = { ...chat, messages: await withOrg(a.orgId, (tx) => withTextFiles(tx, found.lead.id, chat.messages)) };
+    if (new URL(req.url).searchParams.get("pictures") === "1") thread.messages = withCustomerPictures(thread.messages);
     const m = maskLead(a.scope, found.lead);
     return Response.json(m.tapHidden || m.masked ? hidePhonesIn(thread) : thread);
   } catch {

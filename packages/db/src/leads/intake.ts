@@ -294,7 +294,7 @@ export async function handleSiteEvent(db: Db, source: LeadSource, payload: unkno
     if (existing && (event === "lead.created" || event === "lead.updated")) current = await applySiteUpdate(tx, fx, source, existing, c, occurredAt);
 
     if (event === "lead.message") {
-      current = await customerTexted(tx, fx, current, { at: textedAt > now ? now : textedAt });
+      current = await customerTexted(tx, fx, current, { at: textedAt > now ? now : textedAt, pictures: typeof m.pictures === "number" && m.pictures > 0 ? Math.min(m.pictures, 10) : 0 });
     }
 
     if (event === "lead.replied") {

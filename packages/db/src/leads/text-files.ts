@@ -50,6 +50,24 @@ export async function withTextFiles<M extends SiteMessage>(db: DbLike, leadId: s
   });
 }
 
+const PICTURE_LINE = /\n?\[(?:\d+ )?(picture|file)s? from the customer\]$/i;
+/** The id of the nth picture in a customer's text: the website keeps it, not us. */
+export const pictureId = (messageId: string, n: number) => `in-${messageId}-${n}`;
+export function readPictureId(id: string): { message: string; n: number } | null {
+  const m = /^in-([\w-]{1,64})-(\d)$/.exec(id);
+  return m ? { message: m[1]!, n: Number(m[2]) } : null;
+}
+/** The customer's own pictures in place of the "[Picture from the customer]" line. What kind of image it is shows only once it is opened. */
+export function withCustomerPictures<M extends SiteMessage & { files?: ShownFile[] }>(messages: M[]): (M & { files?: ShownFile[] })[] {
+  return messages.map((m) => {
+    const line = m.from === "customer" && m.pictures ? PICTURE_LINE.exec(m.text) : null;
+    if (!line) return m;
+    const image = line[1]!.toLowerCase() === "picture";
+    const files = Array.from({ length: Math.min(m.pictures!, 10) }, (_, n) => ({ id: pictureId(m.id, n), name: image ? "Picture" : "File", mime: image ? "image/jpeg" : "application/octet-stream" }));
+    return { ...m, text: m.text.replace(PICTURE_LINE, ""), files };
+  });
+}
+
 /** Files somebody added a day ago and never sent. Returns their storage keys, to delete the files too. */
 export async function dropUnsentTextFiles(db: DbLike, leadId: string, now = new Date()): Promise<string[]> {
   const rows = await db.delete(F).where(and(eq(F.leadId, leadId), isNull(F.sentAt), isNull(F.sendId), lt(F.createdAt, new Date(now.getTime() - 86_400_000)))).returning({ key: F.storageKey });

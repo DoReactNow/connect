@@ -43,12 +43,12 @@ const MAX_ATTEMPTS = 3;
 
 // ───────────── talking to the website ─────────────
 
-export type SiteMessage = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean; /** set for texts Connect asked for */ sendId?: string };
+export type SiteMessage = { id: string; at: string; from: "customer" | "staff" | "ai" | "auto"; text: string; failed?: boolean; /** set for texts Connect asked for */ sendId?: string; /** how many pictures the customer sent with it */ pictures?: number };
 type SiteAnswer = Record<string, unknown> & { ok?: boolean; error?: string };
-export type SitePost = (url: string, init: { headers: Record<string, string>; body: string; timeoutMs: number }) => Promise<{ status: number; text: string }>;
+export type SitePost = (url: string, init: { headers: Record<string, string>; body: string; timeoutMs: number; maxBytes?: number }) => Promise<{ status: number; text: string }>;
 
 const post: SitePost = async (url, init) => {
-  const res = await publicRequest(url, { method: "POST", headers: init.headers, body: init.body, timeoutMs: init.timeoutMs, maxResponseBytes: 1024 * 1024, allowPrivate: process.env.NODE_ENV !== "production" });
+  const res = await publicRequest(url, { method: "POST", headers: init.headers, body: init.body, timeoutMs: init.timeoutMs, maxResponseBytes: init.maxBytes ?? 1024 * 1024, allowPrivate: process.env.NODE_ENV !== "production" });
   return { status: res.status, text: await res.text() };
 };
 
@@ -56,13 +56,13 @@ const post: SitePost = async (url, init) => {
 export const textsUrl = (source: Pick<LeadSource, "syncUrl">) => (source.syncUrl && /\/sync\/?$/.test(source.syncUrl) ? source.syncUrl.replace(/\/sync\/?$/, "/texts") : null);
 
 /** One signed request about one lead, to that lead's own website only. */
-export async function askSite(source: LeadSource, lead: Pick<Lead, "externalId" | "sourceId">, event: "text.thread" | "text.write" | "text.send", extra: Record<string, unknown> = {}, opts: { timeoutMs?: number; send?: SitePost } = {}): Promise<SiteAnswer> {
+export async function askSite(source: LeadSource, lead: Pick<Lead, "externalId" | "sourceId">, event: "text.thread" | "text.write" | "text.send" | "text.picture", extra: Record<string, unknown> = {}, opts: { timeoutMs?: number; maxBytes?: number; send?: SitePost } = {}): Promise<SiteAnswer> {
   if (source.id !== lead.sourceId) throw new Error("lead belongs to another website");
   if (lead.externalId?.startsWith("seed-")) throw new TextError("This is a demo lead, so nothing is sent"); // never reaches the real websites
   const url = textsUrl(source);
   if (!url) throw new TextError(`${source.name} isn't connected for texts yet`);
   const body = JSON.stringify({ event, occurredAt: new Date().toISOString(), lead: { id: lead.externalId }, ...extra });
-  const res = await (opts.send ?? post)(url, { headers: signedHeaders(source.secret, body), body, timeoutMs: opts.timeoutMs ?? 15_000 });
+  const res = await (opts.send ?? post)(url, { headers: signedHeaders(source.secret, body), body, timeoutMs: opts.timeoutMs ?? 15_000, maxBytes: opts.maxBytes });
   let json: SiteAnswer = {};
   try {
     json = JSON.parse(res.text) as SiteAnswer;
@@ -77,6 +77,13 @@ export async function siteThread(source: LeadSource, lead: Pick<Lead, "externalI
   const messages = (Array.isArray(a.messages) ? a.messages : []) as SiteMessage[];
   const off = source.aiMode === "off";
   return { messages: messages.filter((m) => m && typeof m.text === "string").slice(-200), canText: a.canText !== false && !off, canAttach: a.canAttach === true, why: typeof a.why === "string" ? a.why : off ? `Texting from JD Connect is switched off for ${source.name}.` : null };
+}
+
+/** One picture the customer texted. The website reads it from its phone company; it takes files up to 5 MB (base64 is a third longer). */
+export async function sitePicture(source: LeadSource, lead: Pick<Lead, "externalId" | "sourceId">, messageId: string, n: number, send?: SitePost): Promise<Uint8Array> {
+  const a = await askSite(source, lead, "text.picture", { message: messageId, n }, { timeoutMs: 30_000, maxBytes: 7 * 1024 * 1024, send });
+  if (typeof a.data !== "string" || !a.data) throw new Error("the website sent no picture");
+  return new Uint8Array(Buffer.from(a.data, "base64"));
 }
 
 // ───────────── keeping the websites apart ─────────────
@@ -478,7 +485,9 @@ export async function readBacklog(db: Db, send?: SitePost) {
 // ───────────── the customer texted ─────────────
 
 /** The website says the customer sent a text (event lead.message). Only the time is kept; the chat stays on the website. */
-export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date }): Promise<Lead> {
+export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: { at: Date; pictures?: number }): Promise<Lead> {
+  // The AI can't look at a picture, so a person always hears about one, also when she answers the words
+  if (msg.pictures && !lead.test) await tellAgent(db, fx, lead, `${msg.pictures > 1 ? "Pictures" : "Picture"} from a customer · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to see ${msg.pictures > 1 ? "them" : "it"}.`);
   if (lead.lastCustomerTextAt && lead.lastCustomerTextAt >= msg.at) return lead;
   const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at }).where(eq(schema.leads.id, lead.id)).returning();
   await dropAiText(db, lead.id); // what she was writing didn't know about this text
@@ -487,7 +496,7 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
   const settings = await getLeadSettings(db, lead.organizationId);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
   const hers = !lead.firstReplyAt && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
-  if (lead.assignedTo && !lead.test && !hers) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
+  if (lead.assignedTo && !lead.test && !hers && !msg.pictures) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
   return updated as Lead;
 }
 

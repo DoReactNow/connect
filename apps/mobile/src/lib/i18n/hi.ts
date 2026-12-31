@@ -879,6 +879,8 @@ export const hi: typeof en = {
       loading: "टेक्स्ट आ रहे हैं…",
       write: "ग्राहक को टेक्स्ट लिखें",
       attach: "फ़ोटो या PDF जोड़ें",
+      theirPicture: "ग्राहक की तस्वीर",
+      theirFile: "ग्राहक की फ़ाइल। इसे कंप्यूटर पर खोलें।",
       writeWithFile: "लिखें कि यह क्या है, जैसे कीमत और माइलेज",
       fileRemove: "{name} हटाएँ",
       send: "भेजें",

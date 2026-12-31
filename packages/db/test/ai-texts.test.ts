@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { closeDb, getDb, schema, withOrg } from "../src/index";
 import {
-  answerCall, checkOwnText, claimTextFiles, customerFileNames, dropUnsentTextFiles, markFilesSent, withTextFiles, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
+  answerCall, checkOwnText, claimTextFiles, customerFileNames, dropUnsentTextFiles, markFilesSent, withTextFiles, readPictureId, sitePicture, withCustomerPictures, customerTexted, escalateHandOffs, getLeadForUpdate, handleSiteEvent, newEffects, otherSiteIn, ownTextSent, pauseAi, queueAiTexts, runAiTexts,
   canTextAt, customerPlace, mustSayAi, queueFollowUps, sendOwnText, customersToText, readBacklog, siteThread, startCall, textsInfo, textsUrl, verify, type Lead, type LeadSource, type SitePost,
 } from "../src/leads/index";
 
@@ -642,4 +642,29 @@ test("someone who left checkout gets one text after 45 minutes, unless they orde
   await addLead({ kind: "abandoned_checkout", receivedAt: at(3 * 3600) });
   await tick(4 * 3600);
   assert.equal(hits.filter((h) => h.event === "text.send").length, 1);
+});
+
+test("a customer's picture: a person is alerted even when she answers, and it is read from that lead's own website", async () => {
+  const l = await newLead();
+  const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, JG) })) as LeadSource;
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(100), pictures: 1 }));
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(100), pictures: 2 })); // listed later than its words
+  assert.deepEqual((await alerts(l.id)).map(([u, t]) => [u, t.split(" · ")[0]]).sort(), [[ravi, "Picture from a customer"], [ravi, "Pictures from a customer"]]);
+  await tick(102);
+  assert.equal(sends().length, 1, "she still answers");
+
+  const m = (id: string, text: string, pictures?: number, from = "customer") => ({ id, at: at(1).toISOString(), from, text, ...(pictures ? { pictures } : {}) }) as Parameters<typeof withCustomerPictures>[0][number];
+  const shown = withCustomerPictures([m("7", "This one\n[2 pictures from the customer]", 2), m("8", "[File from the customer]", 1), m("9", "[Picture from the customer]"), m("10", "[Picture from the customer]", 1, "staff")]);
+  assert.deepEqual(shown.map((x) => [x.text, x.files?.map((f) => `${f.id} ${f.mime}`)]), [
+    ["This one", ["in-7-0 image/jpeg", "in-7-1 image/jpeg"]], ["", ["in-8-0 application/octet-stream"]], ["[Picture from the customer]", undefined], ["[Picture from the customer]", undefined],
+  ]);
+  assert.deepEqual(readPictureId("in-cm-x_1-3"), { message: "cm-x_1", n: 3 });
+  for (const bad of ["in-../x-1", "in-7", "7-1", "in-7-10"]) assert.equal(readPictureId(bad), null);
+
+  hits.length = 0;
+  reply = () => ({ json: { ok: true, mime: "image/jpeg", data: "/9j/" } });
+  assert.deepEqual([...(await sitePicture(source, l, "7", 1, site))], [0xff, 0xd8, 0xff]);
+  assert.deepEqual([hits[0]!.site, hits[0]!.secretOk, hits[0]!.event, hits[0]!.body.lead.id, hits[0]!.body.message, hits[0]!.body.n], ["JG", true, "text.picture", l.externalId, "7", 1]);
+  reply = () => ({ status: 404, json: { ok: false, error: "no such picture" } });
+  await assert.rejects(sitePicture(source, l, "7", 1, site), /no such picture/);
 });
