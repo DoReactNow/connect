@@ -12,34 +12,43 @@ for (const s of await getDb().select().from(schema.leadSources)) {
   // The newest leads that began as a text must show at least that text. Only counts are printed, never what was said.
   const L = schema.leads;
   const recent = await getDb().select().from(L).where(and(eq(L.sourceId, s.id), eq(L.kind, "inbound_text"), eq(L.test, false), isNull(L.deletedAt))).orderBy(desc(L.receivedAt)).limit(8);
-  const seen = await Promise.all(recent.map((l) => siteThread(s, l).then((c) => `LD-${l.number}: ${c.messages.filter((m) => m.from === "customer").length}`, (e: Error) => `LD-${l.number}: ${e.message}`)));
-  if (seen.length) console.log(`  texts from the customer: ${seen.join(", ")}`);
+  const seen = await Promise.all(recent.map((l) => siteThread(s, l).then((c) => c.messages.some((m) => m.from === "customer"), () => false)));
+  if (seen.length) console.log(`  newest ${seen.length} leads that began as a text: ${seen.filter(Boolean).length} show it`);
 }
 
 // The one-time catch-up: who is still waiting for an answer from before it was switched on, at noon on the west coast
-for (const r of await readBacklog(getDb())) console.log(`Catch-up, ${r.source}: read ${r.read} chats${r.stopped.length ? `; replied STOP: ${r.stopped.join(", ")}` : ""}${r.errors.length ? `; could not read ${r.errors.length}: ${r.errors.slice(0, 5).join(", ")}` : ""}`);
+for (const r of await readBacklog(getDb())) console.log(`Catch-up, ${r.source}: read ${r.read} chats${r.stopped.length ? `; replied STOP: ${r.stopped.length}` : ""}${r.errors.length ? `; could not read ${r.errors.length}` : ""}`);
 const noon = new Date();
 if (noon.getUTCHours() >= 20) noon.setUTCDate(noon.getUTCDate() + 1);
 noon.setUTCHours(20, 0, 0, 0);
 const waiting = (await customersToText(getDb(), noon)).filter((l) => l.backlog);
 for (const s of await getDb().select().from(schema.leadSources)) {
   const mine = waiting.filter((l) => l.sourceId === s.id);
-  if (s.aiBacklogBefore) console.log(`Catch-up, ${s.name}: ${mine.length} still waiting: ${mine.map((l) => `LD-${l.number}`).join(", ")}`);
+  if (s.aiBacklogBefore) console.log(`Catch-up, ${s.name}: ${mine.length} still waiting`);
 }
 
-// What became of the AI's recent answers. Only counts and who wrote last, never what was said (this log is public).
 const D = schema.leadAiTexts;
-const recent = await getDb().select({ leadId: D.leadId, status: D.status, text: sql<boolean>`${D.text} is not null` }).from(D).where(sql`${D.createdAt} > now() - interval '2 days'`).orderBy(desc(D.createdAt)).limit(100);
-for (const id of [...new Set(recent.map((d) => d.leadId))].slice(0, 25)) {
-  const lead = await getDb().query.leads.findFirst({ where: eq(schema.leads.id, id) });
-  const source = lead && (await getDb().query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }));
-  if (!lead || !source || lead.deletedAt) continue;
-  const own = recent.filter((d) => d.leadId === id);
-  const chat = await siteThread(source, lead).then((c) => {
-    const real = c.messages.filter((m) => !m.failed && m.from !== "auto");
-    const n = (from: string) => real.filter((m) => m.from === from).length;
-    return `customer ${n("customer")}, AI ${n("ai")}, staff ${n("staff")}, last: ${real.at(-1)?.from ?? "nobody"}, not delivered: ${c.messages.filter((m) => m.failed).length}`;
-  }, (e: Error) => e.message);
-  console.log(`AI answers, LD-${lead.number}: ${own.map((d) => (d.status === "sent" && !d.text ? "passed on without a text" : d.status)).join(", ")} | chat: ${chat}`);
+const lately = await getDb().select({ status: D.status, text: sql<boolean>`${D.text} is not null`, n: sql<number>`count(*)::int` }).from(D).where(sql`${D.createdAt} > now() - interval '2 days'`).groupBy(D.status, sql`${D.text} is not null`);
+console.log(`AI answers in two days: ${lately.map((d) => `${d.n} ${d.status === "sent" && !d.text ? "passed on without a text" : d.status}`).join(", ") || "none"}`);
+
+// Open leads from the last two weeks that no text of ours has reached, and why. Totals only: this log is public.
+const L = schema.leads;
+const labels: [RegExp, string][] = [[/STOP/, "replied STOP"], [/agree to texts|ask for texts/i, "did not agree to texts"], [/asked for (an email|a call)/i, "asked for a call or an email"], [/phone number/i, "no phone number"]];
+for (const s of await getDb().select().from(schema.leadSources)) {
+  if (!s.enabled || s.aiMode === "off") continue;
+  const open = await getDb().select().from(L).where(and(eq(L.sourceId, s.id), eq(L.test, false), isNull(L.deletedAt), sql`${L.status} not in ('won', 'lost') and ${L.receivedAt} > now() - interval '14 days'`)).orderBy(desc(L.receivedAt)).limit(150);
+  let reached = 0;
+  const none = new Map<string, number>();
+  for (const l of open) {
+    const chat = await siteThread(s, l).catch(() => null);
+    const ours = chat?.messages.filter((m) => !m.failed && m.from !== "customer") ?? [];
+    if (ours.some((m) => m.from !== "auto")) { reached++; continue; }
+    const tries = await getDb().select({ status: D.status, handOff: D.handOff }).from(D).where(eq(D.leadId, l.id)).orderBy(desc(D.createdAt)).limit(1);
+    const said = tries[0]?.handOff ? (labels.find(([r]) => r.test(tries[0]!.handOff!))?.[1] ?? "passed to an agent") : null;
+    const why = [l.kind, l.status === "new" ? null : "status changed", l.phone ? null : "no phone", l.aiPaused ? "Mia off" : null, l.firstReplyAt ? "reply recorded" : null, tries[0] ? `Mia: ${said ?? tries[0].status}` : "Mia never tried", chat ? null : "chat not readable"].filter(Boolean).join(", ");
+    none.set(why, (none.get(why) ?? 0) + 1);
+  }
+  const total = [...none.values()].reduce((x, y) => x + y, 0);
+  console.log(`No personal text yet, ${s.name}: ${total} of ${open.length} open leads (${reached} have one)${[...none].sort((x, y) => y[1] - x[1]).map(([why, n]) => `\n  ${n} x ${why}`).join("")}`);
 }
 await closeDb();
