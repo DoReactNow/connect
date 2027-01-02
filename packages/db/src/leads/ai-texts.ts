@@ -33,8 +33,13 @@ export const AI_KINDS = ["quote", "price_text", "inbound_text", "other", "order_
 /** The website reports a checkout as soon as the phone number is typed. This long without an order means they left (and a placed order takes the lead away). */
 const CHECKOUT_MINUTES = 45;
 export const MAX_TEXT = 1000;
-/** After a person has replied, she only answers a new customer text when nobody else has within this time. */
+/**
+ * She answers at once, also when the lead is an agent's (Amit, 2027-01-02: "as soon as the customer is asking or replying").
+ * Only while a person is texting with them right now (their text is at most this old) does that person get a moment first,
+ * so the customer doesn't get two answers.
+ */
 const PERSON_FIRST_SECONDS = 120;
+const TEXTING_NOW_MINUTES = 10;
 const ESCALATE_MINUTES = 5;
 /** Two machines answering each other must stop. */
 export const MAX_AI_TEXTS_PER_DAY = 15;
@@ -117,19 +122,6 @@ const sitesOf = (db: DbLike, orgId: string) =>
 export const ANSWER_WITHIN_HOURS = 48;
 const askedAt = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">) => Math.max(lead.receivedAt.getTime(), lead.lastCustomerTextAt?.getTime() ?? 0);
 const tooLate = (lead: Pick<Lead, "receivedAt" | "lastCustomerTextAt">, now: Date) => now.getTime() - askedAt(lead) > (ANSWER_WITHIN_HOURS + 24) * 3600_000; // the list below keeps to 48 hours; a day more for one that is on its way
-/** The longest an assigned lead is left to its agent, however long the reply limit is, so the customer isn't lost (Amit: 30 minutes at most). */
-const AGENT_FIRST_MINUTES = 30;
-
-/**
- * With tap to call off, nobody can tell whether the agent is on the phone with their customer right now. So a lead that
- * is with an agent is left to them for the reply limit (30 minutes at most), counted from the request or from the customer's last text.
- */
-const maybeOnPhone = (settings: { tapToCallSince: Date | null; replyLimitMinutes: number }, lead: Pick<Lead, "assignedTo" | "receivedAt" | "lastCustomerTextAt">, reason: string, now: Date) => {
-  if (settings.tapToCallSince || !lead.assignedTo) return false;
-  const since = reason === "customer_text" ? lead.lastCustomerTextAt ?? lead.receivedAt : lead.receivedAt;
-  return now.getTime() < since.getTime() + Math.min(settings.replyLimitMinutes, AGENT_FIRST_MINUTES) * 60_000;
-};
-
 /** A newer event replaces whatever was waiting. A text that is being sent is left alone. */
 async function requestText(db: DbLike, lead: Pick<Lead, "id" | "organizationId">, reason: schema.AiTextReason, now: Date) {
   await dropAiText(db, lead.id);
@@ -146,8 +138,6 @@ const bought = sql`exists (select 1 from leads b where b.organization_id = ${sch
 export function customersToText(tx: DbLike, now: Date) {
   const at = sql`${now.toISOString()}::timestamptz`;
   const L = schema.leads, S = schema.leadSettings, W = schema.leadSources;
-  const agentsOwn = sql`(${S.tapToCallSince} is null and ${L.assignedTo} is not null)`; // see maybeOnPhone
-  const limit = sql`make_interval(mins => least(${S.replyLimitMinutes}, ${AGENT_FIRST_MINUTES}::int))`;
   // One text for each event. A dropped one (an agent called or got the lead while she was writing) leaves room for
   // another; everything that makes her drop a text also keeps it out of this list, so it can't repeat.
   const noneSince = (col: unknown) => sql`not exists (select 1 from lead_ai_texts d where d.lead_id = ${L.id} and d.created_at >= ${col} and d.status <> 'dropped')`;
@@ -157,8 +147,7 @@ export function customersToText(tx: DbLike, now: Date) {
   const from = sql`greatest(${S.aiTextsSince}, ${W.aiSince})`; // switching her on never texts yesterday's customers
   const personTexted = sql`coalesce(${L.lastStaffTextAt} >= ${L.lastCustomerTextAt}, false)`;
   // A call doesn't answer a text (Amit, 2026-12-30), so a lead that began as a text is answered too when it was only called.
-  // A person already works with them: that person gets two minutes to answer first
-  const wait = sql`case when ${agentsOwn} then ${limit} else make_interval(secs => case when ${L.firstReplyAt} is null then 0 else ${PERSON_FIRST_SECONDS} end) end`;
+  const wait = sql`make_interval(secs => case when ${L.lastStaffTextAt} > ${L.lastCustomerTextAt} - make_interval(mins => ${TEXTING_NOW_MINUTES}::int) then ${PERSON_FIRST_SECONDS}::int else 0 end)`;
   const newest = sql`not exists (select 1 from leads n where n.source_id = ${L.sourceId} and n.phone = ${L.phone} and n.received_at > ${L.receivedAt} and n.deleted_at is null and not n.test)`;
   // Phone companies allow one text about an order somebody left, so not again for a second try or a second lead of theirs
   const heard = sql`exists (select 1 from leads n join lead_ai_texts d on d.lead_id = n.id where n.organization_id = ${L.organizationId} and n.phone = ${L.phone} and n.id <> ${L.id} and d.created_at > ${L.receivedAt} - interval '7 days' and d.status <> 'dropped')`;
@@ -170,8 +159,7 @@ export function customersToText(tx: DbLike, now: Date) {
     when ${L.firstReplyAt} is not null or ${L.status} <> 'new' or ${L.receivedAt} < ${from} then null
     when ${L.callOutcome} = 'no_answer' and ${unanswered} and ${noneSince(L.callStartedAt)} then 'no_answer'
     when ${L.callDueAt} <= ${at} and ${unanswered} and ${noneSince(L.callDueAt)} then 'ran_out'
-    when ${agentsOwn} and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + ${limit} <= ${at} and ${noneSince(L.receivedAt)} then 'ran_out'
-    when not ${agentsOwn} and ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
+    when ${L.callStartedAt} is null and ${inArray(L.kind, [...AI_KINDS])} and ${L.receivedAt} + make_interval(secs => ${S.aiWaitSeconds}) <= ${at} and ${noneSince(L.receivedAt)} then 'no_tap'
     when ${L.kind} = 'abandoned_checkout' and ${L.callStartedAt} is null and ${L.receivedAt} + make_interval(mins => ${CHECKOUT_MINUTES}::int) <= ${at} and ${noneSince(L.receivedAt)} and ${newest} and not ${heard} and not ${bought} then 'left_checkout'
     end`;
   const asked = askedSql;
@@ -347,7 +335,7 @@ export async function runAiTexts(db: Db, opts: { now?: () => Date; send?: SitePo
           const settings = fresh && (await getLeadSettings(tx, fresh.organizationId));
           const src = await tx.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) });
           const at = clock();
-          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && !maybeOnPhone(settings, fresh, d.reason, at) && (following ? !!settings.aiFollowUpsSince : !tooLate(fresh, at));
+          const allowed = fresh && settings?.aiTextsSince && src && aiMayText(src, settings.aiTestPhones, fresh) && !(fresh.callDueAt && fresh.callDueAt > at) && (following ? !!settings.aiFollowUpsSince : !tooLate(fresh, at));
           const status = !allowed ? "dropped" : w.text ? "sending" : w.handOff ? "sent" : "nothing";
           const [saved] = await tx.update(D).set({ status, name, text: w.text || null, handOff: w.handOff, startedAt: at }).where(and(eq(D.id, d.id), eq(D.status, "writing"), eq(D.attempts, d.attempts))).returning();
           // A follow-up she didn't write, without a reason: look again in a few days, not every minute
@@ -497,10 +485,10 @@ export async function customerTexted(db: DbLike, fx: Effects, lead: Lead, msg: {
   const [updated] = await db.update(schema.leads).set({ lastCustomerTextAt: msg.at, customerTextInAt: now }).where(eq(schema.leads.id, lead.id)).returning();
   await dropAiText(db, lead.id); // what she was writing didn't know about this text
   fx.changed.push({ orgId: lead.organizationId, leadId: lead.id });
-  // She answers right away unless a person is already working with them; then that person should know
+  // She answers right away. The agent whose lead it is hears about it too, except before the first call with tap to call on
   const settings = await getLeadSettings(db, lead.organizationId);
   const source = (await db.query.leadSources.findFirst({ where: eq(schema.leadSources.id, lead.sourceId) }))!;
-  const hers = !lead.firstReplyAt && !maybeOnPhone(settings, updated as Lead, "customer_text", msg.at) && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
+  const hers = !lead.firstReplyAt && !!settings.tapToCallSince && !!settings.aiTextsSince && aiMayText(source, settings.aiTestPhones, lead);
   if (lead.assignedTo && !lead.test && !hers && !msg.pictures) await tellAgent(db, fx, lead, `Customer texted · ${leadLabel(lead)}`, `${leadSummary(lead)}. Open the lead to read it.`);
   return updated as Lead;
 }

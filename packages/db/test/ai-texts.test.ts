@@ -136,7 +136,7 @@ test("switched to paused while she is writing: nothing is sent", async () => {
   assert.equal(sends().length, 0);
 });
 
-test("customer texts: answered at once; after a person has replied, only when that person hasn't answered in 2 minutes", async () => {
+test("customer texts: answered at once, also after a person replied; while that person is texting with them, they get 2 minutes first", async () => {
   const l = await newLead();
   await tick(31);
   await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(100) }));
@@ -155,6 +155,10 @@ test("customer texts: answered at once; after a person has replied, only when th
   await tick(800);
   assert.equal(sends().length, 3, "the person answered");
   assert.ok((await alerts(l.id)).some(([u, t]) => u === ravi && t.startsWith("Customer texted")));
+  // The person's last text is a while ago: nobody is on it, so no waiting
+  await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(520 + 601) }));
+  await tick(520 + 603);
+  assert.equal(sends().length, 4);
 });
 
 test("a discount goes to the agent, then to the owner when nobody takes it", async () => {
@@ -255,48 +259,36 @@ test("pause and the website's own message event", async () => {
   assert.equal(textsUrl(src), "https://junkyardgold.com/api/connect/texts");
 });
 
-test("tap to call off: an agent may be on the phone, so their lead is theirs for the reply limit; a lead with nobody gets a text at once", async () => {
+test("tap to call off: an assigned lead is answered as fast as one with nobody", async () => {
   await db.update(schema.leadSettings).set({ tapToCallSince: null }).where(eq(schema.leadSettings.organizationId, ORG));
   try {
     const l = await newLead();
-    await tick(60);
-    await tick(14 * 60);
-    assert.equal(hits.length, 0, "Ravi may be talking to them");
-    await tick(15 * 60 + 1);
+    await tick(29);
+    assert.equal(hits.length, 0);
+    await tick(31);
     await tick(16 * 60);
-    assert.deepEqual(hits.filter((h) => h.event === "text.write").map((h) => h.body.reason), ["ran_out"]);
+    assert.deepEqual(hits.filter((h) => h.event === "text.write").map((h) => h.body.reason), ["no_tap"]);
     assert.equal(sends().length, 1);
 
-    // The customer writes back: the agent is told at once, and she answers only if nobody has by the limit
+    // The customer writes back: the agent is told, and she answers right away
     await lock(l.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(17 * 60) }));
     assert.ok((await alerts(l.id)).some(([who, title]) => who === ravi && title.startsWith("Customer texted")));
-    await tick(31 * 60);
-    assert.equal(sends().length, 1);
-    await tick(32 * 60 + 1);
+    await tick(17 * 60 + 2);
     assert.equal(sends().length, 2);
     assert.equal(hits.filter((h) => h.event === "text.write").at(-1)!.body.reason, "customer_text");
 
     const answered = await newLead();
-    await db.update(schema.leads).set({ firstReplyAt: at(300), status: "contacted" }).where(eq(schema.leads.id, answered.id));
+    await db.update(schema.leads).set({ firstReplyAt: at(20), status: "contacted" }).where(eq(schema.leads.id, answered.id));
     await tick(20 * 60);
     assert.equal(hits.length, 0);
 
-    const nobodys = await newLead({ assignedTo: null, assignedAt: null });
-    await tick(31);
-    assert.equal(hits[0]!.body.reason, "no_tap");
-    assert.equal(sends().length, 1);
-    await lock(nobodys.id, (tx, x) => customerTexted(tx, newEffects(), x, { at: at(60) }));
-    await tick(62);
-    assert.equal(sends().length, 2);
-
-    // Given to an agent while she was writing: dropped, and the agent still has the limit
+    // Given to an agent while she was writing: the customer still gets it
     const taken = await newLead({ assignedTo: null, assignedAt: null });
     reply = async (h) => {
       if (h.event === "text.write" && !(await fresh(taken.id)).assignedTo) await db.update(schema.leads).set({ assignedTo: ravi }).where(eq(schema.leads.id, taken.id));
       return { json: { ok: true, text: "Hello" } };
     };
     await tick(31);
-    assert.equal(sends().length, 0);
     await tick(15 * 60 + 1);
     assert.equal(sends().length, 1);
 
@@ -343,21 +335,17 @@ test("one answer to everything a customer asks, however long it waited for the a
     await run(12 * H + 5, 12 * H + 10, 20 * H);
     assert.equal(sends().length, 2);
 
-    // Tap to call off, 4 hour reply limit, the agent does nothing: she answers after 30 minutes, once
+    // Tap to call off: the reply limit is the agent's, she doesn't wait for it, and she answers once
     await set({ tapToCallSince: null, replyLimitMinutes: 240 });
     await newLead();
-    await run(29 * 60);
-    assert.equal(sends().length, 0);
-    await run(30 * 60 + 1, 31 * 60, 5 * H);
+    await run(31, 31 * 60, 5 * H);
     assert.equal(sends().length, 1);
 
     // The agent only called: the text they sent is still answered. The same when a later text was missed.
     const called = { firstReplyAt: at(300), firstReplyChannel: "call", status: "contacted" } as const;
     for (const over of [{ kind: "inbound_text", ...called }, { kind: "quote", ...called, lastCustomerTextAt: at(200) }] as const) {
       await newLead(over);
-      await run(29 * 60);
-      assert.equal(sends().length, 0);
-      await run(34 * 60, 35 * 60, 5 * H);
+      await run(301, 35 * 60, 5 * H);
       assert.equal(sends().length, 1, over.kind);
       assert.equal(hits.find((h) => h.event === "text.write")!.body.reason, "customer_text");
     }
